@@ -227,6 +227,8 @@ export interface FieldConfigLayer {
   label?: string;
   /** Status or list codes allowed at this layer, in display order. */
   validValues?: string[];
+  /** Link fields: the tables this layer lets the field link to, from the field's own tables. */
+  linkTo?: string[];
   /** Table-level layers only: table-type traits for this template or project. */
   traits?: TableTraits;
 }

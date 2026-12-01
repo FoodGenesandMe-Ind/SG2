@@ -1206,7 +1206,7 @@ export function Specimen({
                 ...Object.fromEntries(
                   fields
                     .filter((field) => !field.code.startsWith('cf-') && !field.related)
-                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, query: field.query }]),
+                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, query: field.query, ...(field.linkToAll ? { linkTo: field.linkTo, linkToAll: field.linkToAll } : {}) }]),
                 ),
               },
             }));
@@ -1296,7 +1296,7 @@ export function Specimen({
                 ...Object.fromEntries(
                   fields
                     .filter((field) => !field.code.startsWith('cf-') && field.code !== 'locked' && !field.related && !field.pageColumn)
-                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, query: field.query }]),
+                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, query: field.query, ...(field.linkToAll ? { linkTo: field.linkTo, linkToAll: field.linkToAll } : {}) }]),
                 ),
               },
             }));

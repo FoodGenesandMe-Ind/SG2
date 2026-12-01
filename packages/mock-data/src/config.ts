@@ -27,6 +27,8 @@ import type {
 
 export interface EffectiveField extends FieldDef {
   hidden: boolean;
+  /** Link fields a layer narrowed: every table the field can link to, of which `linkTo` is this project's choice. */
+  linkToAll?: string[];
   /** A field of the record a link points to, shown through that link (Project > Created by). Read-only there. */
   related?: { link: string; linkLabel: string; table: string; field: string; fieldLabel: string };
 }
@@ -94,6 +96,10 @@ export function resolveTableConfig(tableCode: string, projectId: string | null):
       if (layer.label) effective.label = layer.label;
       if (layer.hidden !== undefined) effective.hidden = layer.hidden;
       if (layer.validValues) effective.validValues = layer.validValues;
+      if (layer.linkTo && field.linkTo) {
+        effective.linkToAll = field.linkTo;
+        effective.linkTo = field.linkTo.filter((code) => layer.linkTo!.includes(code));
+      }
     }
     return effective;
   });

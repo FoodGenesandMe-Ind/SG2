@@ -26,6 +26,7 @@ import { isNumberField } from './numberDisplay';
 import { linkTarget } from './relatedFields';
 import { LIST_TERM, StatusOptions } from './StatusConfig';
 import { defaultQuery, QueryOptions } from './queryFields';
+import { tableIcon } from './records';
 import { Icon } from './Icon';
 import { PaneResizeHandle, useThreePaneSplits } from './paneResize';
 import type { WrapByPlace, WrapPlace } from './wrap';
@@ -308,7 +309,7 @@ export function ManageFieldsDialog({
   const [name, setName] = useState('');
   const [type, setType] = useState<FieldType>('text');
   const [createUnique, setCreateUnique] = useState<'project' | 'table' | undefined>(undefined);
-  // New link fields: the table (or two tables, for multiple links) they point to.
+  // New link fields: the tables they can point to.
   const [linkTables, setLinkTables] = useState<string[]>([]);
   // Field permissions edited here are drafts until Save, then shared with the Permissions page.
   const [sharedRoles, setSharedRoles] = useProjectRoles();
@@ -426,7 +427,7 @@ export function ManageFieldsDialog({
       ...(type === 'calculated' ? { formula: binaryFormula('frameOut', 'subtract', 'frameIn', 'field') } : {}),
       ...(type === 'list' ? { options: [], validValues: [] } : {}),
       ...(type === 'query' ? { query: defaultQuery(fieldTable() ?? '', null) } : {}),
-      ...(isLinkType(type) ? { linkTo: type === 'entity' ? linkTables.slice(0, 1) : linkTables.slice(0, 2) } : {}),
+      ...(isLinkType(type) ? { linkTo: linkTables } : {}),
     };
     const table = fieldTable();
     if (table) seedAccess(table, code);
@@ -898,7 +899,6 @@ export function ManageFieldsDialog({
             onChange={(event) => {
               const nextType = event.target.value as FieldType;
               setType(nextType);
-              if (nextType === 'entity') setLinkTables((current) => current.slice(0, 1));
               if (!isLinkType(nextType)) setLinkTables([]);
             }}
           >
@@ -2023,12 +2023,17 @@ function UniqueOptions({
 
 const typeLabel = (type: FieldType) => TYPES.find((option) => option.value === type)?.label ?? SYSTEM_TYPE_LABELS[type] ?? type;
 const tableList = (codes: string[]) => codes.map(tableName).join(' and ');
+/** "Shots or Assets", "Shots, Assets, or Sequences": the tables a link can point to, any one of them. */
+const tableOr = (codes: string[]) => {
+  const names = codes.map(tableName);
+  return names.length <= 2 ? names.join(' or ') : `${names.slice(0, -1).join(', ')}, or ${names.at(-1)}`;
+};
 
 /** The field's type in words, naming the tables a link field points to: "Multiple links to Bids". */
 export function fieldTypeText(field: Pick<EffectiveField, 'type' | 'linkTo'>) {
   const targets = field.linkTo ?? [];
-  if (field.type === 'multi-entity' && targets.length) return `Multiple links to ${tableList(targets)}`;
-  if (field.type === 'entity' && targets.length) return `Link to ${tableList(targets)}`;
+  if (field.type === 'multi-entity' && targets.length) return `Multiple links to ${tableOr(targets)}`;
+  if (field.type === 'entity' && targets.length) return `Link to ${tableOr(targets)}`;
   return typeLabel(field.type);
 }
 
@@ -2044,8 +2049,9 @@ export function fieldDescription(field: EffectiveField, noun = 'record') {
     return `${first} It lists the ${tableList(targets)} whose ${via} is this ${noun}. Change it by editing those ${tableList(targets).toLowerCase()}.`;
   }
   if (field.type === 'multi-entity' && targets.length) {
-    return `${first} Each ${noun} can link to any number of records in ${tableList(targets)}${targets.length > 1 ? ', from either table' : ''}.`;
+    return `${first} Each ${noun} can link to any number of records in ${tableOr(targets)}${targets.length > 1 ? ', from any of them' : ''}.`;
   }
+  if (field.type === 'entity' && targets.length > 1) return `${first} Each ${noun} links to at most one record, from ${tableOr(targets)}.`;
   if (field.type === 'entity' && targets.length) return `${first} Each ${noun} links to at most one record in ${tableList(targets)}.`;
   if (field.type === 'calculated') return `${first} Its value comes from the formula below and cannot be typed in.`;
   if (field.type === 'status') return `${first} Each ${noun} has one value from the status list below. You can change the list; the field itself is part of the table.`;
@@ -2087,28 +2093,47 @@ function FieldHeading({ table, field, noun, flash = 0, action }: { table?: strin
   );
 }
 
-/** Asks before a multiple-links field accepts records from two tables. */
-function TwoTableAsk({ fieldName, first, second, onCancel, onConfirm }: { fieldName: string; first: string; second: string; onCancel: () => void; onConfirm: () => void }) {
+const COUNT_WORDS: Record<number, string> = { 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six' };
+
+/** Asks before a link field accepts records from more than one table. */
+function MoreTablesAsk({
+  fieldName,
+  type,
+  picked,
+  adding,
+  onCancel,
+  onConfirm,
+}: {
+  fieldName: string;
+  type: FieldType;
+  picked: string[];
+  adding: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const next = [...picked, adding];
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/70 p-4" role="presentation" onClick={onCancel}>
       <div
         role="dialog"
-        aria-label="Link to two tables"
+        aria-label="Link to more than one table"
         className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-line-strong bg-surface-raised p-4 text-fg"
         style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        <h2 className="text-lg font-semibold">Link to two tables?</h2>
+        <h2 className="text-lg font-semibold">Link to {COUNT_WORDS[next.length] ?? next.length} tables?</h2>
         <p className="text-sm text-fg">
-          {fieldName} will accept links to two different tables: {tableName(first)} and {tableName(second)}. Is this really what you want?
+          {type === 'entity'
+            ? `${fieldName} will hold one record, from ${tableOr(next)}. Is this really what you want?`
+            : `${fieldName} will accept links to records in ${tableOr(next)}. Is this really what you want?`}
         </p>
         <div className="flex justify-end gap-2">
           <button
             type="button"
             className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
             style={height}
-            title={`Keep links to ${tableName(first)} only`}
+            title={`Keep links to ${tableOr(picked)} only`}
             autoFocus
             onClick={onCancel}
             onKeyDown={(event) => {
@@ -2125,10 +2150,10 @@ function TwoTableAsk({ fieldName, first, second, onCancel, onConfirm }: { fieldN
             type="button"
             className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
             style={height}
-            title={`Let this field link to both ${tableName(first)} and ${tableName(second)}`}
+            title={`Let ${fieldName} link to ${tableOr(next)}`}
             onClick={onConfirm}
           >
-            Link to both
+            Add {tableName(adding)}
           </button>
         </div>
       </div>
@@ -2136,74 +2161,77 @@ function TwoTableAsk({ fieldName, first, second, onCancel, onConfirm }: { fieldN
   );
 }
 
-/** The table a Link points to, or up to two for Multiple links (the second asks first). */
+/**
+ * The tables a link field can point to: one or any number. A Link holds one record from any of them; Multiple links
+ * hold any number. Adding a second table or more asks first.
+ */
 function LinkTablePickers({ type, fieldName, tables: picked, onTables }: { type: FieldType; fieldName: string; tables: string[]; onTables: (next: string[]) => void }) {
   const [ask, setAsk] = useState<string | null>(null);
   if (!isLinkType(type)) return null;
+  const left = LINK_TARGETS.filter((table) => !picked.includes(table.code));
   return (
-    <>
-      <label className="flex flex-col gap-1 text-sm">
-        <span className="text-fg-muted">{type === 'entity' ? 'Links to' : 'Links to (first table)'}</span>
-        <select
-          className={control}
-          style={height}
-          value={picked[0] ?? ''}
-          aria-label="Table the field links to"
-          title={picked[0] ? `${fieldName} links to ${tableName(picked[0])}.` : 'Pick the table this field links to. A link field needs one.'}
-          onChange={(event) => {
-            const first = event.target.value;
-            onTables(first ? [first, ...picked.slice(1).filter((code) => code !== first)] : []);
-          }}
-        >
-          <option value="">Pick a table…</option>
-          {LINK_TARGETS.map((table) => (
-            <option key={table.code} value={table.code}>
-              {table.label}
-            </option>
+    <div className="flex flex-col gap-1 text-sm">
+      <span className="text-fg-muted">Tables it can link to</span>
+      {picked.length > 0 && (
+        <ul className="flex flex-wrap gap-1" aria-label={`Tables ${fieldName} links to`}>
+          {picked.map((code) => (
+            <li key={code} className="flex items-center gap-1 rounded-sm border border-line-strong bg-surface-sunken pr-0.5 pl-1.5">
+              <Icon name={tableIcon(code)} size={12} className="text-fg-subtle" />
+              {tableName(code)}
+              <button
+                type="button"
+                className="flex size-5 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
+                aria-label={`Remove ${tableName(code)}`}
+                title={picked.length === 1 ? `Remove ${tableName(code)}. A link field needs at least one table, so pick another after.` : `${fieldName} stops linking to ${tableName(code)}`}
+                onClick={() => onTables(picked.filter((item) => item !== code))}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </li>
           ))}
-        </select>
-      </label>
-      {type === 'multi-entity' && picked[0] && (
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-fg-muted">Second table (optional)</span>
-          <select
-            className={control}
-            style={height}
-            value={picked[1] ?? ''}
-            aria-label="Second table the field links to"
-            title={
-              picked[1]
-                ? `${fieldName} also accepts links to ${tableName(picked[1])}.`
-                : `Optional: let this field also accept links to a second table besides ${tableName(picked[0])}.`
-            }
-            onChange={(event) => {
-              const second = event.target.value;
-              if (!second) onTables(picked.slice(0, 1));
-              else setAsk(second);
-            }}
-          >
-            <option value="">None</option>
-            {LINK_TARGETS.filter((table) => table.code !== picked[0]).map((table) => (
-              <option key={table.code} value={table.code}>
-                {table.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        </ul>
       )}
-      {ask && picked[0] && (
-        <TwoTableAsk
+      <select
+        className={control}
+        style={height}
+        value=""
+        aria-label={picked.length ? 'Add a table the field links to' : 'Table the field links to'}
+        title={
+          picked.length
+            ? `Let ${fieldName} also link to another table. ${type === 'entity' ? 'It still holds one record.' : ''}`
+            : 'Pick the table this field links to. A link field needs one.'
+        }
+        onChange={(event) => {
+          const code = event.target.value;
+          if (!code) return;
+          if (picked.length === 0) onTables([code]);
+          else setAsk(code);
+        }}
+      >
+        <option value="">{picked.length ? 'Add a table…' : 'Pick a table…'}</option>
+        {left.map((table) => (
+          <option key={table.code} value={table.code}>
+            {table.label}
+          </option>
+        ))}
+      </select>
+      {type === 'entity' && picked.length > 1 && (
+        <p className="text-xs text-fg-subtle">Each record links to one record, from {tableOr(picked)}.</p>
+      )}
+      {ask && (
+        <MoreTablesAsk
           fieldName={fieldName}
-          first={picked[0]}
-          second={ask}
+          type={type}
+          picked={picked}
+          adding={ask}
           onCancel={() => setAsk(null)}
           onConfirm={() => {
-            onTables([picked[0]!, ask]);
+            onTables([...picked, ask]);
             setAsk(null);
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -2254,11 +2282,11 @@ function CustomFieldEditor({
     setConfirming(false);
   };
   const commit = () => {
-    const nextLinks = type === 'entity' ? linkTo.slice(0, 1) : linkTo.slice(0, 2);
     onPatch({
       label: label.trim(),
       type,
-      linkTo: isLinkType(type) ? nextLinks : undefined,
+      linkTo: isLinkType(type) ? linkTo : undefined,
+      linkToAll: undefined,
       ...(typeChanged
         ? {
             unique: undefined,
@@ -2353,8 +2381,7 @@ function CustomFieldEditor({
                   setType(next);
                   if (!isLinkType(next)) setLinkTo([]);
                   else if (next === field.type) setLinkTo(field.linkTo ?? []);
-                  else if (next === 'entity') setLinkTo((current) => current.slice(0, 1));
-                }}
+                  }}
               >
                 {SYSTEM_TYPE_LABELS[field.type] && (
                   <option value={field.type} disabled>
@@ -2502,6 +2529,9 @@ function FieldConfig({
             : {})}
         />
       )}
+      {field.system && isLinkType(field.type) && (field.linkToAll ?? field.linkTo ?? []).length > 1 && (
+        <ProjectLinkTables field={field} canManage={canManage} onChange={(linkTo, linkToAll) => onPatch({ linkTo, linkToAll })} />
+      )}
       {field.type === 'query' && field.query && ownerTable && (
         <QueryOptions
           table={ownerTable}
@@ -2528,6 +2558,52 @@ function FieldConfig({
       )}
       {onDelete && <DeleteField label={field.label} hasData={hasData} onDelete={onDelete} />}
     </div>
+  );
+}
+
+/**
+ * Which of a link field's tables this project uses. Links already made to a table turned off stay; new links can go
+ * only to the tables left on.
+ */
+function ProjectLinkTables({ field, canManage, onChange }: { field: EffectiveField; canManage: boolean; onChange: (linkTo: string[], linkToAll: string[]) => void }) {
+  const all = field.linkToAll ?? field.linkTo ?? [];
+  const on = field.linkTo ?? [];
+  const locked = canManage ? undefined : 'Changing the tables this project links to needs permission to manage the schema';
+  return (
+    <fieldset className="flex flex-col gap-1 text-sm" disabled={!!locked}>
+      <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Tables this project links to</legend>
+      <p className="mb-1 text-sm text-fg-muted">
+        {field.label} can link to {tableOr(all)}. Turn off the ones this project does not use; links already made stay.
+      </p>
+      {all.map((code) => {
+        const checked = on.includes(code);
+        const last = checked && on.length === 1;
+        return (
+          <label
+            key={code}
+            className="flex items-center gap-2"
+            title={
+              locked ??
+              (last
+                ? `${tableName(code)} is the only table left on. A link field needs at least one.`
+                : checked
+                  ? `${tableName(code)} is on: ${field.label} can link to it in this project. Click to turn it off; links already made stay.`
+                  : `${tableName(code)} is off: ${field.label} cannot link to it in this project. Click to turn it on.`)
+            }
+          >
+            <input
+              type="checkbox"
+              className="accent-accent"
+              checked={checked}
+              disabled={last}
+              onChange={() => onChange(all.filter((item) => (item === code ? !checked : on.includes(item))), all)}
+            />
+            <Icon name={tableIcon(code)} size={12} className="text-fg-subtle" />
+            {tableName(code)}
+          </label>
+        );
+      })}
+    </fieldset>
   );
 }
 

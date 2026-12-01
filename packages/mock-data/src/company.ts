@@ -97,6 +97,7 @@ export const fieldConfigLayers: FieldConfigLayer[] = [
     field: 'status',
     validValues: ['nrdy', 'rdy', 'story', 'layout', 'anim', 'complight', 'final'],
   },
+  { id: 'cfg-3d-task-link', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Task', field: 'entityId', linkTo: ['Shot', 'Asset'] },
   {
     id: 'cfg-3d-task-stage',
     layer: 'template',

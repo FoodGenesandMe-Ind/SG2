@@ -288,7 +288,7 @@ const catalog: TableDef[] = [
       { ...projectLink },
       { code: 'name', label: 'Task', type: 'text', system: true },
       { code: 'parentTaskId', label: 'Parent task', type: 'entity', linkTo: ['Task'], system: true },
-      { code: 'entityId', label: 'Link', type: 'entity', linkTo: ['Shot', 'Asset'], system: true },
+      { code: 'entityId', label: 'Link', type: 'entity', linkTo: ['Shot', 'Asset', 'Sequence'], system: true },
       { code: 'stage', label: 'Stage', type: 'list', options: stageOptions, validValues: codesOf(stageOptions) },
       { code: 'assigneeId', label: 'Assigned to', type: 'user', system: true },
       {

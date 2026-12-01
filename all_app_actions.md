@@ -348,7 +348,7 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | --- | --- | --- |
 | List fields (effective + layers) | Read schema or Manage fields | `schema.fields.list` |
 | Open a field's configuration from its column header (Page > Configure > Data, field selected; Task fields from the gantt open with Task selected) | Read schema or Manage fields | UI only (no tool) |
-| Create custom field (including Link to one table, or Multiple links to one or two tables) | Manage fields | `schema.fields.create` |
+| Create custom field (including a Link or Multiple links to one table or any number of tables; a Link to several holds one record from any of them) | Manage fields | `schema.fields.create` |
 | Edit custom field (rename, change type, change linked tables; asks first when it holds values: a type change clears them, a table change drops links outside the new tables) | Manage fields | `schema.fields.update` |
 | Configure field (uniqueness, required, defaults) | Manage fields | `schema.fields.configure` |
 | Edit status list (add/reorder/remove/replace-in-use); Status is a system field, only its values change | Manage fields | `schema.status_list.edit` |
@@ -476,7 +476,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 | --- | --- | --- |
 | CRUD Issue | Table access | [Records](#records-crud) |
 | Reply public / internal note on thread | Create Note + link policy | `issues.reply` |
-| Configure allowed Link entity types per project | Manage fields / project config | `links.allowed_types.set` |
+| Set which of a link field's tables a project links to (Configure > Data, "Tables this project links to"; links already made stay) | Manage fields / project config | `links.allowed_types.set` |
 | Toggle thread order | Read | `issues.thread.set_order` |
 
 ---
