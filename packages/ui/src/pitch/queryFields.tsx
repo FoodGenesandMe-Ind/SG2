@@ -161,7 +161,7 @@ export function splitColumns(field: EffectiveField, source: Partial<QuerySource>
       code: `${field.code}~${value}`,
       label: `${field.label}: ${look?.label ?? value}`,
       query: { ...query, splitValue: value },
-      splitOf: { code: field.code, label: field.label, valueLabel: look?.label ?? value, icon: look?.icon ?? 'circle', color: look?.color ?? 'currentColor' },
+      splitOf: { code: field.code, label: field.label, valueLabel: look?.label ?? value, icon: look?.icon ?? '', color: look?.color || 'currentColor' },
     };
   });
 }
@@ -350,7 +350,7 @@ export function QueryStrip({ field, record, table, direction, statusDisplay }: Q
                 setOpen(open === column.code ? null : column.code);
               }}
             >
-              <Icon name={look?.icon ?? 'circle'} size={12} style={{ color: look?.color }} />
+              {look?.icon ? <Icon name={look.icon} size={12} style={{ color: look.color }} /> : <span className="text-fg-muted">{look?.valueLabel}</span>}
               <span className="font-mono font-semibold tabular-nums text-accent">{summary?.segments ? rows.length : (summary?.text ?? rows.length)}</span>
             </button>
           );

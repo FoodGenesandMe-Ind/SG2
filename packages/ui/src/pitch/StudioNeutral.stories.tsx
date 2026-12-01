@@ -361,17 +361,17 @@ export const QueryFields: StoryObj = {
   ),
 };
 
-export const FieldEditRules: StoryObj = {
-  name: 'Field edit rules',
+export const ConditionalEditPermission: StoryObj = {
+  name: 'Conditional edit permission',
   render: () => (
     <StoryFrame
       title="Studio neutral: who can change a value"
       intro={
         <>
-          A field can say who may change its value. Task Status here: the person in Assigned to, or anyone with Admin,
-          Producer, Manager, or Lead. Lena is an artist, so she can change the Status of her own tasks only. On anyone
-          else&apos;s task, Status reads only, and hovering it says who can change it. Set the rule under Manage fields &gt;
-          Status &gt; Who can change it.
+          Lena&apos;s project permission is Artist, which can edit Task Status only when &apos;Assigned to&apos; is the current
+          user. She can change the Status of her own tasks; on anyone else&apos;s, Status reads only, and hovering it quotes
+          the condition. The condition is set on the Permissions page and shows as a tooltip in Configure &gt; Data &gt;
+          Permission.
         </>
       }
     >

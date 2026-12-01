@@ -29,7 +29,7 @@ export function choiceKind(field: EffectiveField): 'single' | 'multi' | null {
 /** The values a pick-list cell can take for this shot, in their natural order. */
 export function choiceOptions(field: EffectiveField, shot: AnyRecord): ChoiceOption[] {
   if (field.type === 'status' || field.type === 'list') {
-    return fieldChoices(field).map((value) => ({ id: value.code, label: value.label, keywords: `${value.code} ${value.shortLabel}` }));
+    return fieldChoices(field).map((value) => ({ id: value.code, label: value.label, keywords: `${value.code} ${value.shortLabel ?? ""}` }));
   }
   const tables = field.linkTo ?? [];
   const options: ChoiceOption[] = [];
@@ -68,7 +68,7 @@ function matchChoice(field: EffectiveField, text: string): string | null {
   const needle = text.trim().toLowerCase();
   if (!needle) return null;
   const match = fieldChoices(field).find(
-    (item) => item.code.toLowerCase() === needle || item.label.toLowerCase() === needle || item.shortLabel.toLowerCase() === needle,
+    (item) => item.code.toLowerCase() === needle || item.label.toLowerCase() === needle || item.shortLabel?.toLowerCase() === needle,
   );
   return match?.code ?? null;
 }

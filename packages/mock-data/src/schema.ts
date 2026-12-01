@@ -219,8 +219,8 @@ const catalog: TableDef[] = [
         validValues: ['nrdy', 'rdy', 'ip', 'story', 'previs', 'layout', 'anim', 'complight', 'final', 'frc', 'omt'],
       },
       { code: 'description', label: 'Description', type: 'text', system: true },
-      { code: 'frameIn', label: 'Cut in', type: 'number', system: true },
-      { code: 'frameOut', label: 'Cut out', type: 'number', system: true },
+      { code: 'frameIn', label: 'Cut in', type: 'number' },
+      { code: 'frameOut', label: 'Cut out', type: 'number' },
       {
         code: 'totalFrames',
         label: 'Total Frames',
@@ -237,9 +237,9 @@ const catalog: TableDef[] = [
         type: 'calculated',
         formula: { op: 'subtract', args: [{ field: 'dueDate' }, { duration: { weeks: 4 } }] },
       },
-      { code: 'assetIds', label: 'Assets', type: 'multi-entity', linkTo: ['Asset'], system: true },
+      { code: 'assetIds', label: 'Assets', type: 'multi-entity', linkTo: ['Asset'] },
       /** Reverse of Task.entityId: UI/API expose Shot.tasks like Shot.assets; gantt shows full Task records. */
-      { code: 'taskIds', label: 'Tasks', type: 'multi-entity', linkTo: ['Task'], system: true, reverseOf: 'Task.entityId' },
+      { code: 'taskIds', label: 'Tasks', type: 'multi-entity', linkTo: ['Task'], reverseOf: 'Task.entityId' },
       {
         code: 'assetStatus',
         label: 'Asset status',
@@ -297,7 +297,6 @@ const catalog: TableDef[] = [
         type: 'status',
         system: true,
         validValues: workflowStatuses,
-        editRule: { assignedField: 'assigneeId', permissionSetIds: ['ps-admin', 'ps-producer', 'ps-manager', 'ps-lead'] },
       },
       { code: 'startDate', label: 'Start', type: 'date', system: true },
       { code: 'dueDate', label: 'Due', type: 'date', system: true },

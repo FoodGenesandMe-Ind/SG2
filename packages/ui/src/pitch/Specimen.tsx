@@ -2,8 +2,6 @@ import {
   company,
   folders,
   people,
-  editRuleAllows,
-  editRuleText,
   permissionsFor,
   type EffectiveField,
   type Filter,
@@ -50,7 +48,8 @@ import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDeta
 import { RecordNavContext, type RecordNav } from './recordNav';
 import { findRecord, recordById, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 import { QuerySourceContext, type QuerySource } from './queryFields';
-import { EditBlockContext, type EditBlock } from './editRules';
+import { conditionBlock, EditBlockContext, type EditBlock } from './editRules';
+import { useProjectRoles } from './roleStore';
 import type { Breadcrumb } from './Breadcrumbs';
 import { noteSubject } from './notes';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
@@ -319,6 +318,7 @@ export function Specimen({
     setFieldsSection(section);
     setFieldsOpen(true);
   };
+  const [projectRoles] = useProjectRoles();
   const [locks, setLocks] = useState<Record<string, 'locked' | 'system'>>({ sh010_10: 'locked', sh030_30: 'system' });
   const copiedRecords = useCopiedShots();
   const [recordMenu, setRecordMenu] = useState<
@@ -700,9 +700,8 @@ export function Specimen({
     fieldsOf: (code) => (code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : undefined),
     onOpen: recordNav.openRecord,
   };
-  /** A field with an edit rule is read-only for anyone the rule leaves out, and says who can change it. */
-  const editBlock: EditBlock = (record, field) =>
-    editRuleAllows(field.editRule, record, viewerId) ? null : editRuleText(field.editRule, field, [...manageFields, ...taskFields]);
+  /** A field the viewer may edit only under a condition reads only on records that do not meet it. */
+  const editBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, projectId, table, record, field, manageFields);
   const detailLabel = (item: SpecimenDetail | null | undefined): string => {
     if (!item) return current?.name ?? kind.label;
     if (item.kind === 'record') {
@@ -1207,7 +1206,7 @@ export function Specimen({
                 ...Object.fromEntries(
                   fields
                     .filter((field) => !field.code.startsWith('cf-') && !field.related)
-                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, editRule: field.editRule, query: field.query }]),
+                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, query: field.query }]),
                 ),
               },
             }));
@@ -1297,7 +1296,7 @@ export function Specimen({
                 ...Object.fromEntries(
                   fields
                     .filter((field) => !field.code.startsWith('cf-') && field.code !== 'locked' && !field.related && !field.pageColumn)
-                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, editRule: field.editRule, query: field.query }]),
+                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, query: field.query }]),
                 ),
               },
             }));

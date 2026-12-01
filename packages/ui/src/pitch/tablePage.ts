@@ -268,7 +268,7 @@ export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: 
   if (field.type === 'status' || field.type === 'list') {
     const value = raw ? choiceOf(field, String(raw)) : undefined;
     if (!value) return raw == null ? '' : String(raw);
-    return statusDisplay === 'long' ? value.label : value.shortLabel;
+    return statusDisplay === 'long' ? value.label : value.shortLabel || value.label;
   }
   if (field.type === 'todos') {
     const { open, total } = todoCounts(raw);

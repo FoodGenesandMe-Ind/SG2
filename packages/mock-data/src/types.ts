@@ -60,8 +60,6 @@ export interface FieldDef {
    * orders the ones it uses through `validValues` on its layers. Order carries the only workflow meaning.
    */
   options?: ListValue[];
-  /** Who may change this field's value. Absent: anyone who can edit the record. */
-  editRule?: EditRule;
   /** Query fields only: what the field reads from linked records and how it sums them up. */
   query?: QueryDef;
   /** A summary column: computed on one page and saved with it, not part of the table. */
@@ -188,17 +186,6 @@ export interface QueryDef {
   expanded?: boolean;
 }
 
-/**
- * Who may change a field's value, on top of being able to edit the record. Anyone who meets one of the conditions
- * may; everyone else sees the value read-only, with the reason.
- */
-export interface EditRule {
-  /** The record's user field that names the person editing, for example "assigneeId" (assigned to me). */
-  assignedField?: string;
-  /** Permission sets whose members may always change the value. */
-  permissionSetIds?: string[];
-}
-
 /** Non-reply entries that appear inline in a thread. */
 export interface ReadReceipt {
   personId: string;
@@ -213,14 +200,16 @@ export interface StatusChange {
 }
 
 /** One option of a Status or List field. Its position in the field's list is its only workflow meaning. */
+/** A Status or List value. Only the long name is required; without the others it shows as plain text. */
 export interface ListValue {
   code: string;
   label: string;
-  /** Client-defined short name, used when a column displays values compactly. */
-  shortLabel: string;
-  /** Client data, not a design token. */
-  color: string;
-  icon: string;
+  /** Client-defined short name, used when a column displays values compactly. Absent: the long name. */
+  shortLabel?: string;
+  /** Client data, not a design token. Absent: neutral text color. */
+  color?: string;
+  /** Absent: no icon. */
+  icon?: string;
 }
 
 export type StatusValue = ListValue;

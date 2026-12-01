@@ -170,7 +170,7 @@ export function taskBucket(task: Task, field: string, statusDisplay: StatusDispl
   }
   if (field === 'status') {
     const value = statusValues.find((item) => item.code === task.status);
-    const label = !value ? task.status : statusDisplay === 'long' ? value.label : value.shortLabel;
+    const label = !value ? task.status : statusDisplay === 'long' ? value.label : value.shortLabel || value.label;
     const order = statusValues.findIndex((item) => item.code === task.status);
     return { key: task.status || 'none', label: label || 'None', detail: '', sort: order < 0 ? 999 : order };
   }

@@ -274,7 +274,7 @@ export function computeSummary(
     const segments = codes
       .map((code) => {
         const value = choiceOf(field, code);
-        return { code, label: value?.label ?? code, color: value?.color ?? 'var(--sgp-color-fg-subtle)', count: raws.filter((raw) => String(raw ?? '') === code).length };
+        return { code, label: value?.label ?? code, color: value?.color || 'var(--sgp-color-text-subtle)', count: raws.filter((raw) => String(raw ?? '') === code).length };
       })
       .filter((segment) => segment.count > 0);
     const words = segments.map((segment) => `${segment.label} ${segment.count} (${readablePercent(segment.count, total)})`).join(', ');

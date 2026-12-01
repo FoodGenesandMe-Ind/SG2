@@ -524,7 +524,7 @@ export function EditableCell({
   /** Which place on the surface this cell is, when the same field shows more than once on a record. */
   slot?: string;
   editing: boolean;
-  /** Why the viewer cannot change this value here, from the field's edit rule. */
+  /** Why the viewer cannot change this value here: a condition on their permission. */
   blocked?: string;
   flash?: Flash;
   onEdit: () => void;
@@ -769,7 +769,7 @@ export function TableGrid({
             >
               {col.type === 'calculated' && <Icon name="square-function" size={12} className="shrink-0 text-fg-subtle" />}
               {col.type === 'query' && !col.splitOf && <Icon name="sigma" size={12} className="shrink-0 text-fg-subtle" />}
-              {col.splitOf && <Icon name={col.splitOf.icon} size={12} className="shrink-0" style={{ color: col.splitOf.color }} />}
+              {col.splitOf?.icon && <Icon name={col.splitOf.icon} size={12} className="shrink-0" style={{ color: col.splitOf.color }} />}
               {col.type === 'media' ? (
                 <Icon name="image" size={13} className="mx-auto shrink-0 text-fg-subtle" />
               ) : (

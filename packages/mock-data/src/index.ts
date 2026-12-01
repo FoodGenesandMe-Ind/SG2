@@ -11,7 +11,6 @@ export {
   renderAdapters,
 } from './company';
 export { choiceLabel, choiceOf, choiceOptions } from './choices';
-export { editRuleAllows, editRuleText } from './editRules';
 export { people } from './people';
 export { projects, sequences } from './project';
 export { assets, shots, tasks, versions, notes } from './generate';

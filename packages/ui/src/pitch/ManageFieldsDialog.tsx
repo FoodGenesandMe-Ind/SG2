@@ -1,9 +1,6 @@
 import {
-  editRuleText,
-  permissionSets,
   tables,
   type ConditionalFormat,
-  type EditRule,
   type EffectiveField,
   type Expr,
   type FieldType,
@@ -29,7 +26,6 @@ import { isNumberField } from './numberDisplay';
 import { linkTarget } from './relatedFields';
 import { LIST_TERM, StatusOptions } from './StatusConfig';
 import { defaultQuery, QueryOptions } from './queryFields';
-import { fieldEditable } from './cellEdit';
 import { Icon } from './Icon';
 import { PaneResizeHandle, useThreePaneSplits } from './paneResize';
 import type { WrapByPlace, WrapPlace } from './wrap';
@@ -951,6 +947,7 @@ export function ManageFieldsDialog({
             ownerTable={configuringTasks ? 'Task' : views?.queryTable}
             field={schemaField}
             noun={configuringTasks ? 'task' : noun}
+            fixedType={schemaField.reverseOf ? 'Field' : undefined}
             hasData={configuringTasks ? (taskHasData?.(schemaField.code) ?? false) : (hasData?.(schemaField.code) ?? false)}
             onPatch={(change) => patch(schemaField.code, change)}
           />
@@ -2524,9 +2521,6 @@ function FieldConfig({
       {field.type !== 'text' && field.type !== 'calculated' && field.type !== 'status' && field.type !== 'list' && field.type !== 'query' && field.code !== 'locked' && !isNumberField(field) && (
         <p className="text-sm text-fg-muted">Nothing else to configure for this type of field.</p>
       )}
-      {fieldEditable(field) && field.code !== 'locked' && (
-        <EditRuleOptions field={field} fields={fields} canManage={canManage} onChange={(editRule) => onPatch({ editRule })} />
-      )}
       {permissions && field.code !== 'locked' ? (
         <FieldPermissions field={field} {...permissions} />
       ) : (
@@ -2534,92 +2528,6 @@ function FieldConfig({
       )}
       {onDelete && <DeleteField label={field.label} hasData={hasData} onDelete={onDelete} />}
     </div>
-  );
-}
-
-/**
- * Who can change a field's value on a record: the person a user field names (assigned to me), or members of chosen
- * permissions. Anyone who meets one condition can; everyone else sees it read-only, with the reason.
- */
-function EditRuleOptions({
-  field,
-  fields,
-  canManage,
-  onChange,
-}: {
-  field: EffectiveField;
-  fields: EffectiveField[];
-  canManage: boolean;
-  onChange: (rule: EditRule | undefined) => void;
-}) {
-  const rule = field.editRule;
-  const people = fields.filter((item) => item.type === 'user' || (item.type === 'entity' && item.linkTo?.includes('Person')));
-  const locked = canManage ? undefined : 'Changing who can change a value needs permission to manage the schema';
-  const set = (change: Partial<EditRule>) => {
-    const next = { ...rule, ...change };
-    onChange(next.assignedField || next.permissionSetIds?.length ? next : undefined);
-  };
-  const chosen = rule?.permissionSetIds ?? [];
-  return (
-    <section className="flex flex-col gap-2" aria-label={`Who can change ${field.label}`}>
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Who can change it</h4>
-      <p className="text-sm text-fg-muted">{editRuleText(rule, field, fields)}</p>
-      <label className="flex flex-col gap-1 text-sm">
-        <span className="text-fg-muted">The person in this field</span>
-        <select
-          className={control}
-          style={height}
-          value={rule?.assignedField ?? ''}
-          disabled={!!locked || people.length === 0}
-          title={locked ?? (people.length === 0 ? 'This table has no field that names a person.' : `The person this field names on a record can change ${field.label} on that record, for example Assigned to.`)}
-          onChange={(event) => set({ assignedField: event.target.value || undefined })}
-        >
-          <option value="">Nobody by this rule</option>
-          {people.map((item) => (
-            <option key={item.code} value={item.code}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <fieldset className="flex flex-col gap-1 text-sm" disabled={!!locked}>
-        <legend className="mb-1 text-fg-muted">Or anyone with</legend>
-        {permissionSets.map((set_) => {
-          const on = chosen.includes(set_.id);
-          return (
-            <label
-              key={set_.id}
-              className="flex items-center gap-2"
-              title={
-                locked ??
-                (on
-                  ? `Anyone with ${set_.name} can change ${field.label} on any record. Click to take that away.`
-                  : `Click so anyone with ${set_.name} can change ${field.label} on any record.`)
-              }
-            >
-              <input
-                type="checkbox"
-                className="accent-accent"
-                checked={on}
-                onChange={() => set({ permissionSetIds: on ? chosen.filter((id) => id !== set_.id) : [...chosen, set_.id] })}
-              />
-              {set_.name}
-            </label>
-          );
-        })}
-      </fieldset>
-      {rule && (
-        <button
-          type="button"
-          className={`self-start text-sm ${locked ? 'cursor-default text-fg-subtle' : 'text-accent hover:underline'}`}
-          disabled={!!locked}
-          title={locked ?? `Remove the rule, so anyone who can edit the record can change ${field.label}`}
-          onClick={() => onChange(undefined)}
-        >
-          Remove rule
-        </button>
-      )}
-    </section>
   );
 }
 

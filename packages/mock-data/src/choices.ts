@@ -17,7 +17,7 @@ export function choiceOf(field: ChoiceField, code: string): ListValue | undefine
 export function choiceLabel(field: ChoiceField, code: string, display: 'long' | 'short' = 'long'): string {
   const value = choiceOf(field, code);
   if (!value) return '';
-  return display === 'short' ? value.shortLabel : value.label;
+  return display === 'short' ? value.shortLabel || value.label : value.label;
 }
 
 /** The values a field offers in this project, in the project's order. Order is the only workflow meaning a value carries. */

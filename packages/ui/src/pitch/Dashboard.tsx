@@ -199,7 +199,7 @@ function bidVsLogged(t: ChartTheme): EChartsCoreOption {
     Math.round(topTasks.filter((task) => task.stage === stage).reduce((a, task) => a + task[key], 0) * 10) / 10;
   return {
     ...baseOption(t),
-    xAxis: { ...(baseOption(t).xAxis as object), type: 'category', data: stages.map((stage) => stage.shortLabel) },
+    xAxis: { ...(baseOption(t).xAxis as object), type: 'category', data: stages.map((stage) => stage.shortLabel || stage.label) },
     yAxis: { ...(baseOption(t).yAxis as object), type: 'value', name: 'days', nameTextStyle: { color: t.subtle, fontSize: 11 } },
     series: [
       { type: 'bar', name: 'Logged', barWidth: '45%', itemStyle: { color: t.palette[0], borderRadius: [3, 3, 0, 0] }, data: stages.map((stage) => sum(stage.code, 'loggedDays')) },

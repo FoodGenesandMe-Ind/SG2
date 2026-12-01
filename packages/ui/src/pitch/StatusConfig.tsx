@@ -234,22 +234,26 @@ function CreateStatus({
   onCreate: (status: StatusValue) => void;
   onCancel: () => void;
 }) {
-  const swatches = [...new Set([...pool, ...statusValues].map((status) => status.color))];
+  // A List value needs only its long name; a status always carries an icon and a color.
+  const optionalLook = term !== STATUS_TERM;
+  const swatches = [...new Set([...pool, ...statusValues].map((status) => status.color).filter((swatch): swatch is string => !!swatch))];
   const [label, setLabel] = useState('');
   const [short, setShort] = useState('');
-  const [icon, setIcon] = useState('circle');
-  const [color, setColor] = useState(swatches[0] ?? '#6f7378');
-  const shortLabel = (short || label.replace(/[^A-Za-z0-9]/g, '').slice(0, 3)).toUpperCase().slice(0, 4);
+  const [icon, setIcon] = useState(optionalLook ? '' : 'circle');
+  const [picking, setPicking] = useState(!optionalLook);
+  const [color, setColor] = useState(optionalLook ? '' : (swatches[0] ?? '#6f7378'));
+  const shortLabel = optionalLook ? short.trim() : (short || label.replace(/[^A-Za-z0-9]/g, '').slice(0, 3)).toUpperCase().slice(0, 4);
   const code = `${term === STATUS_TERM ? 'cs-' : ''}${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
   const taken = pool.some((status) => status.code === code || status.label.toLowerCase() === label.trim().toLowerCase());
   const ready = label.trim().length > 0 && !taken;
-  const preview: StatusValue = { code: '__preview', label: label || `New ${term.one}`, shortLabel: shortLabel || 'NEW', color, icon };
+  const look = { ...(shortLabel ? { shortLabel } : optionalLook ? {} : { shortLabel: 'NEW' }), ...(color ? { color } : {}), ...(icon ? { icon } : {}) };
+  const preview: StatusValue = { code: '__preview', label: label || `New ${term.one}`, ...look };
   const needle = label.trim().toLowerCase();
   const existing = needle
     ? pool.filter(
         (status) =>
           !listed.includes(status.code) &&
-          (status.label.toLowerCase().split(/\s+/).some((word) => word.startsWith(needle)) || status.label.toLowerCase().startsWith(needle) || status.shortLabel.toLowerCase() === needle),
+          (status.label.toLowerCase().split(/\s+/).some((word) => word.startsWith(needle)) || status.label.toLowerCase().startsWith(needle) || status.shortLabel?.toLowerCase() === needle),
       )
     : [];
   const alreadyListed = pool.find((status) => listed.includes(status.code) && status.label.toLowerCase() === needle);
@@ -280,26 +284,62 @@ function CreateStatus({
           {alreadyListed && <span className="text-xs text-fg-subtle">{alreadyListed.label} is already on this field.</span>}
         </label>
         <label className="flex w-24 flex-col gap-1">
-          <span className="text-fg-muted">Short name</span>
+          <span className="text-fg-muted">Short name{optionalLook ? ' (optional)' : ''}</span>
           <input
             className={`${control} font-mono uppercase`}
             style={height}
             value={short}
             maxLength={4}
-            placeholder={shortLabel || (term === STATUS_TERM ? 'LGT' : 'ANM')}
+            placeholder={optionalLook ? 'ANM' : shortLabel || 'LGT'}
+            title={optionalLook ? 'A short name for compact columns. Leave it empty to show the long name there.' : undefined}
             onChange={(event) => setShort(event.target.value.toUpperCase())}
           />
         </label>
       </div>
       <div className="flex flex-col gap-1">
-        <span className="text-fg-muted">Icon</span>
-        <Suspense fallback={<p className="text-xs text-fg-subtle">Loading icons…</p>}>
-          <IconPicker value={icon} color={color} onChange={setIcon} />
-        </Suspense>
+        <span className="flex items-center gap-2">
+          <span className="text-fg-muted">Icon{optionalLook ? ' (optional)' : ''}</span>
+          {optionalLook &&
+            (picking ? (
+              <button
+                type="button"
+                className="text-xs text-accent hover:underline"
+                title={`Show this ${term.one} without an icon`}
+                onClick={() => {
+                  setIcon('');
+                  setPicking(false);
+                }}
+              >
+                No icon
+              </button>
+            ) : (
+              <button type="button" className="text-xs text-accent hover:underline" title={`Pick an icon for this ${term.one}`} onClick={() => setPicking(true)}>
+                Add an icon
+              </button>
+            ))}
+        </span>
+        {picking && (
+          <Suspense fallback={<p className="text-xs text-fg-subtle">Loading icons…</p>}>
+            <IconPicker value={icon} color={color || 'currentColor'} onChange={setIcon} />
+          </Suspense>
+        )}
       </div>
       <div className="flex flex-col gap-1">
-        <span className="text-fg-muted">Color</span>
+        <span className="text-fg-muted">Color{optionalLook ? ' (optional)' : ''}</span>
         <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Color">
+          {optionalLook && (
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!color}
+              aria-label="No color"
+              title={!color ? `No color is selected: the ${term.one} shows in the plain text color.` : `Click to show the ${term.one} in the plain text color, with no color of its own`}
+              className={`flex size-6 items-center justify-center rounded-sm border-2 bg-surface-sunken text-fg-subtle ${!color ? 'border-fg' : 'border-line-strong'}`}
+              onClick={() => setColor('')}
+            >
+              <Icon name="ban" size={12} />
+            </button>
+          )}
           {swatches.map((swatch) => (
             <button
               key={swatch}
@@ -314,7 +354,7 @@ function CreateStatus({
           ))}
           <label className="ml-1 flex items-center gap-1 text-xs text-fg-subtle">
             Other
-            <input type="color" aria-label="Other color" value={color} onChange={(event) => setColor(event.target.value)} className="size-6 cursor-pointer rounded-sm bg-transparent" />
+            <input type="color" aria-label="Other color" value={color || '#6f7378'} onChange={(event) => setColor(event.target.value)} className="size-6 cursor-pointer rounded-sm bg-transparent" />
           </label>
         </div>
       </div>
@@ -333,7 +373,8 @@ function CreateStatus({
             className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
             style={height}
             disabled={!ready}
-            onClick={() => onCreate({ code, label: label.trim(), shortLabel: shortLabel || 'NEW', color, icon })}
+            title={!label.trim() ? `Type a long name for the ${term.one} first` : taken ? `A ${term.one} with that name already exists` : `Add ${label.trim()}`}
+            onClick={() => onCreate({ code, label: label.trim(), ...look })}
           >
             Add {term.one}
           </button>
@@ -345,16 +386,17 @@ function CreateStatus({
 
 /** The pill for a status that is not saved yet, drawn the same way as StatusPill's tint style. */
 function PreviewPill({ status }: { status: StatusValue }) {
+  const color = status.color || 'var(--sgp-color-text-muted)';
   return (
     <span
       className="inline-flex items-center gap-1 rounded-md border px-1.5 text-xs font-medium leading-5 whitespace-nowrap"
       style={{
-        background: `color-mix(in srgb, ${status.color} 16%, transparent)`,
-        borderColor: `color-mix(in srgb, ${status.color} 38%, transparent)`,
-        color: `color-mix(in srgb, ${status.color} 72%, var(--sgp-color-text))`,
+        background: `color-mix(in srgb, ${color} 16%, transparent)`,
+        borderColor: `color-mix(in srgb, ${color} 38%, transparent)`,
+        color: `color-mix(in srgb, ${color} 72%, var(--sgp-color-text))`,
       }}
     >
-      <Icon name={status.icon} size={12} />
+      {status.icon && <Icon name={status.icon} size={12} />}
       {status.label}
       <span className="font-mono opacity-70">{status.shortLabel}</span>
     </span>

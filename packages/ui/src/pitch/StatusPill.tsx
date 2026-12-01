@@ -1,4 +1,5 @@
 import { choiceOf, statusValues, type FieldDef, type ListValue, type StatusDisplay } from '@sgp/mock-data';
+import type { CSSProperties } from 'react';
 import { readableTextOn } from './color';
 import type { PillStyle } from './directions';
 import { Icon } from './Icon';
@@ -39,11 +40,17 @@ export function StatusPill({
   const status = value ?? statusValues.find((s) => s.code === code);
   if (!status) return <span className="text-fg-subtle">{code}</span>;
 
-  const text = display === 'short' ? status.shortLabel : status.label;
-  const iconOnly = display === 'icon';
+  const text = display === 'short' ? status.shortLabel || status.label : status.label;
+  // A value without an icon still needs something to show, so icon-only display falls back to its short name.
+  const iconOnly = display === 'icon' && !!status.icon;
+  const shown = display === 'icon' && !status.icon ? status.shortLabel || status.label : text;
+  // A value without a color draws in the neutral text color, as plain text in the pill.
+  const color = status.color || 'var(--sgp-color-text-muted)';
+  const glyph = (size: number, strokeWidth?: number, className?: string, style?: CSSProperties) =>
+    status.icon ? <Icon name={status.icon} size={size} strokeWidth={strokeWidth} className={className} style={style} /> : null;
   const a11y = iconOnly ? { title: status.label, 'aria-label': status.label } : { title: status.label };
 
-  if (pillStyle === 'solid') {
+  if (pillStyle === 'solid' && status.color) {
     return (
       <span
         {...a11y}
@@ -52,8 +59,8 @@ export function StatusPill({
         }`}
         style={{ background: status.color, color: readableTextOn(status.color) }}
       >
-        <Icon name={status.icon} size={12} strokeWidth={2.25} />
-        {!iconOnly && text}
+        {glyph(12, 2.25)}
+        {!iconOnly && shown}
       </span>
     );
   }
@@ -61,8 +68,8 @@ export function StatusPill({
   if (pillStyle === 'icon') {
     return (
       <span {...a11y} className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-fg">
-        <Icon name={status.icon} size={14} strokeWidth={2} className="shrink-0" style={{ color: status.color }} />
-        {!iconOnly && text}
+        {glyph(14, 2, 'shrink-0', { color })}
+        {!iconOnly && shown}
       </span>
     );
   }
@@ -74,13 +81,13 @@ export function StatusPill({
         iconOnly ? 'size-5 justify-center' : 'px-1.5'
       }`}
       style={{
-        background: `color-mix(in srgb, ${status.color} 16%, transparent)`,
-        borderColor: `color-mix(in srgb, ${status.color} 38%, transparent)`,
-        color: `color-mix(in srgb, ${status.color} 72%, var(--sgp-color-text))`,
+        background: `color-mix(in srgb, ${color} 16%, transparent)`,
+        borderColor: `color-mix(in srgb, ${color} 38%, transparent)`,
+        color: `color-mix(in srgb, ${color} 72%, var(--sgp-color-text))`,
       }}
     >
-      <Icon name={status.icon} size={12} />
-      {!iconOnly && text}
+      {glyph(12)}
+      {!iconOnly && shown}
     </span>
   );
 }
