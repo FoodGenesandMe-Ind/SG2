@@ -1,11 +1,8 @@
 import {
-  flattenFilters,
-  sequences,
   statusValues,
   type ConditionalFormat,
   type EffectiveField,
   type EntityLinkDisplay,
-  type Shot,
   type StatusDisplay,
 } from '@sgp/mock-data';
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
@@ -16,25 +13,27 @@ import { placeholderThumb } from './color';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { personName } from './people';
-import { EditableShotCell, lockText, ShotCell, SummaryValue, useInlineEdit } from './ShotGridSpecimen';
+import { EditableCell, lockText, RecordCell, SummaryValue, useInlineEdit } from './TableGrid';
 import { AddFieldsButton } from './columns';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
 import { StatusPill } from './StatusPill';
 import { allGroupIds, groupingResetKey, idsAtDepth, useOpenSet } from './grouping';
-import { getShotsPage, shotCellText, type ShotGroup, type ShotsPage } from './shotsPage';
+import { cellText, linkedName, type RecordGroup, type TablePageModel } from './tablePage';
 import { summariesFor } from './summaries';
 import { canWrap, type WrapByPlace, type WrapPlace } from './wrap';
+import { recordName, recordsOf, type AnyRecord } from './records';
+import { countLabel, defaultHeader, recordLabel, type TableKind } from './tableKind';
 
 function TotalsBar({
-  shotsPage,
+  model,
   selection,
   onAddFields,
 }: {
-  shotsPage: ShotsPage;
+  model: TablePageModel;
   selection: ReturnType<typeof useRowSelection>;
   onAddFields?: () => void;
 }) {
-  const summaries = summariesFor(shotsPage, shotsPage.allShots, 'total');
+  const summaries = summariesFor(model, model.allRecords, 'total');
   return (
     <div
       className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line-strong bg-surface-sunken px-3 py-1 text-sm"
@@ -46,7 +45,7 @@ function TotalsBar({
         <HeaderSelectBox state={selection.header} onClick={selection.onHeaderClick} count={selection.count} />
       </span>
       <span className="font-semibold">Total</span>
-      <span className="text-xs text-fg-subtle">{shotsPage.allShots.length} shots on all pages</span>
+      <span className="text-xs text-fg-subtle">{countLabel(model.kind, model.allRecords.length)} on all pages</span>
       {summaries.map((s) => (
         <span key={s.field.code} className="flex shrink-0 items-center gap-1.5">
           <span className="text-xs text-fg-muted">{s.field.label}</span>
@@ -65,18 +64,18 @@ function TotalsBar({
 
 const collapseTitle = 'Collapse or expand. Cmd+click to collapse or expand every group at this level.';
 
-function shotsLabeled(groups: ShotGroup[], label: string): Shot[] {
+function shotsLabeled(groups: RecordGroup[], label: string): AnyRecord[] {
   return groups.flatMap((group) => (group.label === label ? group.rows : shotsLabeled(group.children, label)));
 }
 
 function GroupHeader({
   group,
-  shotsPage,
+  model,
   expanded,
   onToggle,
 }: {
-  group: ShotGroup;
-  shotsPage: ShotsPage;
+  group: RecordGroup;
+  model: TablePageModel;
   expanded: boolean;
   onToggle: (event: MouseEvent) => void;
 }) {
@@ -93,8 +92,8 @@ function GroupHeader({
       </button>
       <span className="font-semibold">{group.label}</span>
       {group.detail && <span className="text-fg-muted">{group.detail}</span>}
-      <span className="text-xs text-fg-subtle">{group.rows.length === 1 ? '1 shot' : `${group.rows.length} shots`}</span>
-      {summariesFor(shotsPage, group.rows, 'groups').map((s) => (
+      <span className="text-xs text-fg-subtle">{countLabel(model.kind, group.rows.length)}</span>
+      {summariesFor(model, group.rows, 'groups').map((s) => (
           <span key={s.field.code} className="ml-2 flex shrink-0 items-center gap-1.5">
             <span className="text-xs text-fg-subtle">{s.field.label}</span>
             <SummaryValue summary={s} />
@@ -104,12 +103,12 @@ function GroupHeader({
   );
 }
 
-export function ShotCardsView({
+export function CardsView({
   direction,
   statusDisplay,
   columns,
-  onOpenShot,
-  shotsPage = getShotsPage(),
+  onOpenRecord,
+  model,
   recordActions,
   formats = [],
   bodyFields,
@@ -117,7 +116,7 @@ export function ShotCardsView({
   headerFields,
   onToggleHeader,
   lockOf,
-  onEditShot,
+  onEditRecord,
   onToggleLock,
   onCommand,
   wrap = {},
@@ -131,9 +130,9 @@ export function ShotCardsView({
   statusDisplay: StatusDisplay;
   /** Cards per row, 1-10. */
   columns: number;
-  onOpenShot?: (shotId: string) => void;
-  shotsPage?: ShotsPage;
-  recordActions?: { onRecords: (event: MouseEvent, shots: Shot[]) => void; onBlank: (event: MouseEvent) => void };
+  onOpenRecord?: (shotId: string) => void;
+  model: TablePageModel;
+  recordActions?: { onRecords: (event: MouseEvent, shots: AnyRecord[]) => void; onBlank: (event: MouseEvent) => void };
   /** The page's conditional formats. Cell rules show only on fields this card displays. */
   formats?: ConditionalFormat[];
   /** Fields in the card body. Defaults to the page's saved card fields. */
@@ -144,10 +143,10 @@ export function ShotCardsView({
   onToggleHeader?: (code: string) => void;
   lockOf?: LockOf;
   /** Absent for viewers who can only read records. */
-  onEditShot?: (shotId: string, patch: Partial<Shot>) => void;
+  onEditRecord?: (shotId: string, patch: Partial<AnyRecord>) => void;
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
-  onCommand?: (command: 'copy' | 'export' | 'delete', shots: Shot[]) => void;
+  onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void;
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
@@ -160,24 +159,24 @@ export function ShotCardsView({
   /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
   onAddFields?: () => void;
 }) {
-  const { groups, page, fieldByCode } = shotsPage;
-  const choices = fieldChoices(shotsPage);
+  const { groups, page, fieldByCode } = model;
+  const choices = fieldChoices(model);
   const shown = (bodyFields ?? page.cardSettings?.expandedFields ?? []).filter((code) => choices.some((f) => f.code === code));
   const fields = shown.map(fieldByCode).filter((f): f is EffectiveField => !!f);
-  const headerShown = (headerFields ?? page.cardSettings?.titleFields ?? ['code', 'status']).filter((code) => choices.some((f) => f.code === code));
+  const headerShown = (headerFields ?? page.cardSettings?.titleFields ?? defaultHeader(model.kind)).filter((code) => choices.some((f) => f.code === code));
   const header = headerShown.map(fieldByCode).filter((f): f is EffectiveField => !!f);
   // Reset expand/collapse only when grouping fields change — not when filters change membership.
-  const layoutKey = groupingResetKey(shotsPage.grouping);
-  const cardIds = shotsPage.allShots.map((shot) => shot.id);
+  const layoutKey = groupingResetKey(model.grouping);
+  const cardIds = model.allRecords.map((shot) => shot.id);
   // LMP_030's cards start collapsed to show both states; Cmd+click on an arrow still reaches every card.
   const startOpen = cardIds.filter((id) => !shotsLabeled(groups, 'LMP_030').some((shot) => shot.id === id));
   const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), layoutKey);
   const [openCards, toggleCard] = useOpenSet(startOpen, layoutKey);
-  const selection = useRowSelection(shotsPage.allShots.map((s) => s.id), [], { drag: 'lasso' });
+  const selection = useRowSelection(model.allRecords.map((s) => s.id), [], { drag: 'lasso' });
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const edit = useInlineEdit({ rootRef: scrollerRef, shots: shotsPage.allShots, lockOf, onEditShot, onToggleLock });
+  const edit = useInlineEdit({ rootRef: scrollerRef, shots: model.allRecords, nameField: model.kind.nameField, lockOf, onEditRecord, onToggleLock });
   const [cardWidth, setCardWidth] = useState(280);
-  const [menu, setMenu] = useState<{ x: number; y: number; shots: Shot[]; zone: Zone } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; shots: AnyRecord[]; zone: Zone } | null>(null);
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
@@ -190,7 +189,7 @@ export function ShotCardsView({
     observer.observe(el);
     return () => observer.disconnect();
   }, [columns]);
-  const widths = useMemo(() => fields.map((field) => cardFieldWidth(field, shotsPage.allShots, statusDisplay)), [fields, shotsPage.allShots, statusDisplay]);
+  const widths = useMemo(() => fields.map((field) => cardFieldWidth(field, model.allRecords, statusDisplay)), [fields, model.allRecords, statusDisplay]);
   const packed = useMemo(() => packFields(widths, cardWidth).map((row) => row.map((index) => fields[index])), [widths, cardWidth, fields]);
   const tracks = useMemo(() => packFields(widths, cardWidth).map((row) => rowTracks(row, widths, cardWidth)), [widths, cardWidth]);
 
@@ -203,27 +202,27 @@ export function ShotCardsView({
       onContextMenu={(event) => {
         const shotEl = (event.target as HTMLElement).closest<HTMLElement>('[data-shot-id]');
         if (!shotEl) {
-          if (recordActions) onShotSurfaceContextMenu(event, shotsPage.allShots, selection.isSelected, recordActions);
+          if (recordActions) onShotSurfaceContextMenu(event, model.allRecords, selection.isSelected, recordActions);
           return;
         }
         event.preventDefault();
         event.stopPropagation();
-        const shot = shotsPage.allShots.find((s) => s.id === shotEl.dataset.shotId);
-        const selected = shotsPage.allShots.filter((s) => selection.isSelected(s.id));
+        const shot = model.allRecords.find((s) => s.id === shotEl.dataset.shotId);
+        const selected = model.allRecords.filter((s) => selection.isSelected(s.id));
         setMenu({ x: event.clientX, y: event.clientY, zone: zoneOf(event.target, 'body'), shots: shot && selected.some((s) => s.id === shot.id) ? selected : shot ? [shot] : [] });
       }}
     >
       {selection.lasso}
-      <TotalsBar shotsPage={shotsPage} selection={selection} onAddFields={onAddFields} />
+      <TotalsBar model={model} selection={selection} onAddFields={onAddFields} />
       <div className="flex flex-col gap-3 p-3">
-        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: shotsPage.allShots, children: [] } satisfies ShotGroup] : groups).map(function renderGroup(group) {
+        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: model.allRecords, children: [] } satisfies RecordGroup] : groups).map(function renderGroup(group) {
           const leaf = group.children.length === 0;
           return (
           <section key={group.id} className="flex flex-col gap-2">
             {group.id !== 'all' && (
             <GroupHeader
               group={group}
-              shotsPage={shotsPage}
+              model={model}
               expanded={openGroups.has(group.id)}
               onToggle={(event) => toggleGroup(group.id, event, idsAtDepth(groups, group.depth))}
             />
@@ -232,18 +231,19 @@ export function ShotCardsView({
               (leaf ? (
               <div className="grid items-start gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
                 {group.rows.map((shot) => (
-                  <ShotCard
+                  <RecordCardItem
+                    kind={model.kind}
                     key={shot.id}
                     shot={shot}
                     open={openCards.has(shot.id)}
                     selected={selection.isSelected(shot.id)}
                     direction={direction}
                     statusDisplay={statusDisplay}
-                    format={formatsFor(formats, shot as unknown as Record<string, unknown>, shotsPage.fields)}
+                    format={formatsFor(formats, shot as unknown as Record<string, unknown>, model.fields)}
                     headerFields={header}
                     packed={packed}
                     tracks={tracks}
-                    fields={shotsPage.fields}
+                    fields={model.fields}
                     cellProps={edit.cellProps}
                     lockOf={lockOf}
                     headerWrap={wrap.cardHeader} bodyWrap={wrap.cardBody}
@@ -253,7 +253,7 @@ export function ShotCardsView({
                     notice={edit.lockedNotice(shot.id)}
                     onDoubleClick={(event) => edit.onRecordDoubleClick(shot.id, event)}
                     onToggle={(event) => toggleCard(shot.id, event, cardIds)}
-                    onOpen={onOpenShot}
+                    onOpen={onOpenRecord}
                     onSelect={selection.onRowClick}
                     onMouseDown={selection.onRowMouseDown}
                     itemProps={selection.itemProps(shot.id)}
@@ -277,7 +277,7 @@ export function ShotCardsView({
               ? { id: 'header', title: 'Inside the card header', selected: headerShown, onToggle: (code) => onToggleHeader?.(code) }
               : { id: 'body', title: 'Inside the card body', selected: shown, onToggle: (code) => onToggleBody?.(code) },
           ]}
-          wrap={wrapMenu(shotsPage, wrap, menu.zone === 'header' ? 'cardHeader' : 'cardBody', onToggleWrap)}
+          wrap={wrapMenu(model, wrap, menu.zone === 'header' ? 'cardHeader' : 'cardBody', onToggleWrap)}
           actions={shotActions(menu.shots, onCommand)}
           onClose={() => setMenu(null)}
         />
@@ -315,31 +315,32 @@ function HeaderValue({
   linkDisplay,
 }: {
   field: EffectiveField;
-  shot: Shot;
+  shot: AnyRecord;
   direction: Direction;
   statusDisplay: StatusDisplay;
   format: ReturnType<typeof formatsFor>;
   fields: EffectiveField[];
   onOpen?: (shotId: string) => void;
-  cellProps: (shot: Shot, field: EffectiveField, slot?: string) => CellProps;
+  cellProps: (shot: AnyRecord, field: EffectiveField, slot?: string) => CellProps;
   lockOf?: LockOf;
   wraps: (field: EffectiveField) => boolean;
   linkDisplay?: EntityLinkDisplay;
 }) {
-  if (field.code === 'code') {
+  const { nameField } = cellProps(shot, field);
+  if (field.code === nameField) {
     return (
       <button
-        className={`min-w-0 truncate font-medium text-accent hover:underline ${formatClass(format.cells.code)}`}
-        style={styleCss(format.cells.code)}
+        className={`min-w-0 truncate font-medium text-accent hover:underline ${formatClass(format.cells[nameField])}`}
+        style={styleCss(format.cells[nameField])}
         onClick={() => onOpen?.(shot.id)}
       >
-        {shot.code}
+        {String(shot[nameField] ?? shot.id)}
       </button>
     );
   }
   return (
     <span className={`inline-flex min-w-0 ${formatClass(format.cells[field.code])}`} style={styleCss(format.cells[field.code])}>
-      <EditableShotCell
+      <EditableCell
         field={field}
         shot={shot}
         direction={direction}
@@ -351,23 +352,24 @@ function HeaderValue({
         lock={lockOf?.(shot.id)}
         {...cellProps(shot, field, 'header')}
       >
-        {field.code === 'status' ? (
+        {field.type === 'status' ? (
           <>
             <span className="hidden @[15rem]:inline-flex">
-              <StatusPill code={shot.status} pillStyle={direction.pillStyle} display={statusDisplay} />
+              <StatusPill code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />
             </span>
             <span className="inline-flex @[15rem]:hidden">
-              <StatusPill code={shot.status} pillStyle={direction.pillStyle} display="icon" />
+              <StatusPill code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display="icon" />
             </span>
           </>
         ) : undefined}
-      </EditableShotCell>
+      </EditableCell>
     </span>
   );
 }
 
-function ShotCard({
+function RecordCardItem({
   shot,
+  kind,
   open,
   selected,
   direction,
@@ -393,7 +395,8 @@ function ShotCard({
   onDoubleClick,
   itemProps,
 }: {
-  shot: Shot;
+  shot: AnyRecord;
+  kind: TableKind;
   open: boolean;
   selected: boolean;
   direction: Direction;
@@ -405,7 +408,7 @@ function ShotCard({
   tracks: string[];
   /** Every field, so calculated values can use one another. */
   fields: EffectiveField[];
-  cellProps: (shot: Shot, field: EffectiveField, slot?: string) => CellProps;
+  cellProps: (shot: AnyRecord, field: EffectiveField, slot?: string) => CellProps;
   lockOf?: LockOf;
   /** Fields that wrap in the header, and in the body; each place has its own list. */
   headerWrap?: string[];
@@ -433,13 +436,14 @@ function ShotCard({
   const valueProps = { shot, direction, statusDisplay, format, fields, onOpen, cellProps, lockOf, wraps: headerWraps };
   const thumbInHeader = showThumb && thumbPlace !== 'body';
   const thumbInBody = showThumb && thumbPlace === 'body';
+  const name = String(shot[kind.nameField] ?? shot.id);
   const thumb = (size: 'header' | 'body') => (
     <span
       className={size === 'header' ? 'block h-9 w-16 shrink-0 rounded-sm' : 'aspect-video w-full rounded-sm'}
-      style={{ background: placeholderThumb(shot.code) }}
+      style={{ background: placeholderThumb(name) }}
       role="img"
-      aria-label={`${shot.code} thumbnail`}
-      title={size === 'header' ? `${shot.code} thumbnail in the header` : `${shot.code} thumbnail in the body`}
+      aria-label={`${name} thumbnail`}
+      title={size === 'header' ? `${name} thumbnail in the header` : `${name} thumbnail in the body`}
     />
   );
   const bodyOpen = open && (packed.length > 0 || thumbInBody);
@@ -461,7 +465,7 @@ function ShotCard({
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" data-card-zone="header">
         <button
           className="flex size-5 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
-          aria-label={open ? `Collapse ${shot.code}` : `Expand ${shot.code}`}
+          aria-label={open ? `Collapse ${name}` : `Expand ${name}`}
           aria-expanded={open}
           title={collapseTitle}
           onClick={onToggle}
@@ -470,7 +474,7 @@ function ShotCard({
         </button>
         {thumbInHeader && thumb('header')}
         <span className="flex w-4 shrink-0 justify-center">
-          <RowTypeIcon icon="film" selected={selected} label={`Shot ${shot.code}`} />
+          <RowTypeIcon icon={kind.icon} selected={selected} label={recordLabel(kind, shot)} />
         </span>
         {lead && <HeaderValue field={lead} {...valueProps} linkDisplay={linkDisplay?.[lead.code]} />}
         {rest.length > 0 && (
@@ -494,13 +498,13 @@ function ShotCard({
                     {field.label}
                   </dt>
                   <dd className={`min-w-0 ${wraps(field) ? 'whitespace-normal break-words' : 'truncate'} ${formatClass(format.cells[field.code])}`} style={styleCss(format.cells[field.code])}>
-                    <EditableShotCell
+                    <EditableCell
                       field={field}
                       shot={shot}
                       direction={direction}
                       statusDisplay={statusDisplay}
                       fields={fields}
-                      onOpenShot={onOpen}
+                      onOpenRecord={onOpen}
                       inline
                       wrap={wraps(field)}
                       linkDisplay={linkDisplay?.[field.code]}
@@ -528,12 +532,12 @@ interface KanbanColumn {
   label: string;
   detail?: string;
   status?: string;
-  shots: Shot[];
+  shots: AnyRecord[];
 }
 
-function kanbanColumnsFor(field: EffectiveField, page: ShotsPage): KanbanColumn[] {
-  const shots = page.allShots;
-  const valueOf = (shot: Shot) => String(shot[field.code as keyof Shot] ?? '');
+function kanbanColumnsFor(field: EffectiveField, page: TablePageModel): KanbanColumn[] {
+  const shots = page.allRecords;
+  const valueOf = (shot: AnyRecord) => String(shot[field.code] ?? '');
   if (field.type === 'status' || field.type === 'list') {
     const codes = field.validValues ?? [];
     const known = new Set(codes);
@@ -547,16 +551,24 @@ function kanbanColumnsFor(field: EffectiveField, page: ShotsPage): KanbanColumn[
     if (rest.length) columns.push({ id: 'none', label: 'None', shots: rest });
     return columns;
   }
-  if (field.code === 'sequenceId') {
-    const projectId = flattenFilters(page.page.query).find((filter) => filter.field === 'projectId')?.value;
-    return sequences
-      .filter((seq) => seq.projectId === projectId)
-      .map((seq) => ({ id: seq.id, label: seq.code, detail: seq.name, shots: shots.filter((shot) => shot.sequenceId === seq.id) }));
+  if (field.type === 'entity' && field.linkTo?.length === 1) {
+    // A link to one table: a column per record of that table in this project, empty ones included, in that table's order.
+    const table = field.linkTo[0]!;
+    const columns: KanbanColumn[] = recordsOf(table)
+      .filter((record) => record.projectId == null || record.projectId === page.projectId)
+      .map((record) => {
+        const label = recordName(table, record);
+        const name = typeof record.name === 'string' && record.name !== label ? record.name : undefined;
+        return { id: record.id, label, detail: name, shots: shots.filter((shot) => valueOf(shot) === record.id) };
+      });
+    const blank = shots.filter((shot) => !valueOf(shot));
+    if (blank.length) columns.push({ id: 'none', label: 'None', shots: blank });
+    return columns;
   }
   const ids = [...new Set(shots.map(valueOf).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const columns = ids.map((id) => ({
     id,
-    label: field.type === 'user' ? personName(id) : id,
+    label: field.type === 'user' ? personName(id) : field.type === 'entity' ? linkedName(field, id) : id,
     shots: shots.filter((shot) => valueOf(shot) === id),
   }));
   const blank = shots.filter((shot) => !valueOf(shot));
@@ -565,17 +577,17 @@ function kanbanColumnsFor(field: EffectiveField, page: ShotsPage): KanbanColumn[
 }
 
 /** Groups that still have shots in this column, with rows and counts trimmed to those shots. */
-function groupsInColumn(groups: ShotGroup[], columnIds: Set<string>): ShotGroup[] {
-  const clip = (group: ShotGroup): ShotGroup | null => {
+function groupsInColumn(groups: RecordGroup[], columnIds: Set<string>): RecordGroup[] {
+  const clip = (group: RecordGroup): RecordGroup | null => {
     if (group.children.length === 0) {
       const rows = group.rows.filter((shot) => columnIds.has(shot.id));
       return rows.length ? { ...group, rows } : null;
     }
-    const children = group.children.map(clip).filter((child): child is ShotGroup => !!child);
+    const children = group.children.map(clip).filter((child): child is RecordGroup => !!child);
     if (!children.length) return null;
     return { ...group, children, rows: children.flatMap((child) => child.rows) };
   };
-  return groups.map(clip).filter((group): group is ShotGroup => !!group);
+  return groups.map(clip).filter((group): group is RecordGroup => !!group);
 }
 
 /**
@@ -585,15 +597,18 @@ function groupsInColumn(groups: ShotGroup[], columnIds: Set<string>): ShotGroup[
  */
 function useKanbanMove({
   shots,
+  kind,
   isSelected,
   canChange,
   onMove,
 }: {
-  shots: Shot[];
+  shots: AnyRecord[];
+  /** Names the dragged cards: one card's name, or "3 shots". */
+  kind: TableKind;
   isSelected: (id: string) => boolean;
   canChange: (shotId: string) => boolean;
   /** `before` is the card the moving cards now sit above, or null for the end of the column. */
-  onMove: (shots: Shot[], columnId: string, before: string | null) => void;
+  onMove: (shots: AnyRecord[], columnId: string, before: string | null) => void;
 }) {
   const [drag, setDrag] = useState<{ ids: string[]; over: string | null; x: number; y: number; line: number | null; noop: boolean } | null>(null);
   const justDragged = useRef(false);
@@ -705,19 +720,19 @@ function useKanbanMove({
         className="pointer-events-none fixed z-50 rounded-sm border border-accent bg-surface-raised px-2 py-0.5 text-sm font-medium text-fg"
         style={{ left: drag.x + 12, top: drag.y + 12, boxShadow: 'var(--sgp-shadow-overlay)' }}
       >
-        {moving.length === 1 ? moving[0]!.code : `${moving.length} shots`}
+        {moving.length === 1 ? String(moving[0]![kind.nameField] ?? '') : `${moving.length} ${kind.label.toLowerCase()}`}
       </span>
     ) : null,
   };
 }
 
-export function ShotKanbanView({
+export function KanbanView({
   direction,
   statusDisplay,
   fieldCode,
   visibleColumns,
-  onOpenShot,
-  shotsPage = getShotsPage(),
+  onOpenRecord,
+  model,
   recordActions,
   formats = [],
   bodyFields,
@@ -727,7 +742,7 @@ export function ShotKanbanView({
   cardOrder = [],
   onCardOrder,
   lockOf,
-  onEditShot,
+  onEditRecord,
   onToggleLock,
   onCommand,
   wrap = {},
@@ -741,9 +756,9 @@ export function ShotKanbanView({
   statusDisplay: StatusDisplay;
   fieldCode: string;
   visibleColumns: number;
-  onOpenShot?: (shotId: string) => void;
-  shotsPage?: ShotsPage;
-  recordActions?: { onRecords: (event: MouseEvent, shots: Shot[]) => void; onBlank: (event: MouseEvent) => void };
+  onOpenRecord?: (shotId: string) => void;
+  model: TablePageModel;
+  recordActions?: { onRecords: (event: MouseEvent, shots: AnyRecord[]) => void; onBlank: (event: MouseEvent) => void };
   formats?: ConditionalFormat[];
   bodyFields?: string[];
   onToggleBody?: (code: string) => void;
@@ -754,10 +769,10 @@ export function ShotKanbanView({
   onCardOrder?: (order: string[]) => void;
   lockOf?: LockOf;
   /** Absent for viewers who can only read records; then cards do not move between columns either. */
-  onEditShot?: (shotId: string, patch: Partial<Shot>) => void;
+  onEditRecord?: (shotId: string, patch: Partial<AnyRecord>) => void;
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
-  onCommand?: (command: 'copy' | 'export' | 'delete', shots: Shot[]) => void;
+  onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void;
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
@@ -770,19 +785,19 @@ export function ShotKanbanView({
   /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
   onAddFields?: () => void;
 }) {
-  const { page, fieldByCode, groups } = shotsPage;
-  const choices = fieldChoices(shotsPage);
+  const { page, fieldByCode, groups } = model;
+  const choices = fieldChoices(model);
   const shown = (bodyFields ?? page.cardSettings?.expandedFields ?? []).filter((code) => choices.some((field) => field.code === code));
   const fields = shown.map(fieldByCode).filter((field): field is EffectiveField => !!field);
-  const headerShown = (headerFields ?? page.cardSettings?.titleFields ?? ['code', 'status']).filter((code) => choices.some((f) => f.code === code));
+  const headerShown = (headerFields ?? page.cardSettings?.titleFields ?? defaultHeader(model.kind)).filter((code) => choices.some((f) => f.code === code));
   const header = headerShown.map(fieldByCode).filter((f): f is EffectiveField => !!f);
-  const field = fieldByCode(fieldCode) ?? shotsPage.fields.find((item) => item.code === 'status')!;
+  const field = fieldByCode(fieldCode) ?? fieldByCode(model.kind.statusField ?? '') ?? kanbanFields(model.fields)[0];
   // Cards keep the order they were dropped in; any shot not placed yet follows the page sort after them.
-  const sortedIds = shotsPage.allShots.map((shot) => shot.id);
+  const sortedIds = model.allRecords.map((shot) => shot.id);
   const rank = [...cardOrder.filter((id) => sortedIds.includes(id)), ...sortedIds.filter((id) => !cardOrder.includes(id))];
   const rankOf = new Map(rank.map((id, index) => [id, index]));
-  const byRank = (a: Shot, b: Shot) => (rankOf.get(a.id) ?? 0) - (rankOf.get(b.id) ?? 0);
-  const columns = kanbanColumnsFor(field, shotsPage).map((column) => ({
+  const byRank = (a: AnyRecord, b: AnyRecord) => (rankOf.get(a.id) ?? 0) - (rankOf.get(b.id) ?? 0);
+  const columns = kanbanColumnsFor(field, model).map((column) => ({
     ...column,
     shots: [...column.shots].sort(byRank),
   }));
@@ -790,23 +805,24 @@ export function ShotKanbanView({
   const [start, setStart] = useState(0);
   const offset = Math.min(start, Math.max(0, columns.length - visible));
   const windowColumns = columns.slice(offset, offset + visible);
-  const cardIds = shotsPage.allShots.map((shot) => shot.id);
-  const layoutKey = `${field.code}\n${groupingResetKey(shotsPage.grouping)}`;
+  const cardIds = model.allRecords.map((shot) => shot.id);
+  const layoutKey = `${field.code}\n${groupingResetKey(model.grouping)}`;
   const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), layoutKey);
   const [openCards, toggleCard] = useOpenSet(cardIds, layoutKey);
   const selection = useRowSelection(cardIds, [], { drag: 'lasso' });
   const boardRef = useRef<HTMLDivElement>(null);
-  const edit = useInlineEdit({ rootRef: boardRef, shots: shotsPage.allShots, lockOf, onEditShot, onToggleLock });
+  const edit = useInlineEdit({ rootRef: boardRef, shots: model.allRecords, nameField: model.kind.nameField, lockOf, onEditRecord, onToggleLock });
   const [cardWidth, setCardWidth] = useState(220);
-  const [menu, setMenu] = useState<{ x: number; y: number; shots: Shot[]; zone: Zone } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; shots: AnyRecord[]; zone: Zone } | null>(null);
   const move = useKanbanMove({
-    shots: shotsPage.allShots,
+    shots: model.allRecords,
+    kind: model.kind,
     isSelected: selection.isSelected,
     canChange: edit.canChange,
     onMove: (moving, columnId, before) => {
       for (const shot of moving) {
-        if (String(shot[field.code as keyof Shot] ?? '') === columnId) continue;
-        onEditShot?.(shot.id, { [field.code]: columnId } as Partial<Shot>);
+        if (String(shot[field.code] ?? '') === columnId) continue;
+        onEditRecord?.(shot.id, { [field.code]: columnId } as Partial<AnyRecord>);
         edit.flash(`${shot.id}:${field.code}`, 'ok');
       }
       const ids = moving.map((shot) => shot.id);
@@ -826,7 +842,7 @@ export function ShotKanbanView({
     observer.observe(el);
     return () => observer.disconnect();
   }, [visible]);
-  const widths = useMemo(() => fields.map((item) => cardFieldWidth(item, shotsPage.allShots, statusDisplay)), [fields, shotsPage.allShots, statusDisplay]);
+  const widths = useMemo(() => fields.map((item) => cardFieldWidth(item, model.allRecords, statusDisplay)), [fields, model.allRecords, statusDisplay]);
   const packed = useMemo(() => packFields(widths, cardWidth).map((row) => row.map((index) => fields[index])), [widths, cardWidth, fields]);
   const tracks = useMemo(() => packFields(widths, cardWidth).map((row) => rowTracks(row, widths, cardWidth)), [widths, cardWidth]);
   const canEarlier = offset > 0;
@@ -841,19 +857,19 @@ export function ShotKanbanView({
       onContextMenu={(event) => {
         const shotEl = (event.target as HTMLElement).closest<HTMLElement>('[data-shot-id]');
         if (!shotEl) {
-          if (recordActions) onShotSurfaceContextMenu(event, shotsPage.allShots, selection.isSelected, recordActions);
+          if (recordActions) onShotSurfaceContextMenu(event, model.allRecords, selection.isSelected, recordActions);
           return;
         }
         event.preventDefault();
         event.stopPropagation();
-        const shot = shotsPage.allShots.find((item) => item.id === shotEl.dataset.shotId);
-        const selected = shotsPage.allShots.filter((item) => selection.isSelected(item.id));
+        const shot = model.allRecords.find((item) => item.id === shotEl.dataset.shotId);
+        const selected = model.allRecords.filter((item) => selection.isSelected(item.id));
         setMenu({ x: event.clientX, y: event.clientY, zone: zoneOf(event.target, 'body'), shots: shot && selected.some((item) => item.id === shot.id) ? selected : shot ? [shot] : [] });
       }}
     >
       {selection.lasso}
       {move.ghost}
-      <TotalsBar shotsPage={shotsPage} selection={selection} onAddFields={onAddFields} />
+      <TotalsBar model={model} selection={selection} onAddFields={onAddFields} />
       <div className="flex min-h-0 flex-1 items-stretch gap-1 p-3">
         {columns.length > visible && (
           <button
@@ -884,9 +900,9 @@ export function ShotKanbanView({
                 {column.detail && <span className="min-w-0 truncate text-fg-muted">{column.detail}</span>}
                 <span className="ml-auto shrink-0 text-xs text-fg-subtle">{column.shots.length}</span>
               </header>
-              {column.shots.length > 0 && summariesFor(shotsPage, column.shots, 'columns').length > 0 && (
+              {column.shots.length > 0 && summariesFor(model, column.shots, 'columns').length > 0 && (
                 <div className="flex flex-col gap-1 px-1 text-sm" aria-label={`${column.label} summaries`}>
-                  {summariesFor(shotsPage, column.shots, 'columns').map((s) => (
+                  {summariesFor(model, column.shots, 'columns').map((s) => (
                     <span key={s.field.code} className="flex min-w-0 items-center gap-1.5">
                       <span className="shrink-0 text-xs text-fg-subtle">{s.field.label}</span>
                       <SummaryValue summary={s} fill />
@@ -897,9 +913,9 @@ export function ShotKanbanView({
               {/* Cards keep their full height; a column that runs out of room scrolls instead. */}
               <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto [&_article]:shrink-0" data-kanban-list={column.id}>
                 {move.indicator(column.id)}
-                {column.shots.length === 0 && <p className="px-1 text-sm text-fg-subtle">No shots</p>}
+                {column.shots.length === 0 && <p className="px-1 text-sm text-fg-subtle">No {model.kind.label.toLowerCase()}</p>}
                 {(groups.length === 0
-                  ? [{ id: 'all', label: '', detail: '', depth: 0, rows: column.shots, children: [] } satisfies ShotGroup]
+                  ? [{ id: 'all', label: '', detail: '', depth: 0, rows: column.shots, children: [] } satisfies RecordGroup]
                   : groupsInColumn(groups, new Set(column.shots.map((shot) => shot.id)))
                 ).map(function renderGroup(group) {
                   const leaf = group.children.length === 0;
@@ -909,7 +925,7 @@ export function ShotKanbanView({
                       {group.id !== 'all' && (
                         <GroupHeader
                           group={group}
-                          shotsPage={shotsPage}
+                          model={model}
                           expanded={openGroups.has(group.id)}
                           onToggle={(event) => toggleGroup(group.id, event, idsAtDepth(groups, group.depth))}
                         />
@@ -917,18 +933,19 @@ export function ShotKanbanView({
                       {(group.id === 'all' || openGroups.has(group.id)) &&
                         (leaf ? (
                           shotsHere.map((shot) => (
-                            <ShotCard
+                            <RecordCardItem
+                              kind={model.kind}
                               key={shot.id}
                               shot={shot}
                               open={openCards.has(shot.id)}
                               selected={selection.isSelected(shot.id)}
                               direction={direction}
                               statusDisplay={statusDisplay}
-                              format={formatsFor(formats, shot as unknown as Record<string, unknown>, shotsPage.fields)}
+                              format={formatsFor(formats, shot as unknown as Record<string, unknown>, model.fields)}
                               headerFields={header}
                               packed={packed}
                               tracks={tracks}
-                              fields={shotsPage.fields}
+                              fields={model.fields}
                               cellProps={edit.cellProps}
                               lockOf={lockOf}
                               headerWrap={wrap.kanbanHeader}
@@ -939,7 +956,7 @@ export function ShotKanbanView({
                               notice={edit.lockedNotice(shot.id)}
                               onDoubleClick={(event) => edit.onRecordDoubleClick(shot.id, event)}
                               onToggle={(event) => toggleCard(shot.id, event, cardIds)}
-                              onOpen={onOpenShot}
+                              onOpen={onOpenRecord}
                               onSelect={(id, event) => {
                                 if (!move.takeClick()) selection.onRowClick(id, event);
                               }}
@@ -948,8 +965,8 @@ export function ShotKanbanView({
                               itemProps={{
                                 ...selection.itemProps(shot.id),
                                 // Pressing a card and dragging moves it to another column, instead of drawing a selection box.
-                                onPointerDown: (event: React.PointerEvent<HTMLElement>) => onEditShot && move.startDrag(shot.id, event),
-                                title: onEditShot ? 'Drag to another column to change it' : undefined,
+                                onPointerDown: (event: React.PointerEvent<HTMLElement>) => onEditRecord && move.startDrag(shot.id, event),
+                                title: onEditRecord ? 'Drag to another column to change it' : undefined,
                               }}
                             />
                           ))
@@ -984,7 +1001,7 @@ export function ShotKanbanView({
               ? { id: 'header', title: 'Inside the kanban header', selected: headerShown, onToggle: (code) => onToggleHeader?.(code) }
               : { id: 'body', title: 'Inside the kanban body', selected: shown, onToggle: (code) => onToggleBody?.(code) },
           ]}
-          wrap={wrapMenu(shotsPage, wrap, menu.zone === 'header' ? 'kanbanHeader' : 'kanbanBody', onToggleWrap)}
+          wrap={wrapMenu(model, wrap, menu.zone === 'header' ? 'kanbanHeader' : 'kanbanBody', onToggleWrap)}
           actions={shotActions(menu.shots, onCommand)}
           onClose={() => setMenu(null)}
         />
@@ -994,19 +1011,19 @@ export function ShotKanbanView({
   );
 }
 
-export function ShotThumbsView({
+export function ThumbsView({
   direction,
   statusDisplay,
   size,
-  onOpenShot,
-  shotsPage = getShotsPage(),
+  onOpenRecord,
+  model,
   recordActions,
   formats = [],
   insideFields = [],
   belowFields = [],
   onPlace,
   lockOf,
-  onEditShot,
+  onEditRecord,
   onToggleLock,
   onCommand,
   wrap = {},
@@ -1018,9 +1035,9 @@ export function ShotThumbsView({
   statusDisplay: StatusDisplay;
   /** Thumbnail width in pixels. */
   size: number;
-  onOpenShot?: (shotId: string) => void;
-  shotsPage?: ShotsPage;
-  recordActions?: { onRecords: (event: MouseEvent, shots: Shot[]) => void; onBlank: (event: MouseEvent) => void };
+  onOpenRecord?: (shotId: string) => void;
+  model: TablePageModel;
+  recordActions?: { onRecords: (event: MouseEvent, shots: AnyRecord[]) => void; onBlank: (event: MouseEvent) => void };
   /** The page's conditional formats. A field's format shows wherever that field is placed. */
   formats?: ConditionalFormat[];
   insideFields?: string[];
@@ -1029,10 +1046,10 @@ export function ShotThumbsView({
   onPlace?: (zone: 'inside' | 'below', code: string) => void;
   lockOf?: LockOf;
   /** Absent for viewers who can only read records. */
-  onEditShot?: (shotId: string, patch: Partial<Shot>) => void;
+  onEditRecord?: (shotId: string, patch: Partial<AnyRecord>) => void;
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
-  onCommand?: (command: 'copy' | 'export' | 'delete', shots: Shot[]) => void;
+  onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void;
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
@@ -1041,20 +1058,20 @@ export function ShotThumbsView({
   /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
   onAddFields?: () => void;
 }) {
-  const { groups, fieldByCode } = shotsPage;
-  const choices = fieldChoices(shotsPage);
+  const { groups, fieldByCode } = model;
+  const choices = fieldChoices(model);
   const placed = (codes: string[]) => codes.map(fieldByCode).filter((f): f is EffectiveField => !!f);
   const inside = placed(insideFields);
   const below = placed(belowFields);
   const insideRoom = Math.max(48, size - 12);
   const belowFirst = Math.max(48, size - 24);
   const belowRest = Math.max(48, size - 4);
-  const layoutKey = groupingResetKey(shotsPage.grouping);
+  const layoutKey = groupingResetKey(model.grouping);
   const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), layoutKey);
-  const selection = useRowSelection(shotsPage.allShots.map((s) => s.id), [], { drag: 'lasso' });
-  const [menu, setMenu] = useState<{ x: number; y: number; shots: Shot[]; zone: Zone } | null>(null);
+  const selection = useRowSelection(model.allRecords.map((s) => s.id), [], { drag: 'lasso' });
+  const [menu, setMenu] = useState<{ x: number; y: number; shots: AnyRecord[]; zone: Zone } | null>(null);
   const wallRef = useRef<HTMLDivElement>(null);
-  const edit = useInlineEdit({ rootRef: wallRef, shots: shotsPage.allShots, lockOf, onEditShot, onToggleLock });
+  const edit = useInlineEdit({ rootRef: wallRef, shots: model.allRecords, nameField: model.kind.nameField, lockOf, onEditRecord, onToggleLock });
   const wrapsInside = (field: EffectiveField) => canWrap(field) && (wrap.thumbInside ?? []).includes(field.code);
   const wrapsBelow = (field: EffectiveField) => canWrap(field) && (wrap.thumbBelow ?? []).includes(field.code);
 
@@ -1067,27 +1084,27 @@ export function ShotThumbsView({
       onContextMenu={(event) => {
         const shotEl = (event.target as HTMLElement).closest<HTMLElement>('[data-shot-id]');
         if (!shotEl) {
-          if (recordActions) onShotSurfaceContextMenu(event, shotsPage.allShots, selection.isSelected, recordActions);
+          if (recordActions) onShotSurfaceContextMenu(event, model.allRecords, selection.isSelected, recordActions);
           return;
         }
         event.preventDefault();
         event.stopPropagation();
-        const shot = shotsPage.allShots.find((s) => s.id === shotEl.dataset.shotId);
-        const selected = shotsPage.allShots.filter((s) => selection.isSelected(s.id));
+        const shot = model.allRecords.find((s) => s.id === shotEl.dataset.shotId);
+        const selected = model.allRecords.filter((s) => selection.isSelected(s.id));
         setMenu({ x: event.clientX, y: event.clientY, zone: zoneOf(event.target, 'below'), shots: shot && selected.some((s) => s.id === shot.id) ? selected : shot ? [shot] : [] });
       }}
     >
       {selection.lasso}
-      <TotalsBar shotsPage={shotsPage} selection={selection} onAddFields={onAddFields} />
+      <TotalsBar model={model} selection={selection} onAddFields={onAddFields} />
       <div className="flex flex-col gap-3 p-3">
-        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: shotsPage.allShots, children: [] } satisfies ShotGroup] : groups).map(function renderGroup(group) {
+        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: model.allRecords, children: [] } satisfies RecordGroup] : groups).map(function renderGroup(group) {
           const leaf = group.children.length === 0;
           return (
           <section key={group.id} className="flex flex-col gap-2">
             {group.id !== 'all' && (
             <GroupHeader
               group={group}
-              shotsPage={shotsPage}
+              model={model}
               expanded={openGroups.has(group.id)}
               onToggle={(event) => toggleGroup(group.id, event, idsAtDepth(groups, group.depth))}
             />
@@ -1097,9 +1114,9 @@ export function ShotThumbsView({
               <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, ${size}px)` }}>
                 {group.rows.map((shot) => {
                   const selected = selection.isSelected(shot.id);
-                  const format = formatsFor(formats, shot as unknown as Record<string, unknown>, shotsPage.fields);
+                  const format = formatsFor(formats, shot as unknown as Record<string, unknown>, model.fields);
                   const rowStyle = styleCss(format.row);
-                  const thumbImage = placeholderThumb(shot.code);
+                  const thumbImage = placeholderThumb(String(shot[model.kind.nameField] ?? shot.id));
                   const belowLayout = thumbLayout(below, shot, statusDisplay, belowRest, belowFirst, true);
                   const insideLayout = thumbLayout(inside, shot, statusDisplay, insideRoom);
                   return (
@@ -1117,7 +1134,7 @@ export function ShotThumbsView({
                       <div
                         title="Click to select, double-click to open"
                         data-card-zone="inside"
-                        onDoubleClick={() => onOpenShot?.(shot.id)}
+                        onDoubleClick={() => onOpenRecord?.(shot.id)}
                         className={`relative aspect-video cursor-pointer rounded-md ring-2 ${
                           selected ? 'ring-accent' : 'ring-transparent group-hover:ring-line-strong'
                         }`}
@@ -1136,12 +1153,13 @@ export function ShotThumbsView({
                                     {field.code === 'locked' ? (
                                       lockText(lockOf?.(shot.id))
                                     ) : (
-                                      <ShotCell
+                                      <RecordCell
                                         field={field}
                                         shot={shot}
+                                        nameField={model.kind.nameField}
                                         direction={direction}
                                         statusDisplay={statusDisplay}
-                                        fields={shotsPage.fields}
+                                        fields={model.fields}
                                         wrap={wrapsInside(field)}
                                         linkDisplay={linkDisplay?.[field.code]}
                                       />
@@ -1162,7 +1180,7 @@ export function ShotThumbsView({
                           <span key={row.map((field) => field.code).join('-') || 'icon'} className={rowIndex === 0 ? 'flex items-center gap-1' : 'grid items-center gap-x-2'} style={rowIndex === 0 ? undefined : { gridTemplateColumns: belowLayout.tracks[rowIndex] }}>
                             {rowIndex === 0 && (
                               <span className="flex w-4 shrink-0 justify-center">
-                                <RowTypeIcon icon="film" selected={selected} label={`Shot ${shot.code}`} />
+                                <RowTypeIcon icon={model.kind.icon} selected={selected} label={recordLabel(model.kind, shot)} />
                               </span>
                             )}
                             {rowIndex === 0 ? (
@@ -1175,10 +1193,10 @@ export function ShotThumbsView({
                                     statusDisplay,
                                     format,
                                     belowLayout.clips,
-                                    onOpenShot,
+                                    onOpenRecord,
                                     edit.cellProps,
                                     lockOf,
-                                    shotsPage.fields,
+                                    model.fields,
                                     wrapsBelow(field),
                                     linkDisplay?.[field.code],
                                   ),
@@ -1193,10 +1211,10 @@ export function ShotThumbsView({
                                   statusDisplay,
                                   format,
                                   belowLayout.clips,
-                                  onOpenShot,
+                                  onOpenRecord,
                                   edit.cellProps,
                                   lockOf,
-                                  shotsPage.fields,
+                                  model.fields,
                                   wrapsBelow(field),
                                   linkDisplay?.[field.code],
                                 ),
@@ -1226,7 +1244,7 @@ export function ShotThumbsView({
               ? { id: 'inside', title: 'Inside the thumbnail', selected: insideFields, onToggle: (code) => onPlace?.('inside', code) }
               : { id: 'below', title: 'Below the thumbnail', selected: belowFields, onToggle: (code) => onPlace?.('below', code) },
           ]}
-          wrap={wrapMenu(shotsPage, wrap, menu.zone === 'inside' ? 'thumbInside' : 'thumbBelow', onToggleWrap)}
+          wrap={wrapMenu(model, wrap, menu.zone === 'inside' ? 'thumbInside' : 'thumbBelow', onToggleWrap)}
           actions={shotActions(menu.shots, onCommand)}
           onClose={() => setMenu(null)}
         />
@@ -1240,30 +1258,30 @@ export function ShotThumbsView({
  * Every field Manage fields lists (the same `fields`), so a card or thumbnail can show any of them: page columns first,
  * then the rest by name. Only the thumbnail is left out, because it is already the card's image.
  */
-function fieldChoices(shotsPage: ShotsPage) {
-  const eligible = shotsPage.fields.filter((field) => field.type !== 'media');
-  const inColumns = shotsPage.columns.map((column) => eligible.find((field) => field.code === column.code)).filter((field): field is EffectiveField => !!field);
+function fieldChoices(model: TablePageModel) {
+  const eligible = model.fields.filter((field) => field.type !== 'media');
+  const inColumns = model.columns.map((column) => eligible.find((field) => field.code === column.code)).filter((field): field is EffectiveField => !!field);
   const rest = eligible.filter((field) => !inColumns.includes(field)).sort((a, b) => a.label.localeCompare(b.label));
   return [...inColumns, ...rest].map((field) => ({ code: field.code, label: field.label }));
 }
 
 /** Card columns stay compact: a long value is shortened so several fields can share a row. */
-function cardFieldWidth(field: EffectiveField, shots: Shot[], statusDisplay: StatusDisplay) {
+function cardFieldWidth(field: EffectiveField, shots: AnyRecord[], statusDisplay: StatusDisplay) {
   if (field.type === 'status') return 156;
-  const longest = Math.max(field.label.length, ...shots.map((shot) => shotCellText(field, shot, statusDisplay).length));
+  const longest = Math.max(field.label.length, ...shots.map((shot) => cellText(field, shot, statusDisplay).length));
   return Math.min(340, Math.max(108, Math.min(longest, 36) * 7.2 + 36));
 }
 
 /** This thumbnail's own value. Fields wrap to the next row; only a value wider than the thumbnail is shortened. */
-function thumbValueWidth(field: EffectiveField, shot: Shot, statusDisplay: StatusDisplay, labeled: boolean) {
-  const text = field.code === 'totalFrames' && !field.display && !labeled ? `${shotCellText(field, shot, statusDisplay)}f` : shotCellText(field, shot, statusDisplay);
+function thumbValueWidth(field: EffectiveField, shot: AnyRecord, statusDisplay: StatusDisplay, labeled: boolean) {
+  const text = field.code === 'totalFrames' && !field.display && !labeled ? `${cellText(field, shot, statusDisplay)}f` : cellText(field, shot, statusDisplay);
   const pad = field.type === 'status' ? 26 : 8;
   // Below the image a field reads like a card body: its name, then its value.
   const label = labeled ? field.label.length * 7.2 + 8 + (field.type === 'calculated' ? 16 : 0) : 0;
   return Math.ceil(Math.max(1, text.length) * 7.2 + pad + label);
 }
 
-function thumbLayout(fields: EffectiveField[], shot: Shot, statusDisplay: StatusDisplay, room: number, firstRoom = room, labeled = false) {
+function thumbLayout(fields: EffectiveField[], shot: AnyRecord, statusDisplay: StatusDisplay, room: number, firstRoom = room, labeled = false) {
   const widths = fields.map((field) => thumbValueWidth(field, shot, statusDisplay, labeled));
   const rows = packThumbRows(widths, firstRoom, room);
   const clips = new Map<string, boolean>();
@@ -1305,31 +1323,32 @@ function packThumbRows(widths: number[], firstRoom: number, restRoom: number, ga
 
 function thumbField(
   field: EffectiveField,
-  shot: Shot,
+  shot: AnyRecord,
   direction: Direction,
   statusDisplay: StatusDisplay,
   format: ReturnType<typeof formatsFor>,
   clips: Map<string, boolean>,
-  onOpenShot: ((shotId: string) => void) | undefined,
-  cellProps: (shot: Shot, field: EffectiveField, slot?: string) => CellProps,
+  onOpenRecord: ((shotId: string) => void) | undefined,
+  cellProps: (shot: AnyRecord, field: EffectiveField, slot?: string) => CellProps,
   lockOf: LockOf | undefined,
   fields: EffectiveField[],
   wrap: boolean,
   linkDisplay?: EntityLinkDisplay,
 ) {
   const clip = wrap ? 'whitespace-normal break-words' : clips.get(field.code) ? 'truncate' : 'whitespace-nowrap';
+  const { nameField } = cellProps(shot, field);
   const value =
-    field.code === 'code' ? (
+    field.code === nameField ? (
       <button
-        className={`min-w-0 text-left font-medium text-accent hover:underline ${clip} ${formatClass(format.cells.code)}`}
-        style={styleCss(format.cells.code)}
-        onClick={() => onOpenShot?.(shot.id)}
+        className={`min-w-0 text-left font-medium text-accent hover:underline ${clip} ${formatClass(format.cells[nameField])}`}
+        style={styleCss(format.cells[nameField])}
+        onClick={() => onOpenRecord?.(shot.id)}
       >
-        {shot.code}
+        {String(shot[nameField] ?? shot.id)}
       </button>
     ) : (
       <span className={`min-w-0 text-left ${clip} ${formatClass(format.cells[field.code])}`} style={styleCss(format.cells[field.code])}>
-        <EditableShotCell
+        <EditableCell
           field={field}
           shot={shot}
           direction={direction}
@@ -1341,8 +1360,8 @@ function thumbField(
           lock={lockOf?.(shot.id)}
           {...cellProps(shot, field, 'below')}
         >
-          {field.code === 'status' ? <StatusPill code={shot.status} pillStyle={direction.pillStyle} display={statusDisplay} /> : undefined}
-        </EditableShotCell>
+          {field.type === 'status' ? <StatusPill code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} /> : undefined}
+        </EditableCell>
       </span>
     );
   // The same standard as a card body: the field's name, muted, then its value.
@@ -1358,12 +1377,12 @@ function thumbField(
 }
 
 /** The Wrap text column for the field menu: every text and multi-link field can wrap in the place right-clicked. */
-function wrapMenu(shotsPage: ShotsPage, wrap: WrapByPlace, place: WrapPlace, onToggleWrap?: (place: WrapPlace, code: string) => void): FieldMenuWrap | undefined {
+function wrapMenu(model: TablePageModel, wrap: WrapByPlace, place: WrapPlace, onToggleWrap?: (place: WrapPlace, code: string) => void): FieldMenuWrap | undefined {
   if (!onToggleWrap) return undefined;
-  return { selected: wrap[place] ?? [], eligible: shotsPage.fields.filter(canWrap).map((field) => field.code), onToggle: (code) => onToggleWrap(place, code) };
+  return { selected: wrap[place] ?? [], eligible: model.fields.filter(canWrap).map((field) => field.code), onToggle: (code) => onToggleWrap(place, code) };
 }
 
-function shotActions(shots: Shot[], onCommand?: (command: 'copy' | 'export' | 'delete', shots: Shot[]) => void): FieldMenuAction[] {
+function shotActions(shots: AnyRecord[], onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void): FieldMenuAction[] {
   if (!onCommand || shots.length === 0) return [];
   const count = shots.length;
   return [

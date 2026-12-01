@@ -25,20 +25,15 @@ import { RecordPage, type RecordSpec } from './RecordPage';
 import { activitySpec, assetSpec, noteSpec, taskSpec, versionSpec } from './recordSpecs';
 import { useRecordNav, type RecordNav } from './recordNav';
 import { findRecord, idsOfValue, nameKey, recordById, recordName, recordsOf, tableIcon, tableLabel, type AnyRecord } from './records';
-import { DetailTabs, HeaderButton } from './ShotDetail';
-import { MultiLinkCell } from './ShotGridSpecimen';
-import { linkedNameList, viewsFor } from './shotsPage';
+import { DetailTabs, HeaderButton } from './detailParts';
+import { MultiLinkCell } from './TableGrid';
+import { linkedNameList, viewsFor } from './tablePage';
 import { StatusPill } from './StatusPill';
+import { tableKind } from './tableKind';
 
 const PROJECT_ID = 'prj01';
 /** Platform bookkeeping every table has; the Info tab lists it, the header and list columns skip it. */
 const META = new Set(['id', 'projectId', 'createdAt', 'createdById', 'updatedAt', 'updatedById']);
-/** Tab names for links back to this record that read badly as "Table (Field)". */
-const REVERSE_LABEL: Record<string, string> = {
-  'Task.parentTaskId': 'Sub-tasks',
-  'Task.dependencies': 'Needed by',
-  'Note.parentNoteId': 'Replies',
-};
 
 interface Ctx {
   direction: Direction;
@@ -183,40 +178,29 @@ interface LinkTab {
   note: string;
 }
 
-/** Records this one links to through its multiple-links fields, then records elsewhere that link back to it. */
-function linkTabs(table: string, record: AnyRecord, name: string, source: RecordSource): LinkTab[] {
-  const tabs: LinkTab[] = [];
-  for (const field of fieldsOf(table, source)) {
-    if (field.type !== 'multi-entity' || field.hidden) continue;
-    const ids = idsOfValue(record[field.code]);
-    const found = ids.map((id) => findRecord(field.linkTo ?? [], id, source.overrides)).filter((item) => !!item);
-    if (found.length === 0) continue;
-    const target = found[0]!.table;
-    tabs.push({
-      id: `out:${field.code}`,
-      label: field.label,
-      table: target,
-      rows: found.filter((item) => item.table === target).map((item) => item.record),
-      note: `These are the records ${name} links to in ${field.label}.`,
-    });
-  }
-  for (const other of tables) {
-    if (other.code === 'Event' || other.code === 'Table') continue;
-    const links = fieldsOf(other.code, source).filter((field) => field.code !== 'projectId' && !field.reverseOf && (field.linkTo ?? []).includes(table));
-    for (const field of links) {
-      const rows = recordsOf(other.code, source.overrides).filter((row) => idsOfValue(row[field.code]).includes(record.id));
-      if (rows.length === 0) continue;
-      const key = `${other.code}.${field.code}`;
-      tabs.push({
-        id: `in:${key}`,
-        label: REVERSE_LABEL[key] ?? (links.length > 1 ? `${other.label} (${field.label})` : other.label),
-        table: other.code,
-        rows,
-        note: `These are the ${other.label.toLowerCase()} whose ${field.label} links to ${name}.`,
-      });
+/**
+ * The table's configured detail tabs. Each walks its links out from this record (see `DetailTabDef`); a tab whose
+ * path leads nowhere still shows, empty, so the page keeps the same tabs on every record of the table.
+ */
+function configuredTabs(table: string, record: AnyRecord, name: string, source: RecordSource): LinkTab[] {
+  const config = resolveTableConfig(table, record.projectId ?? PROJECT_ID);
+  return (config?.detailTabs ?? []).flatMap((def) => {
+    let current: { table: string; rows: AnyRecord[] } = { table, rows: [record] };
+    for (const step of def.via) {
+      const [stepTable, stepField] = step.includes('.') ? step.split('.') : [undefined, step];
+      if (stepTable && stepField) {
+        const ids = new Set(current.rows.map((row) => row.id));
+        current = { table: stepTable, rows: recordsOf(stepTable, source.overrides).filter((row) => idsOfValue(row[stepField]).some((id) => ids.has(id))) };
+      } else if (stepField) {
+        const field = fieldsOf(current.table, source).find((item) => item.code === stepField);
+        const found = current.rows.flatMap((row) => idsOfValue(row[stepField]).map((id) => findRecord(field?.linkTo ?? [], id, source.overrides)).filter((item) => !!item));
+        current = { table: found[0]?.table ?? field?.linkTo?.[0] ?? '', rows: found.map((item) => item.record) };
+      }
     }
-  }
-  return tabs;
+    if (!current.table || !tables.some((item) => item.code === current.table)) return [];
+    const rows = def.topLevelOnly ? current.rows.filter((row) => !row[def.topLevelOnly!]) : current.rows;
+    return [{ id: def.label.toLowerCase(), label: def.label, table: current.table, rows, note: `These are the ${def.label.toLowerCase()} of ${name}.` }];
+  });
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -331,6 +315,7 @@ export function RecordDetail({
     );
   }
   const fields = fieldsOf(table, source);
+  const kind = tableKind(table, record.projectId ?? PROJECT_ID);
   const name = recordName(table, record);
   const label = tableLabel(table);
   const noun = label.replace(/s$/, '');
@@ -343,9 +328,10 @@ export function RecordDetail({
     .slice(0, 6);
   const ownTasks = allTasks.filter((task) => task.entityId === record.id && !task.parentTaskId);
   const steps = pipelineSteps.filter((step) => step.appliesTo === table);
-  const recordIds = new Set([record.id, ...allTasks.filter((task) => task.entityId === record.id).map((task) => task.id)]);
+  const links = configuredTabs(table, record, name, source);
+  // The record's own events, plus those of every record its tabs show (a shot's tasks, versions, and notes).
+  const recordIds = new Set([record.id, ...allTasks.filter((task) => task.entityId === record.id).map((task) => task.id), ...links.flatMap((link) => link.rows.map((row) => row.id))]);
   const activity = events.filter((event) => recordIds.has(event.recordId)).sort((a, b) => b.id - a.id);
-  const links = linkTabs(table, record, name, source);
   const tabs = [
     { id: 'activity', label: 'Activity', count: activity.length },
     { id: 'info', label: `${noun} info` },
@@ -386,7 +372,7 @@ export function RecordDetail({
               </button>
               {status && <StatusPill code={String(record[status.code])} pillStyle={direction.pillStyle} display="long" />}
               <span className="ml-auto flex items-center gap-2">
-                {(table === 'Asset' || table === 'Task' || table === 'Version') && <HeaderButton icon="box">Open in Blender</HeaderButton>}
+                {(kind?.hasTasks || kind?.isTasks) && <HeaderButton icon="box">Open in Blender</HeaderButton>}
                 <HeaderButton icon="bell">Follow</HeaderButton>
               </span>
             </div>

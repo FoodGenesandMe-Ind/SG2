@@ -312,8 +312,8 @@ Covers Data, Display, Conditional formatting tabs (Storybook).
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Open record detail | Read record | `detail.open` |
-| Add / remove / reorder tabs | Configure detail template or page | `detail.tabs.set` |
+| Open record detail (any table: Activity and Info tabs, then the tabs configured for that table) | Read record | `detail.open` |
+| Add / remove / reorder tabs (each tab follows a path of links from the record, for example a shot's Tasks, then their Versions) | Configure detail template or page | `detail.tabs.set` |
 | Show / hide header fields | Configure / personal | `detail.header.set_fields` |
 | Open threaded detail (Notes, Issues) | Read | `detail.open_thread` |
 | Open has_tasks detail (Gantt tab, etc.) | Read | `detail.open_tasks` |
@@ -448,7 +448,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Open Group dialog (Tasks page and detail-page tabs; the Shots page groups in Page > Configure > Display) | Read page | `pages.group.open` |
+| Open Group dialog (detail-page tabs; table pages group in Page > Configure > Display or from a column's right-click Group by) | Read page | `pages.group.open` |
 | Set up to ten group levels | Configure / personal then save | `pages.group.set` |
 | Set multi-level sort | Same | `pages.sort.set` |
 | Click column header to sort | Read | `pages.sort.toggle_column` |
@@ -582,6 +582,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 | Share page / manage sharing | Manage shared pages | `pages.share` |
 | Share by link (snapshot or live) | Project config → Share by link | `pages.share_link` |
 | Compare: personal override vs shared | Read | `pages.overrides.read` |
+| Open any saved table page from the navigation (every table uses the same views, toolbar, and Page > Configure; Gantt only when the table is Tasks or has tasks) | Read the page's table | `pages.open` |
 
 ---
 
@@ -738,7 +739,7 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Us
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Open shot detail tabs (Activity, Info, Tasks, Versions, Notes, Publishes, Assets) | Read | `shots.open_tab` |
+| Open shot detail tabs (Activity, Shot info, then the Shot table's configured tabs: Tasks, Versions, Notes, Assets) | Read | `detail.open` |
 | Dispatch to render (when approved final) | Render dispatch permission | `render.dispatch` |
 | Read render job manifest | Read | `render.manifest.get` |
 
@@ -768,7 +769,7 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Us
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| CRUD Task / sub-task (parent link) | Task field access | `tasks.*` → [Records](#records-crud) |
+| CRUD Task / sub-task (parent link; any table with a parent field shows sub-rows under their parent, with an arrow) | Task field access | `tasks.*` → [Records](#records-crud) |
 | Assign people / groups | Edit assignee fields | `tasks.assign` |
 | Add / toggle to-do items | Edit to-dos | `tasks.todos.set` |
 | Read open to-do summary | Read | `tasks.todos.summary` |

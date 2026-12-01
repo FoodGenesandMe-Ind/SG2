@@ -14,8 +14,9 @@ import {
 } from '@sgp/mock-data';
 import type { GanttLayout } from './Gantt';
 import { groupingFromQuery, groupingLabel } from './grouping';
-import { VIEW_LABEL } from './shotsPage';
+import { VIEW_LABEL } from './tablePage';
 import { sameWrap, type WrapByPlace } from './wrap';
+import { defaultColumns, defaultHeader, kindOf } from './tableKind';
 import { SHOT_VIEWS, VIEW_NAME, type ViewDisplays } from './viewDisplay';
 
 /** Everything a user can change on a table page, including its structured query. Saved with the page. */
@@ -72,7 +73,6 @@ export interface PageLayout {
   queryFilterGroups: FilterGroup[];
 }
 
-const DEFAULT_HEADER = ['code', 'status'];
 
 function projectIdOf(page: TablePage) {
   const value = flattenFilters(page.query).find((filter) => filter.field === 'projectId')?.value;
@@ -83,19 +83,22 @@ function projectIdOf(page: TablePage) {
 function taskGroupingFromPage(page: TablePage): GroupLevel[] {
   if (page.ganttSettings?.taskGrouping !== undefined) return page.ganttSettings.taskGrouping;
   const table = resolveTableConfig(page.query.table, projectIdOf(page));
-  if (table && table.code !== 'Task' && table.traits.hasTasks) return [{ field: 'entityId', direction: 'asc' }];
+  if (table && !table.traits.isTasks && table.traits.hasTasks) return [{ field: 'entityId', direction: 'asc' }];
   return [];
 }
 
 /** Fills task grouping and query fields when an in-memory layout was created before those existed. */
 export function completeLayout(layout: PageLayout, page?: TablePage): PageLayout {
+  const table = page ? resolveTableConfig(page.query.table, projectIdOf(page)) : undefined;
+  const kind = table ? kindOf(table) : undefined;
+  const header = kind ? defaultHeader(kind) : [];
   const taskGrouping = layout.taskGrouping !== undefined ? layout.taskGrouping : page ? taskGroupingFromPage(page) : [];
   const kanbanColumns = layout.kanbanColumns ?? page?.kanban?.columns ?? 4;
-  const kanbanField = layout.kanbanField ?? page?.kanban?.field ?? 'status';
+  const kanbanField = layout.kanbanField ?? page?.kanban?.field ?? kind?.statusField ?? 'status';
   const kanbanBody = layout.kanbanBody ?? page?.kanban?.fields ?? page?.cardSettings?.expandedFields ?? [];
   const sort = layout.sort ?? page?.query.sort ?? [];
-  const cardHeader = layout.cardHeader ?? page?.cardSettings?.titleFields ?? DEFAULT_HEADER;
-  const kanbanHeader = layout.kanbanHeader ?? page?.kanban?.headerFields ?? page?.cardSettings?.titleFields ?? DEFAULT_HEADER;
+  const cardHeader = layout.cardHeader ?? page?.cardSettings?.titleFields ?? header;
+  const kanbanHeader = layout.kanbanHeader ?? page?.kanban?.headerFields ?? page?.cardSettings?.titleFields ?? header;
   const kanbanOrder = layout.kanbanOrder ?? page?.kanban?.order ?? [];
   const wrap = layout.wrap ?? page?.wrapFields ?? {};
   const viewDisplay = layout.viewDisplay ?? page?.viewDisplay ?? {};
@@ -139,18 +142,21 @@ export function completeLayout(layout: PageLayout, page?: TablePage): PageLayout
 
 export function layoutFromPage(page: TablePage, overrides: Partial<PageLayout> = {}): PageLayout {
   const settings = page.columnSettings ?? {};
+  const table = resolveTableConfig(page.query.table, projectIdOf(page));
+  const kind = table ? kindOf(table) : undefined;
+  const header = kind ? defaultHeader(kind) : [];
   const widths: Record<string, number> = {};
   for (const [code, s] of Object.entries(settings)) if (s.width) widths[code] = s.width;
   return {
     view: page.view,
-    columns: page.query.columns ?? [],
+    columns: page.query.columns ?? (table ? defaultColumns(table) : []),
     widths,
     statusDisplay: settings.status?.statusDisplay ?? 'long',
     thumbSize: page.thumbSettings?.size ?? 192,
     cardColumns: page.cardSettings?.columns ?? 4,
     cardBody: page.cardSettings?.expandedFields ?? [],
     thumbInside: page.thumbSettings?.overlayFields ?? [],
-    thumbBelow: page.thumbSettings?.captionFields ?? [],
+    thumbBelow: page.thumbSettings?.captionFields ?? (kind ? [kind.nameField] : []),
     zoom: page.ganttSettings?.zoom ?? 30,
     gantt: {
       order: page.ganttSettings?.columns,
@@ -163,11 +169,11 @@ export function layoutFromPage(page: TablePage, overrides: Partial<PageLayout> =
     grouping: groupingFromQuery(page.query),
     taskGrouping: taskGroupingFromPage(page),
     kanbanColumns: page.kanban?.columns ?? 4,
-    kanbanField: page.kanban?.field ?? 'status',
+    kanbanField: page.kanban?.field ?? kind?.statusField ?? 'status',
     kanbanBody: page.kanban?.fields ?? page.cardSettings?.expandedFields ?? [],
     sort: page.query.sort ?? [],
-    cardHeader: page.cardSettings?.titleFields ?? DEFAULT_HEADER,
-    kanbanHeader: page.kanban?.headerFields ?? page.cardSettings?.titleFields ?? DEFAULT_HEADER,
+    cardHeader: page.cardSettings?.titleFields ?? header,
+    kanbanHeader: page.kanban?.headerFields ?? page.cardSettings?.titleFields ?? header,
     kanbanOrder: page.kanban?.order ?? [],
     wrap: page.wrapFields ?? {},
     viewDisplay: page.viewDisplay ?? {},
@@ -261,8 +267,8 @@ export function layoutChanges(saved: PageLayout, draft: PageLayout, labelOf: (co
   if (saved.thumbSize !== draft.thumbSize) changes.push('Thumbnail size');
   if (saved.cardColumns !== draft.cardColumns) changes.push('Card columns');
   if (saved.cardBody.join() !== draft.cardBody.join()) changes.push('Card body fields');
-  if ((saved.cardHeader ?? DEFAULT_HEADER).join() !== (draft.cardHeader ?? DEFAULT_HEADER).join()) changes.push('Card header fields');
-  if ((saved.kanbanHeader ?? DEFAULT_HEADER).join() !== (draft.kanbanHeader ?? DEFAULT_HEADER).join()) changes.push('Kanban header fields');
+  if ((saved.cardHeader ?? []).join() !== (draft.cardHeader ?? []).join()) changes.push('Card header fields');
+  if ((saved.kanbanHeader ?? []).join() !== (draft.kanbanHeader ?? []).join()) changes.push('Kanban header fields');
   if ((saved.kanbanOrder ?? []).join() !== (draft.kanbanOrder ?? []).join()) changes.push('Kanban card order');
   if (saved.thumbInside.join() !== draft.thumbInside.join() || saved.thumbBelow.join() !== draft.thumbBelow.join()) changes.push('Thumbnail fields');
   if (saved.zoom !== draft.zoom) changes.push('Gantt time scale');

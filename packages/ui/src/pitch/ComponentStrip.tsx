@@ -4,7 +4,7 @@ import { placeholderThumb } from './color';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { StatusPill } from './StatusPill';
-import { VIEW_ICON, VIEW_LABEL } from './shotsPage';
+import { VIEW_ICON, VIEW_LABEL } from './tablePage';
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (

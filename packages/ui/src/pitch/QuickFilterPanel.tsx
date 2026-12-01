@@ -1,4 +1,4 @@
-import type { EffectiveField, Shot } from '@sgp/mock-data';
+import type { EffectiveField } from '@sgp/mock-data';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Icon } from './Icon';
 import { StatusPill } from './StatusPill';
@@ -13,6 +13,7 @@ import {
   type QuickFilterSection,
   type QuickFilterState,
 } from './quickFilter';
+import type { AnyRecord } from './records';
 
 const height = { height: 'var(--sgp-row-compact)' };
 const FILTER_WIDTH_DEFAULT = 320;
@@ -196,7 +197,7 @@ export function QuickFilterPanel({
 }: {
   open: boolean;
   onClose: () => void;
-  shots: Shot[];
+  shots: AnyRecord[];
   columns: EffectiveField[];
   fields: EffectiveField[];
   state: QuickFilterState;
@@ -271,7 +272,7 @@ export function QuickFilterPanel({
       <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
         <Icon name="list-filter" size={16} className="text-fg-subtle" />
         <h2 className="text-sm font-semibold text-fg">Filters</h2>
-        <span className="text-xs text-fg-muted tabular-nums" title={`${matchedCount} of ${shots.length} shots match`}>
+        <span className="text-xs text-fg-muted tabular-nums" title={`${matchedCount} of ${shots.length} match`}>
           {matchedCount}/{shots.length}
         </span>
         <span className="ml-auto flex items-center gap-1">

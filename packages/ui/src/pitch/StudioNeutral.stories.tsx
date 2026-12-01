@@ -120,7 +120,7 @@ export const ShotDetailPage: StoryObj<Args> = {
         key={`${args.pillStyle}-${args.statusDisplay}`}
         direction={{ ...studioNeutral, pillStyle: args.pillStyle }}
         initialStatusDisplay={args.statusDisplay}
-        initialDetail={{ kind: 'shot', id: 'sh010_30' }}
+        initialDetail={{ kind: 'record', table: 'Shot', id: 'sh010_30' }}
         showComponents={false}
         height={820}
       />
@@ -204,7 +204,7 @@ export const SubTasks: StoryObj<Args> = {
         key={`${args.pillStyle}-${args.statusDisplay}`}
         direction={{ ...studioNeutral, pillStyle: args.pillStyle }}
         initialStatusDisplay={args.statusDisplay}
-        initialDetail={{ kind: 'shot', id: 'sh010_30', tab: 'tasks' }}
+        initialDetail={{ kind: 'record', table: 'Shot', id: 'sh010_30', tab: 'tasks' }}
         showComponents={false}
         height={700}
       />
@@ -233,7 +233,7 @@ export const Dependencies: StoryObj<Args> = {
         key={`${args.pillStyle}-${args.statusDisplay}`}
         direction={{ ...studioNeutral, pillStyle: args.pillStyle }}
         initialStatusDisplay={args.statusDisplay}
-        initialDetail={{ kind: 'shot', id: 'sh030_10', tab: 'tasks' }}
+        initialDetail={{ kind: 'record', table: 'Shot', id: 'sh030_10', tab: 'tasks' }}
         showComponents={false}
         height={640}
       />

@@ -2,6 +2,7 @@ import {
   assets,
   bids,
   departments,
+  events,
   issues,
   notes,
   people,
@@ -38,10 +39,9 @@ const SOURCES: Record<string, () => unknown[]> = {
   Bid: () => bids,
   SubBid: () => subBids,
   Reel: () => reels,
+  Event: () => events.map((event) => ({ ...event, id: String(event.id) })),
 };
 
-/** The field that names a record of each table. Anything not listed uses `name`. */
-const NAME_KEY: Record<string, string> = { Shot: 'code', Sequence: 'code', Version: 'code', Note: 'body', Issue: 'title' };
 
 /** Every record of a table, or none when the table has no records yet. */
 export function recordsOf(table: string, overrides: Partial<Record<string, AnyRecord[]>> = {}): AnyRecord[] {
@@ -53,7 +53,7 @@ export function recordById(table: string, id: string, overrides?: Partial<Record
 }
 
 export function nameKey(table: string) {
-  return table === 'SubBid' ? 'department' : (NAME_KEY[table] ?? 'name');
+  return table === 'SubBid' ? 'department' : (tables.find((item) => item.code === table)?.nameField ?? 'name');
 }
 
 export function recordName(table: string, record: AnyRecord): string {
@@ -75,7 +75,7 @@ export function findRecord(targets: string[], id: string, overrides?: Partial<Re
 }
 
 /** Records a link field on this project can point to: the project's own, plus company-wide ones. */
-export function linkableRecords(table: string, projectId: string) {
+export function linkableRecords(table: string, projectId: string | null) {
   return recordsOf(table).filter((record) => record.projectId == null || record.projectId === projectId);
 }
 

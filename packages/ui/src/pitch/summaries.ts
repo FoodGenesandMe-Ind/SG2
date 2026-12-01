@@ -1,9 +1,10 @@
-import { statusValues, type EffectiveField, type Shot, type SummaryKind, type SummaryPlaces, type SummarySetting } from '@sgp/mock-data';
+import { statusValues, type EffectiveField, type SummaryKind, type SummaryPlaces, type SummarySetting } from '@sgp/mock-data';
 import { kindOf } from './conditionalFormat';
 import { formatDate } from './dates';
 import { calculateField } from './formulaValue';
 import { formatNumber } from './numberDisplay';
-import { linkIdsOf, shotCellText, type ShotsPage } from './shotsPage';
+import { linkIdsOf, cellText, type TablePageModel } from './tablePage';
+import type { AnyRecord } from './records';
 
 export interface SummaryOption {
   kind: SummaryKind;
@@ -151,8 +152,8 @@ export interface SummaryResult {
 
 const plural = (n: number, noun: string) => `${n.toLocaleString('en-US')} ${n === 1 ? noun.replace(/s$/, '') : noun}`;
 
-function rawOf(row: Shot, field: EffectiveField, fields: EffectiveField[]) {
-  return field.type === 'calculated' ? calculateField(field, row as unknown as Record<string, unknown>, fields) : row[field.code as keyof Shot];
+function rawOf(row: AnyRecord, field: EffectiveField, fields: EffectiveField[]) {
+  return field.type === 'calculated' ? calculateField(field, row as unknown as Record<string, unknown>, fields) : row[field.code];
 }
 
 const isEmpty = (raw: unknown) => raw == null || raw === '' || raw === false || (Array.isArray(raw) && raw.length === 0);
@@ -166,9 +167,9 @@ function numberText(value: number, field: EffectiveField) {
 export function computeSummary(
   field: EffectiveField,
   setting: SummarySetting,
-  rows: Shot[],
+  rows: AnyRecord[],
   fields: EffectiveField[],
-  noun = 'shots',
+  noun = 'records',
 ): SummaryResult | null {
   const { kind } = setting;
   if (kind === 'none') return null;
@@ -190,7 +191,7 @@ export function computeSummary(
     rows.forEach((row) => {
       if (field.type === 'multi-entity') linkIdsOf(row, field).forEach((id) => seen.add(id));
       else {
-        const text = shotCellText(field, row, 'long', fields);
+        const text = cellText(field, row, 'long', fields);
         if (text) seen.add(text);
       }
     });
@@ -285,7 +286,7 @@ export function computeSummary(
 }
 
 /** The summary a field uses in this view: the view's own, else the page's column summary. */
-export function summarySettingOf(page: ShotsPage, code: string): SummarySetting | undefined {
+export function summarySettingOf(page: TablePageModel, code: string): SummarySetting | undefined {
   const own = page.summaries?.[code];
   if (own) return own.kind === 'none' ? undefined : own;
   const kind = page.settings[code]?.summary;
@@ -295,13 +296,13 @@ export function summarySettingOf(page: ShotsPage, code: string): SummarySetting 
 export type SummaryPlace = keyof SummaryPlaces;
 
 /** Whether a field's summary shows in this place (Total row, group headers, kanban column headers). */
-export function summaryShowsIn(page: ShotsPage, code: string, place: SummaryPlace) {
+export function summaryShowsIn(page: TablePageModel, code: string, place: SummaryPlace) {
   const setting = summarySettingOf(page, code);
   return !!setting && summaryPlaces(setting.places)[place];
 }
 
 /** Summaries for a set of rows in one place: the page's columns in order, then any other field this view summarizes. */
-export function summariesFor(page: ShotsPage, rows: Shot[], place: SummaryPlace, noun = 'shots'): SummaryResult[] {
+export function summariesFor(page: TablePageModel, rows: AnyRecord[], place: SummaryPlace, noun = page.kind.label.toLowerCase()): SummaryResult[] {
   const codes = [...page.columns.map((column) => column.code), ...Object.keys(page.summaries ?? {})].filter((code, index, all) => all.indexOf(code) === index);
   return codes.flatMap((code) => {
     if (!summaryShowsIn(page, code, place)) return [];

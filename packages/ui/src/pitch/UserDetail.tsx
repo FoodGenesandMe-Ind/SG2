@@ -26,8 +26,8 @@ import {
   type Membership,
   type RoleDraft,
 } from './roles';
-import { formatDate, viewsFor } from './shotsPage';
-import { DetailTabs, HeaderButton } from './ShotDetail';
+import { formatDate, viewsFor } from './tablePage';
+import { DetailTabs, HeaderButton } from './detailParts';
 
 const defaultDirection = directions[1]!;
 

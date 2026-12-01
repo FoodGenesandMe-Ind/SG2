@@ -11,7 +11,7 @@ import {
 import type { CSSProperties } from 'react';
 import { calculateField } from './formulaValue';
 import { TODAY } from './Gantt';
-import { formatDate } from './shotsPage';
+import { formatDate } from './tablePage';
 
 /** How a field behaves in a condition. Calculated fields take the kind of their result. */
 export type ValueKind = 'date' | 'number' | 'list' | 'text' | 'presence' | 'checkbox';

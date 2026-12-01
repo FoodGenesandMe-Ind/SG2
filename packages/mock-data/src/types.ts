@@ -116,7 +116,28 @@ export interface TableDef {
   displayClass?: 'standard' | 'threaded';
   /** Table-type traits; usually set per template or project through configuration layers. */
   traits?: TableTraits;
+  /** The field that names each record: the first table column (never hidden), card and kanban titles, links, breadcrumbs. Absent means `name`. */
+  nameField?: string;
+  /** Sub-rows: a link to a record of this same table that each record sits under (sub-tasks under their task). */
+  parentField?: string;
+  /**
+   * Tabs a record's detail page shows after Activity and Info, in order. Every table gets those two; the rest are
+   * configured, never assumed from the table.
+   */
+  detailTabs?: DetailTabDef[];
   fields: FieldDef[];
+}
+
+/**
+ * A detail-page tab of related records. `via` walks links out from the record, one step per entry:
+ * `"assetIds"` follows this record's own link field; `"Task.entityId"` takes the Task records whose Entity link points
+ * at the previous step. So a shot's versions are `["Task.entityId", "Version.taskId"]`: its tasks, then their versions.
+ */
+export interface DetailTabDef {
+  label: string;
+  via: string[];
+  /** Leave out replies and sub-records: only records whose field of this name is empty. */
+  topLevelOnly?: string;
 }
 
 /**
@@ -124,6 +145,8 @@ export interface TableDef {
  * can carry tasks, organize them by pipeline step, and group steps into departments.
  */
 export interface TableTraits {
+  /** The Tasks table itself: its gantt shows these records, with dependencies and to-do lists. */
+  isTasks?: boolean;
   hasTasks?: boolean;
   hasSteps?: boolean;
   hasDepartments?: boolean;

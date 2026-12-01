@@ -1,12 +1,15 @@
-import type { Shot, StatusDisplay } from '@sgp/mock-data';
+import type { StatusDisplay } from '@sgp/mock-data';
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Icon } from './Icon';
-import { shotCellText, uniqueCopy, type ShotsPage } from './shotsPage';
+import { cellText, uniqueCopy, type TablePageModel } from './tablePage';
+import type { AnyRecord } from './records';
 
 export interface ShotClip {
+  /** The table's plural name, for the exported file: "shots.csv". */
+  fileStem: string;
   columns: { code: string; label: string }[];
   rows: { id: string; cells: string[] }[];
-  records: Shot[];
+  records: AnyRecord[];
 }
 
 let clip: ShotClip | null = null;
@@ -30,16 +33,17 @@ export function useCopiedShots() {
   return value;
 }
 
-export function shotClip(page: ShotsPage, shots: Shot[], statusDisplay: StatusDisplay): ShotClip {
+export function shotClip(page: TablePageModel, shots: AnyRecord[], statusDisplay: StatusDisplay): ShotClip {
   const columns = page.columns.filter((c) => c.type !== 'media');
   return {
+    fileStem: page.kind.label.toLowerCase().replace(/\s+/g, '-'),
     columns: columns.map((c) => ({ code: c.code, label: c.label })),
-    rows: shots.map((shot) => ({ id: shot.id, cells: columns.map((c) => shotCellText(c, shot, statusDisplay)) })),
+    rows: shots.map((shot) => ({ id: shot.id, cells: columns.map((c) => cellText(c, shot, statusDisplay)) })),
     records: shots,
   };
 }
 
-export function copyShots(page: ShotsPage, shots: Shot[], statusDisplay: StatusDisplay) {
+export function copyShots(page: TablePageModel, shots: AnyRecord[], statusDisplay: StatusDisplay) {
   const copied = shotClip(page, shots, statusDisplay);
   const text = [copied.columns.map((c) => c.label).join('\t'), ...copied.rows.map((r) => r.cells.join('\t'))].join('\n');
   navigator.clipboard?.writeText(text).catch(() => undefined);
@@ -52,29 +56,29 @@ export function exportShotsCsv(copied: ShotClip) {
   const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'shots.csv';
+  a.download = `${copied.fileStem}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
 
 export interface PastePreview {
-  source: Shot;
+  source: AnyRecord;
   /** Field code to the renamed value, for fields set unique. */
   renamed: Record<string, string>;
 }
 
 /** New shots from a paste: fresh ids and reserved fields, and " copy" on fields set unique. */
-export function planPaste(records: Shot[], existing: Shot[], page: ShotsPage, viewerId: string): { shots: Shot[]; preview: PastePreview[] } {
+export function planPaste(records: AnyRecord[], existing: AnyRecord[], page: TablePageModel, viewerId: string): { shots: AnyRecord[]; preview: PastePreview[] } {
   const taken: Record<string, Set<string>> = {};
   for (const field of page.fields) {
     if (!field.unique) continue;
-    taken[field.code] = new Set(existing.map((s) => String(s[field.code as keyof Shot] ?? '')));
+    taken[field.code] = new Set(existing.map((s) => String(s[field.code] ?? '')));
   }
   const now = new Date().toISOString();
   const preview: PastePreview[] = [];
   const shots = records.map((source, i) => {
     const renamed: Record<string, string> = {};
-    const shot: Shot = {
+    const shot: AnyRecord = {
       ...source,
       id: `sh-paste-${now.slice(11, 19).replace(/:/g, '')}-${i}`,
       taskIds: [],
@@ -84,7 +88,7 @@ export function planPaste(records: Shot[], existing: Shot[], page: ShotsPage, vi
       updatedById: viewerId,
     };
     for (const code of Object.keys(taken)) {
-      const next = uniqueCopy(String(source[code as keyof Shot] ?? ''), taken[code]);
+      const next = uniqueCopy(String(source[code] ?? ''), taken[code]);
       renamed[code] = next;
       (shot as unknown as Record<string, unknown>)[code] = next;
     }
@@ -97,9 +101,9 @@ export function planPaste(records: Shot[], existing: Shot[], page: ShotsPage, vi
 /** Right-click on a shot row acts on the whole selection; right-click on empty space can paste. */
 export function onShotSurfaceContextMenu(
   event: ReactMouseEvent,
-  allShots: Shot[],
+  allRecords: AnyRecord[],
   isSelected: (id: string) => boolean,
-  actions: { onRecords: (event: ReactMouseEvent, shots: Shot[]) => void; onBlank: (event: ReactMouseEvent) => void },
+  actions: { onRecords: (event: ReactMouseEvent, shots: AnyRecord[]) => void; onBlank: (event: ReactMouseEvent) => void },
 ) {
   const target = event.target as HTMLElement;
   if (target.closest('[role=columnheader], [role=separator]')) return;
@@ -111,9 +115,9 @@ export function onShotSurfaceContextMenu(
     actions.onBlank(event);
     return;
   }
-  const shot = allShots.find((s) => s.id === row.dataset.shotId);
+  const shot = allRecords.find((s) => s.id === row.dataset.shotId);
   if (!shot) return;
-  const selected = allShots.filter((s) => isSelected(s.id));
+  const selected = allRecords.filter((s) => isSelected(s.id));
   actions.onRecords(event, selected.some((s) => s.id === shot.id) ? selected : [shot]);
 }
 

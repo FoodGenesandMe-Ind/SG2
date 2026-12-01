@@ -16,7 +16,8 @@ import { RulesBoard } from './FieldFormats';
 import { CompactGroupSort, type GroupField } from './GroupDialog';
 import { ConfigureViewPreview, type ConfigurePreview } from './ConfigureViewPreview';
 import { isProjectScopedPage, QueryBuilder } from './QueryBuilder';
-import { VIEW_ICON } from './shotsPage';
+import { VIEW_ICON } from './tablePage';
+import { tableKind } from './tableKind';
 import { isShotView, withViewDisplay } from './viewDisplay';
 import { FieldViewDisplayOptions, type DisplayDefaults, type DisplayDraft } from './DisplayOptions';
 import { fieldSystemName, FormulaEditor } from './formulaEditor';
@@ -248,7 +249,7 @@ export function ManageFieldsDialog({
   /** When Gantt is on: which table's fields panes 2–3 show. Page table (e.g. Shot) or Task. */
   // Opened on Data from a gantt column (a Task field): start with Task selected in pane 1 and that field in pane 2.
   const startOnTask =
-    initialSection === 'data' && view === 'gantt' && !!initialField && !!views && views.queryTable !== 'Task' && taskFields.some((item) => item.code === initialField);
+    initialSection === 'data' && view === 'gantt' && !!initialField && !!views && !tableKind(views.queryTable, null)?.isTasks && taskFields.some((item) => item.code === initialField);
   const [dataSchemaTable, setDataSchemaTable] = useState<'page' | 'Task'>(startOnTask ? 'Task' : 'page');
   const [taskSelected, setTaskSelected] = useState<string | undefined>(startOnTask ? initialField : taskFields[0]?.code);
   const enabled = sections.filter((item) => !views || views.enabledViews.includes(item));
@@ -309,7 +310,7 @@ export function ManageFieldsDialog({
   const [savedRoles, setSavedRoles] = useState<RoleDraft[]>(() => structuredClone(sharedRoles));
   const [savedTaskFields, setSavedTaskFields] = useState(() => taskFields.map((field) => ({ ...field })));
   const ganttFieldTables =
-    !!views && views.enabledViews.includes('gantt') && !ganttUnavailable && views.queryTable !== 'Task';
+    !!views && views.enabledViews.includes('gantt') && !ganttUnavailable && !tableKind(views.queryTable, null)?.isTasks;
   useEffect(() => {
     if (!ganttFieldTables && dataSchemaTable === 'Task') setDataSchemaTable('page');
   }, [ganttFieldTables, dataSchemaTable]);
@@ -783,7 +784,7 @@ export function ManageFieldsDialog({
         <h3 className="text-sm font-semibold">New field</h3>
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-fg-muted">Name</span>
-          <input className={control} style={height} value={name} placeholder="Shot name" onChange={(event) => setName(event.target.value)} />
+          <input className={control} style={height} value={name} placeholder="Field name" onChange={(event) => setName(event.target.value)} />
         </label>
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-fg-muted">Type</span>

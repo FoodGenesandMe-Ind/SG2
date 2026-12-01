@@ -23,15 +23,9 @@ export function isGroupable(type: string) {
   return !NOT_GROUPABLE.has(type);
 }
 
-/** The Tasks page is shown grouped by department, then pipeline step. Other pages use their saved query. */
+/** A page's grouping is its saved query's, whatever the table. */
 export function groupingFromQuery(query: { table: string; groupBy?: string; grouping?: GroupLevel[] }): GroupLevel[] {
   if (query.grouping?.length) return query.grouping;
-  if (query.table === 'Task') {
-    return [
-      { field: 'departmentId', direction: 'asc' },
-      { field: 'stepId', direction: 'asc' },
-    ];
-  }
   return query.groupBy ? [{ field: query.groupBy, direction: 'asc' }] : [];
 }
 

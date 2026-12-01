@@ -3,7 +3,7 @@ import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } fr
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { COMPANY_FOLDER_NAV, companyNavVisible } from './roles';
-import { VIEW_ICON } from './shotsPage';
+import { VIEW_ICON } from './tablePage';
 
 export type NavMode = 'docked' | 'undocked';
 

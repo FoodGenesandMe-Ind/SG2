@@ -20,7 +20,7 @@ Inline edits that commit successfully use the established green flash (`.sgp-cel
 - Use the success token, not a raw color.
 - Renames in modals (page name, table name, permission name, and similar): plain text until an explicit Edit link (“Edit Page name”, “Edit Table name”, …); Keep / Enter / blur to keep; Escape cancel; green flash on keep. Never show an editable field until Edit is clicked.
 
-Reference: Configure page name in `packages/ui/src/pitch/ManageFieldsDialog.tsx`, cell flash in `packages/ui/src/pitch/ShotGridSpecimen.tsx` / `theme.css`.
+Reference: Configure page name in `packages/ui/src/pitch/ManageFieldsDialog.tsx`, cell flash in `packages/ui/src/pitch/TableGrid.tsx` / `theme.css`.
 
 ## New app features / actions
 

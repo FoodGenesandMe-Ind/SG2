@@ -1,7 +1,8 @@
-import { statusValues, type EffectiveField, type Shot } from '@sgp/mock-data';
+import { statusValues, type EffectiveField } from '@sgp/mock-data';
 import { formatDate } from './dates';
 import { calculateField } from './formulaValue';
-import { linkedName, linkedNameList, linkIdsOf, shotCellText } from './shotsPage';
+import { linkedName, linkedNameList, linkIdsOf, cellText } from './tablePage';
+import type { AnyRecord } from './records';
 
 /** One tickable facet row (status value, number bin, presence, …). */
 export type QuickFilterOption = {
@@ -109,7 +110,7 @@ export function toggleExclude(state: QuickFilterState, field: string, key: strin
 
 /** Raw displayable value for a shot field (for filtering and facet keys). */
 export function shotFieldRaw(
-  shot: Shot,
+  shot: AnyRecord,
   field: EffectiveField,
   fields: EffectiveField[] = [field],
 ): string | number | boolean | null {
@@ -124,7 +125,7 @@ export function shotFieldRaw(
     if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
     return String(value);
   }
-  const raw = shot[field.code as keyof Shot];
+  const raw = shot[field.code];
   if (raw == null || raw === '') return null;
   if (field.type === 'multi-entity') return linkedNameList(field, linkIdsOf(shot, field)).join(', ') || null;
   if (typeof raw === 'number' || typeof raw === 'boolean') return raw;
@@ -336,8 +337,8 @@ function discreteLabel(field: EffectiveField, key: string): { label: string; col
 }
 
 /** Linked record ids on a multi-entity field (e.g. assetIds → ['a-pip', …]). */
-function multiEntityIds(shot: Shot, field: EffectiveField): string[] {
-  const raw = shot[field.code as keyof Shot];
+function multiEntityIds(shot: AnyRecord, field: EffectiveField): string[] {
+  const raw = shot[field.code];
   if (!Array.isArray(raw)) return [];
   return raw.map(String).filter(Boolean);
 }
@@ -352,7 +353,7 @@ function multiEntityLabel(field: EffectiveField, id: string): string {
  * Options inside each group are sorted by count descending.
  */
 export function analyzeQuickFilters(
-  shots: Shot[],
+  shots: AnyRecord[],
   columns: EffectiveField[],
   fields: EffectiveField[] = columns,
 ): QuickFilterSection[] {
@@ -514,7 +515,7 @@ export function analyzeQuickFilters(
     }
 
     if (field.type === 'text') {
-      const texts = shots.map((shot) => shotCellText(field, shot, 'long', fields));
+      const texts = shots.map((shot) => cellText(field, shot, 'long', fields));
       const distinct = new Set(texts.map((text) => text.trim()).filter(Boolean));
       const uniqueRatio = shots.length === 0 ? 1 : distinct.size / shots.length;
       if (distinct.size < 2) continue;
@@ -561,7 +562,7 @@ export function analyzeQuickFilters(
 }
 
 function optionMatchesShot(
-  shot: Shot,
+  shot: AnyRecord,
   field: EffectiveField,
   optionKey: string,
   fields: EffectiveField[],
@@ -617,7 +618,7 @@ function optionMatchesShot(
   }
 
   if (field.type === 'text') {
-    const text = shotCellText(field, shot, 'long', fields).trim() || '__blank__';
+    const text = cellText(field, shot, 'long', fields).trim() || '__blank__';
     return text === optionKey;
   }
 
@@ -628,18 +629,18 @@ function optionMatchesShot(
 
 /** Apply quick-filter state: AND across fields; include OR within a field; excludes remove matches. */
 export function applyQuickFilter(
-  shots: Shot[],
+  shots: AnyRecord[],
   sections: QuickFilterSection[],
   state: QuickFilterState,
   fields: EffectiveField[],
-): Shot[] {
+): AnyRecord[] {
   return shots.filter((shot) => {
     for (const section of sections) {
       const code = section.field.code;
       if (section.kind === 'search') {
         const query = state.searches[code] ?? '';
         if (!query.trim()) continue;
-        const text = shotCellText(section.field, shot, 'long', fields);
+        const text = cellText(section.field, shot, 'long', fields);
         if (!textMatches(text, query)) return false;
         continue;
       }

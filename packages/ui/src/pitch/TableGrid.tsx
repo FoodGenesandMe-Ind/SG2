@@ -5,7 +5,6 @@ import {
   type EntityLinkDisplay,
   type GroupLevel,
   type NumberDisplay,
-  type Shot,
   type StatusDisplay,
 } from '@sgp/mock-data';
 import { formatNumber } from './numberDisplay';
@@ -28,33 +27,40 @@ import { canWrap } from './wrap';
 import { PersonChip } from './people';
 import { useRecordNav } from './recordNav';
 import {
+  linkedName,
   linkedNameList,
   linkedTable,
   linkIdsOf,
-  shotCellText,
+  cellText,
   formatDate,
-  getShotsPage,
-  type ShotGroup,
-  type ShotsPage,
-} from './shotsPage';
+  todoCounts,
+  type RecordGroup,
+  type TablePageModel,
+} from './tablePage';
 import { summariesFor, summaryShowsIn, type SummaryPlace, type SummaryResult } from './summaries';
+import type { AnyRecord } from './records';
+import { countLabel, recordLabel } from './tableKind';
 
 /** Default thumbnail column width; widening the column enlarges the thumbnail, and the rows grow to keep it 16:9. */
 const THUMB_COLUMN = '3.5rem';
 
-const COLUMN_WIDTH: Record<string, string> = {
-  image: THUMB_COLUMN,
-  code: '6.5rem',
-  description: 'minmax(14rem, 1fr)',
-  frameIn: '4.5rem',
-  frameOut: '4.5rem',
-  totalFrames: '7.5rem',
-  dueDate: '7rem',
-  animationDue: '7.5rem',
-  assetIds: '11rem',
-  taskIds: '14rem',
-  locked: '7.5rem',
+/** Starting column widths by the kind of value; a page's saved widths win. A Description field takes the spare room. */
+const TYPE_WIDTH: Partial<Record<EffectiveField['type'], string>> = {
+  media: THUMB_COLUMN,
+  number: '4.5rem',
+  duration: '4.5rem',
+  date: '7rem',
+  calculated: '7.5rem',
+  'multi-entity': '11rem',
+  todos: '7.5rem',
+  checkbox: '7.5rem',
 };
+function startWidth(field: EffectiveField | undefined, nameField: string) {
+  if (!field) return '8rem';
+  if (field.code === 'description') return 'minmax(14rem, 1fr)';
+  if (field.code === nameField) return '9rem';
+  return TYPE_WIDTH[field.type] ?? '8rem';
+}
 const STATUS_WIDTH: Record<StatusDisplay, string> = { long: '8.5rem', short: '5rem', icon: '4rem' };
 
 const PREVIEW_ONLY = 'Links open from the page, not from this preview.';
@@ -143,21 +149,24 @@ export function MultiLinkCell({
   );
 }
 
-export function ShotCell({
+export function RecordCell({
   field,
   shot,
+  nameField,
   direction,
   statusDisplay,
-  onOpenShot,
+  onOpenRecord,
   fields,
   wrap = false,
   linkDisplay,
 }: {
   field: EffectiveField;
-  shot: Shot;
+  shot: AnyRecord;
+  /** The table's name field: it reads as the record's name, a link to its detail page. */
+  nameField: string;
   direction: Direction;
   statusDisplay: StatusDisplay;
-  onOpenShot?: (shotId: string) => void;
+  onOpenRecord?: (shotId: string) => void;
   /** Other fields, so a calculated field can use their formulas too. */
   fields?: EffectiveField[];
   /** The whole value shows over several lines (a view setting for text and multi-link fields). */
@@ -172,54 +181,49 @@ export function ShotCell({
     return <span className="truncate tabular-nums">{dated ? formatDate(value.slice(0, 10), field.dateFormat) : formulaText(value)}</span>;
   }
   if (field.type === 'number' && field.display) {
-    const raw = shot[field.code as keyof Shot];
+    const raw = shot[field.code];
     return typeof raw === 'number' ? <DisplayedNumber value={raw} display={field.display} /> : null;
   }
+  const name = String(shot[nameField] ?? shot.id);
   if (field.type === 'media') {
-    return (
-      <span
-        className="aspect-video w-full min-w-9 rounded-sm"
-        style={{ background: placeholderThumb(shot.code) }}
-        aria-label={`${shot.code} thumbnail`}
-      />
-    );
+    return <span className="aspect-video w-full min-w-9 rounded-sm" style={{ background: placeholderThumb(name) }} aria-label={`${name} thumbnail`} />;
   }
-  switch (field.code) {
-    case 'code':
-      return onOpenShot ? (
-        <ShotNameLink code={shot.code} onOpen={() => onOpenShot(shot.id)} />
-      ) : (
-        <span className="font-medium text-accent">{shot.code}</span>
-      );
-    case 'status':
-      return <StatusPill code={shot.status} pillStyle={direction.pillStyle} display={statusDisplay} />;
-    case 'frameIn':
-      return <span className="tabular-nums">{shot.frameIn}</span>;
-    case 'frameOut':
-      return <span className="tabular-nums">{shot.frameOut}</span>;
-    case 'totalFrames':
-      return <span className="tabular-nums">{shot.totalFrames}</span>;
-    case 'dueDate':
-      return <span className="tabular-nums">{formatDate(shot.dueDate, field.dateFormat)}</span>;
-    case 'animationDue':
-      return <span className="tabular-nums">{formatDate(shot.animationDue, field.dateFormat)}</span>;
-    default: {
-      if (field.type === 'multi-entity') {
-        const ids = linkIdsOf(shot, field);
-        return <MultiLinkCell field={field} ids={ids} names={linkedNameList(field, ids)} wrap={wrap} linkDisplay={linkDisplay} owner={shot.code} />;
-      }
-      const raw = shot[field.code as keyof Shot];
-      if (field.type === 'entity' && typeof raw === 'string' && raw && (linkDisplay?.icon || linkDisplay?.hyperlink)) {
-        return <MultiLinkCell field={field} ids={[raw]} names={linkedNameList(field, [raw])} wrap={wrap} linkDisplay={linkDisplay} owner={shot.code} />;
-      }
-      if (field.type === 'user' && typeof raw === 'string' && raw) return <PersonChip personId={raw} />;
-      return (
-        <span className={`${wrap ? 'min-w-0 whitespace-normal break-words' : 'truncate'} ${field.type === 'date' ? 'tabular-nums' : ''}`}>
-          {shotCellText(field, shot, statusDisplay, fields)}
-        </span>
-      );
-    }
+  const raw = shot[field.code];
+  if (field.code === nameField) {
+    return onOpenRecord ? <RecordNameLink code={name} onOpen={() => onOpenRecord(shot.id)} /> : <span className="font-medium text-accent">{name}</span>;
   }
+  if (field.type === 'status') return <StatusPill code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
+  if (field.type === 'todos') return <TodoCell raw={raw} />;
+  if (field.type === 'multi-entity') {
+    const ids = linkIdsOf(shot, field);
+    return <MultiLinkCell field={field} ids={ids} names={linkedNameList(field, ids)} wrap={wrap} linkDisplay={linkDisplay} owner={name} />;
+  }
+  if (field.type === 'entity' && typeof raw === 'string' && raw && (linkDisplay?.icon || linkDisplay?.hyperlink)) {
+    return <MultiLinkCell field={field} ids={[raw]} names={linkedNameList(field, [raw])} wrap={wrap} linkDisplay={linkDisplay} owner={name} />;
+  }
+  if (field.type === 'user' && typeof raw === 'string' && raw) return <PersonChip personId={raw} />;
+  const numeric = field.type === 'number' || field.type === 'duration' || field.type === 'date';
+  return (
+    <span className={`${wrap ? 'min-w-0 whitespace-normal break-words' : 'truncate'} ${numeric ? 'tabular-nums' : ''}`}>
+      {cellText(field, shot, statusDisplay, fields)}
+    </span>
+  );
+}
+
+/** A to-do list field: how many items are still open; the full list on hover. */
+function TodoCell({ raw }: { raw: unknown }) {
+  const items = Array.isArray(raw) ? (raw as Array<{ done?: boolean; text?: string }>) : [];
+  const { open, total } = todoCounts(items);
+  if (total === 0) return <span className="text-fg-subtle">-</span>;
+  return (
+    <span
+      className={`flex items-center gap-1 text-xs tabular-nums ${open === 0 ? 'text-fg-subtle' : 'text-fg'}`}
+      title={items.map((item) => `${item.done ? '[x]' : '[ ]'} ${item.text ?? ''}`).join('\n')}
+    >
+      <Icon name={open === 0 ? 'circle-check' : 'list-todo'} size={13} />
+      {open === 0 ? 'All done' : `${open} of ${total} open`}
+    </span>
+  );
 }
 
 /** A formatted number. Accounting keeps the currency symbol at the left edge and the amount at the right. */
@@ -263,11 +267,11 @@ export function SummaryValue({ summary, fill = false }: { summary: SummaryResult
 }
 
 /** A single click opens the shot. A second click, arriving as a double-click, cancels that and lets the cell edit. */
-function ShotNameLink({ code, onOpen }: { code: string; onOpen: () => void }) {
+function RecordNameLink({ code, onOpen }: { code: string; onOpen: () => void }) {
   const openTimer = useRef(0);
   return (
     <button
-      className="font-medium text-accent hover:underline"
+      className="min-w-0 truncate text-left font-medium text-accent hover:underline"
       onClick={(event) => {
         event.stopPropagation();
         window.clearTimeout(openTimer.current);
@@ -295,15 +299,18 @@ export function useInlineEdit({
   rootRef,
   shots,
   lockOf,
-  onEditShot,
+  onEditRecord,
   onToggleLock,
+  nameField,
 }: {
   /** Tab moves between cells inside this element only. */
   rootRef: RefObject<HTMLElement | null>;
-  shots: Shot[];
+  shots: AnyRecord[];
+  /** The table's name field, which every cell reads as the record's name. */
+  nameField: string;
   lockOf?: (shotId: string) => LockState;
   /** Absent for viewers who can only read records. */
-  onEditShot?: (shotId: string, patch: Partial<Shot>) => void;
+  onEditRecord?: (shotId: string, patch: Partial<AnyRecord>) => void;
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
 }) {
@@ -317,7 +324,7 @@ export function useInlineEdit({
 
   /** Whether a record can change now; otherwise the toast says why. */
   const canChange = (shotId: string) => {
-    if (!onEditShot) {
+    if (!onEditRecord) {
       toast.show('You can view these records but not edit them.', 'eye');
       return false;
     }
@@ -343,7 +350,7 @@ export function useInlineEdit({
     setEditing({ shotId, code: field.code, slot });
   };
 
-  const finishEdit = (shot: Shot, field: EffectiveField, slot: string, value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => {
+  const finishEdit = (shot: AnyRecord, field: EffectiveField, slot: string, value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => {
     const key = `${shot.id}:${field.code}`;
     const cellKey = `${key}:${slot}`;
     if (how === 'cancel') {
@@ -365,7 +372,7 @@ export function useInlineEdit({
       return;
     }
     if (result.changed) {
-      onEditShot?.(shot.id, result.patch);
+      onEditRecord?.(shot.id, result.patch);
       markFlash(key, 'ok');
     }
     if (tab === 0) {
@@ -391,7 +398,7 @@ export function useInlineEdit({
     onRecordDoubleClick: (shotId: string, event: MouseEvent) => {
       const target = event.target as Element;
       if (target.closest('input, textarea') || (target.closest('button, a') && !target.closest('[data-field]'))) return;
-      if (onEditShot && isLocked(shotId)) setLockedNotice((current) => ({ shotId, n: (current?.n ?? 0) + 1 }));
+      if (onEditRecord && isLocked(shotId)) setLockedNotice((current) => ({ shotId, n: (current?.n ?? 0) + 1 }));
     },
     /** Flash a record's field, for changes made outside the editor (such as a kanban drop). */
     flash: markFlash,
@@ -401,9 +408,10 @@ export function useInlineEdit({
       lockedNotice?.shotId === shotId ? (
         <LockedNotice key={lockedNotice.n} wide={wide} system={lockOf?.(shotId) === 'system'} onDone={() => setLockedNotice(null)} />
       ) : null,
-    /** Props for an EditableShotCell showing this field of this record, in one place on the surface (its slot). */
-    cellProps: (shot: Shot, field: EffectiveField, slot = 'cell') => ({
+    /** Props for an EditableCell showing this field of this record, in one place on the surface (its slot). */
+    cellProps: (shot: AnyRecord, field: EffectiveField, slot = 'cell') => ({
       slot,
+      nameField,
       editing: editing?.shotId === shot.id && editing.code === field.code && editing.slot === slot,
       flash: flashes[`${shot.id}:${field.code}`],
       onEdit: () => startEdit(shot.id, field, slot),
@@ -460,12 +468,13 @@ function LockValue({ state }: { state: LockState }) {
   );
 }
 
-export function EditableShotCell({
+export function EditableCell({
   field,
   shot,
+  nameField,
   direction,
   statusDisplay,
-  onOpenShot,
+  onOpenRecord,
   fields,
   alignEnd = false,
   inline = false,
@@ -480,10 +489,11 @@ export function EditableShotCell({
   onCommit,
 }: {
   field: EffectiveField;
-  shot: Shot;
+  shot: AnyRecord;
+  nameField: string;
   direction: Direction;
   statusDisplay: StatusDisplay;
-  onOpenShot?: (shotId: string) => void;
+  onOpenRecord?: (shotId: string) => void;
   fields?: EffectiveField[];
   alignEnd?: boolean;
   /** Sits in a line of other values (a card header or body) instead of filling a table cell. */
@@ -517,12 +527,13 @@ export function EditableShotCell({
       <LockValue state={lock ?? 'open'} />
     ) : (
       children ?? (
-        <ShotCell
+        <RecordCell
           field={field}
           shot={shot}
+          nameField={nameField}
           direction={direction}
           statusDisplay={statusDisplay}
-          onOpenShot={onOpenShot}
+          onOpenRecord={onOpenRecord}
           fields={fields}
           wrap={wrap}
           linkDisplay={linkDisplay}
@@ -579,12 +590,12 @@ const LOCK_CHOICES = [
   { id: 'open', label: 'Unlocked', node: <LockValue state="open" /> },
 ];
 
-export function ShotGridSpecimen({
+export function TableGrid({
   direction,
   statusDisplay: statusDisplayOverride,
   onColumnContextMenu,
-  onOpenShot,
-  shotsPage = getShotsPage(),
+  onOpenRecord,
+  model,
   columnOrder,
   columnWidths = {},
   onColumnOrder,
@@ -593,7 +604,7 @@ export function ShotGridSpecimen({
   recordActions,
   lockOf,
   onToggleLock,
-  onEditShot,
+  onEditRecord,
   sort = [],
   wrapFields = [],
   linkDisplay,
@@ -603,8 +614,8 @@ export function ShotGridSpecimen({
   direction: Direction;
   statusDisplay?: StatusDisplay;
   onColumnContextMenu?: (event: MouseEvent, field: EffectiveField) => void;
-  onOpenShot?: (shotId: string) => void;
-  shotsPage?: ShotsPage;
+  onOpenRecord?: (shotId: string) => void;
+  model: TablePageModel;
   /** Column codes in display order; defaults to the saved page's order. */
   columnOrder?: string[];
   columnWidths?: Record<string, number>;
@@ -612,12 +623,12 @@ export function ShotGridSpecimen({
   onColumnWidth?: (code: string, width: number, pinned: Record<string, number>) => void;
   /** The page's conditional formats, in order. */
   formats?: ConditionalFormat[];
-  recordActions?: { onRecords: (event: MouseEvent, shots: Shot[]) => void; onBlank: (event: MouseEvent) => void };
+  recordActions?: { onRecords: (event: MouseEvent, shots: AnyRecord[]) => void; onBlank: (event: MouseEvent) => void };
   lockOf?: (shotId: string) => 'open' | 'locked' | 'system';
   /** Absent when the viewer cannot change locks. A system lock never toggles. */
   onToggleLock?: (shotId: string) => void;
   /** Absent when the viewer can only read records; double-clicking then explains why nothing opens. */
-  onEditShot?: (shotId: string, patch: Partial<Shot>) => void;
+  onEditRecord?: (shotId: string, patch: Partial<AnyRecord>) => void;
   /** The page sort; the header shows an arrow (and its level when there are several). */
   sort?: GroupLevel[];
   /** Text and multi-link fields this table view wraps. */
@@ -629,15 +640,16 @@ export function ShotGridSpecimen({
   /** The eye after the last header: opens Page > Configure > Display for the Table view. */
   onAddFields?: () => void;
 }) {
-  const { settings, groups, allShots } = shotsPage;
+  const { settings, groups, allRecords } = model;
   const tableRef = useRef<HTMLDivElement>(null);
-  const edit = useInlineEdit({ rootRef: tableRef, shots: allShots, lockOf, onEditShot, onToggleLock });
+  const edit = useInlineEdit({ rootRef: tableRef, shots: allRecords, nameField: model.kind.nameField, lockOf, onEditRecord, onToggleLock });
   const columns = columnOrder
-    ? columnOrder.map(shotsPage.fieldByCode).filter((f): f is EffectiveField => !!f)
-    : shotsPage.columns;
+    ? columnOrder.map(model.fieldByCode).filter((f): f is EffectiveField => !!f)
+    : model.columns;
   const statusDisplay = statusDisplayOverride ?? settings.status?.statusDisplay ?? 'long';
+  const fieldOf = (code: string) => columns.find((c) => c.code === code);
   const widthOf = (code: string) =>
-    trackWidth(columnWidths, code, code === 'status' ? STATUS_WIDTH[statusDisplay] : COLUMN_WIDTH[code] ?? '8rem');
+    trackWidth(columnWidths, code, fieldOf(code)?.type === 'status' ? STATUS_WIDTH[statusDisplay] : startWidth(fieldOf(code), model.kind.nameField));
   const layout = useColumnLayout({
     tableRef,
     order: columns.map((c) => c.code),
@@ -658,15 +670,18 @@ export function ShotGridSpecimen({
   const headerText = direction.headerCase === 'upper' ? 'text-xs uppercase tracking-wide' : 'text-sm';
   /** Numbers, and calculated fields that give a number, sit on the right, header and cells alike. */
   const numeric = (code: string) => {
-    const field = shotsPage.fieldByCode(code) ?? shotsPage.fields.find((item) => item.code === code);
-    return kindOf(field, shotsPage.fields) === 'number';
+    const field = model.fieldByCode(code) ?? model.fields.find((item) => item.code === code);
+    return kindOf(field, model.fields) === 'number';
   };
   const align = (code: string) => (numeric(code) ? 'justify-end text-right' : '');
+  /** Sub-rows sit under a parent shown on this page; the parent link alone does not indent a row whose parent is filtered out. */
+  const parentField = model.kind.parentField;
+  const recordIds = new Set(allRecords.map((record) => record.id));
   const rowHeight = { height: 'var(--sgp-row-compact)' };
 
   /** The Total row and group rows each lay out around the summaries that show in them. */
   const rowLayout = (place: SummaryPlace) => {
-    const first = columns.findIndex((c) => summaryShowsIn(shotsPage, c.code, place));
+    const first = columns.findIndex((c) => summaryShowsIn(model, c.code, place));
     return {
       place,
       any: first >= 0,
@@ -680,8 +695,8 @@ export function ShotGridSpecimen({
   const groupLayout = rowLayout('groups');
   const twoLines = { gridTemplateRows: 'var(--sgp-row-compact) var(--sgp-row-compact)' };
 
-  const summaryCells = (rows: Shot[], layout: ReturnType<typeof rowLayout>) => {
-    const summaries = summariesFor(shotsPage, rows, layout.place);
+  const summaryCells = (rows: AnyRecord[], layout: ReturnType<typeof rowLayout>) => {
+    const summaries = summariesFor(model, rows, layout.place);
     return layout.trailing.map((col) => {
       const summary = summaries.find((s) => s.field.code === col.code);
       return (
@@ -692,8 +707,8 @@ export function ShotGridSpecimen({
     });
   };
 
-  const selection = useRowSelection(allShots.map((s) => s.id));
-  const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), groupingResetKey(shotsPage.grouping));
+  const selection = useRowSelection(allRecords.map((s) => s.id));
+  const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), groupingResetKey(model.grouping));
   let rowIndex = 0;
 
   return (
@@ -701,9 +716,9 @@ export function ShotGridSpecimen({
       className="min-w-0 flex-1 overflow-auto bg-surface"
       data-record-surface
       {...selection.containerProps}
-      onContextMenu={recordActions ? (event) => onShotSurfaceContextMenu(event, allShots, selection.isSelected, recordActions) : undefined}
+      onContextMenu={recordActions ? (event) => onShotSurfaceContextMenu(event, allRecords, selection.isSelected, recordActions) : undefined}
     >
-      <div ref={tableRef} className="relative min-w-max" role="table" aria-label="Shots">
+      <div ref={tableRef} className="relative min-w-max" role="table" aria-label={model.kind.label}>
         {layout.overlay}
         <div
           className={`sticky top-0 z-20 grid items-center border-b border-line-strong bg-surface-sunken font-medium text-fg-muted ${headerText}`}
@@ -759,19 +774,21 @@ export function ShotGridSpecimen({
               style={{ gridColumn: totalLayout.stacked ? '1 / -1' : `1 / span ${totalLayout.labelSpan}` }}
             >
               Total
-              <span className="text-xs font-normal text-fg-subtle">{allShots.length} shots on all pages</span>
+              <span className="text-xs font-normal text-fg-subtle">{countLabel(model.kind, allRecords.length)} on all pages</span>
             </span>
             {totalLayout.stacked && <span style={{ gridColumn: `1 / span ${totalLayout.labelSpan}` }} />}
-            {summaryCells(allShots, totalLayout)}
+            {summaryCells(allRecords, totalLayout)}
           </div>
         )}
 
-        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: allShots, children: [] } satisfies ShotGroup] : groups).map(function renderGroup(group) {
+        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: allRecords, children: [] } satisfies RecordGroup] : groups).map(function renderGroup(group) {
           const open = group.id === 'all' || openGroups.has(group.id);
-          const shotRow = (shot: (typeof allShots)[number]) => {
+          const shotRow = (shot: (typeof allRecords)[number]) => {
               const selected = selection.isSelected(shot.id);
+              const parentId = parentField ? shot[parentField] : undefined;
+              const sub = typeof parentId === 'string' && recordIds.has(parentId);
               const zebra = direction.zebra && rowIndex++ % 2 === 1;
-              const format = formatsFor(formats, shot as unknown as Record<string, unknown>, shotsPage.fields);
+              const format = formatsFor(formats, shot as unknown as Record<string, unknown>, model.fields);
               return (
                 <div
                   key={shot.id}
@@ -788,7 +805,7 @@ export function ShotGridSpecimen({
                   style={{ gridTemplateColumns: template, ...recordRowHeight, ...styleCss(format.row) }}
                 >
                   <span className={`flex h-full items-center justify-center ${cellLine}`}>
-                    <RowTypeIcon icon="film" selected={selected} label={`Shot ${shot.code}`} />
+                    <RowTypeIcon icon={model.kind.icon} selected={selected} label={recordLabel(model.kind, shot)} />
                   </span>
                   {edit.lockedNotice(shot.id, true)}
                   {columns.map((col) => (
@@ -799,13 +816,18 @@ export function ShotGridSpecimen({
                       style={styleCss(format.cells[col.code])}
                       role="cell"
                     >
-                      <EditableShotCell
+                      {sub && col.code === model.kind.nameField && (
+                        <span className="flex shrink-0 items-center pr-1 text-fg-subtle" title={`A sub-row of ${linkedName(model.fieldByCode(parentField!) ?? col, String(parentId))}`}>
+                          <Icon name="corner-down-right" size={12} />
+                        </span>
+                      )}
+                      <EditableCell
                         field={col}
                         shot={shot}
                         direction={direction}
                         statusDisplay={statusDisplay}
-                        onOpenShot={onOpenShot}
-                        fields={shotsPage.fields}
+                        onOpenRecord={onOpenRecord}
+                        fields={model.fields}
                         alignEnd={numeric(col.code)}
                         wrap={wrapped(col)}
                         linkDisplay={linkDisplay?.[col.code]}
@@ -831,7 +853,7 @@ export function ShotGridSpecimen({
               <span
                 className="flex h-full min-w-0 items-center gap-2 overflow-hidden px-2 whitespace-nowrap"
                 style={{ gridColumn: groupLayout.stacked || !groupLayout.any ? '1 / -1' : `1 / span ${groupLayout.labelSpan}`, paddingLeft: `${0.5 + group.depth * 0.875}rem` }}
-                title={`${group.label}${group.detail ? ` ${group.detail}` : ''}, ${group.rows.length === 1 ? '1 shot' : `${group.rows.length} shots`}`}
+                title={`${group.label}${group.detail ? ` ${group.detail}` : ''}, ${countLabel(model.kind, group.rows.length)}`}
               >
                 <button
                   className="flex size-5 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
@@ -844,7 +866,7 @@ export function ShotGridSpecimen({
                 </button>
                 <span className="shrink-0 font-semibold">{group.label}</span>
                 {group.detail && <span className="min-w-0 truncate text-fg-muted">{group.detail}</span>}
-                <span className="shrink-0 text-xs text-fg-subtle">{group.rows.length === 1 ? '1 shot' : `${group.rows.length} shots`}</span>
+                <span className="shrink-0 text-xs text-fg-subtle">{countLabel(model.kind, group.rows.length)}</span>
               </span>
               {groupLayout.stacked && <span style={{ gridColumn: `1 / span ${groupLayout.labelSpan}` }} />}
               {groupLayout.any && summaryCells(group.rows, groupLayout)}

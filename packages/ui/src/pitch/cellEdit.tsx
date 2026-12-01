@@ -1,10 +1,10 @@
-import { assets, sequences, statusValues, type EffectiveField, type Shot } from '@sgp/mock-data';
+import { statusValues, type EffectiveField } from '@sgp/mock-data';
 import { useEffect, useRef, useState } from 'react';
 import type { ChoiceOption } from './ChoiceEditor';
 import { formatDate, parseDateText } from './dates';
 import { DatePicker } from './DatePicker';
 import { numberEditText, parseNumberText } from './numberDisplay';
-import { linkableRecords, recordName, recordsOf, tableLabel } from './records';
+import { linkableRecords, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 
 const EDITABLE = new Set(['text', 'number', 'date', 'status', 'list']);
 /** Tables the platform keeps for itself; nothing links to their records from a cell. */
@@ -27,7 +27,7 @@ export function choiceKind(field: EffectiveField): 'single' | 'multi' | null {
 }
 
 /** The values a pick-list cell can take for this shot, in their natural order. */
-export function choiceOptions(field: EffectiveField, shot: Shot): ChoiceOption[] {
+export function choiceOptions(field: EffectiveField, shot: AnyRecord): ChoiceOption[] {
   if (field.type === 'status' || field.type === 'list') {
     const allowed = field.validValues ?? [];
     return allowed.map((code) => {
@@ -37,35 +37,27 @@ export function choiceOptions(field: EffectiveField, shot: Shot): ChoiceOption[]
   }
   const tables = field.linkTo ?? [];
   const options: ChoiceOption[] = [];
-  if (tables.includes('Sequence')) {
-    for (const seq of sequences.filter((item) => item.projectId === shot.projectId)) {
-      options.push({ id: seq.id, label: seq.code, keywords: seq.name, detail: seq.name });
-    }
-  }
-  if (tables.includes('Asset')) {
-    for (const asset of assets.filter((item) => item.projectId === null || item.projectId === shot.projectId)) {
-      options.push({ id: asset.id, label: asset.name, detail: asset.type });
-    }
-  }
-  for (const table of tables.filter((code) => code !== 'Sequence' && code !== 'Asset' && !NOT_LINKABLE.has(code))) {
-    const detail = tables.length > 1 ? tableLabel(table) : undefined;
-    for (const record of linkableRecords(table, shot.projectId)) {
-      options.push({ id: record.id, label: recordName(table, record), detail });
+  for (const table of tables.filter((code) => !NOT_LINKABLE.has(code))) {
+    for (const record of linkableRecords(table, shot.projectId ?? null)) {
+      const label = recordName(table, record);
+      // A second name (a sequence's title beside its code) helps pick it; with several tables, which table it is.
+      const name = typeof record.name === 'string' && record.name !== label ? record.name : undefined;
+      options.push({ id: record.id, label, keywords: name, detail: name ?? (tables.length > 1 ? tableLabel(table) : undefined) });
     }
   }
   return options;
 }
 
 /** The ids a pick-list cell holds now. */
-export function choiceValue(field: EffectiveField, shot: Shot): string[] {
-  const raw = shot[field.code as keyof Shot];
+export function choiceValue(field: EffectiveField, shot: AnyRecord): string[] {
+  const raw = shot[field.code];
   if (Array.isArray(raw)) return raw.map(String);
   return raw == null || raw === '' ? [] : [String(raw)];
 }
 
 /** What the editor shows. Dates are the stored ISO day, statuses the long name. */
-export function fieldEditText(field: EffectiveField, shot: Shot): string {
-  const raw = shot[field.code as keyof Shot];
+export function fieldEditText(field: EffectiveField, shot: AnyRecord): string {
+  const raw = shot[field.code];
   if (field.type === 'date') return typeof raw === 'string' ? formatDate(raw.slice(0, 10)) : '';
   if (field.type === 'status' || field.type === 'list') {
     const code = String(raw ?? '');
@@ -92,10 +84,10 @@ function matchChoice(field: EffectiveField, text: string): string | null {
 export function commitField(
   field: EffectiveField,
   input: string | string[],
-  shot: Shot,
-  shots: Shot[],
+  shot: AnyRecord,
+  shots: AnyRecord[],
   lock: 'open' | 'locked' | 'system',
-): { ok: true; changed: boolean; patch: Partial<Shot> } | { ok: false } {
+): { ok: true; changed: boolean; patch: Partial<AnyRecord> } | { ok: false } {
   if (!fieldEditable(field)) return { ok: false };
   if (field.type === 'entity' || field.type === 'multi-entity') {
     const allowed = new Set(choiceOptions(field, shot).map((option) => option.id));
@@ -106,7 +98,7 @@ export function commitField(
     const changed = JSON.stringify(choiceValue(field, shot)) !== JSON.stringify(field.type === 'entity' ? [stored] : stored);
     if (!changed) return { ok: true, changed: false, patch: {} };
     if (lock !== 'open') return { ok: false };
-    return { ok: true, changed: true, patch: { [field.code]: stored } as Partial<Shot> };
+    return { ok: true, changed: true, patch: { [field.code]: stored } as Partial<AnyRecord> };
   }
   const text = Array.isArray(input) ? (input[0] ?? '') : input;
   const trimmed = text.trim();
@@ -125,17 +117,17 @@ export function commitField(
     stored = code;
   } else if (field.type === 'text') {
     if (field.unique && trimmed === '') return { ok: false };
-    if (field.unique && shots.some((item) => item.id !== shot.id && String(item[field.code as keyof Shot] ?? '').toLowerCase() === trimmed.toLowerCase())) {
+    if (field.unique && shots.some((item) => item.id !== shot.id && String(item[field.code] ?? '').toLowerCase() === trimmed.toLowerCase())) {
       return { ok: false };
     }
     stored = trimmed;
   } else {
     return { ok: false };
   }
-  const changed = String(shot[field.code as keyof Shot] ?? '') !== String(stored ?? '');
+  const changed = String(shot[field.code] ?? '') !== String(stored ?? '');
   if (!changed) return { ok: true, changed: false, patch: {} };
   if (lock !== 'open') return { ok: false };
-  return { ok: true, changed: true, patch: { [field.code]: stored } as Partial<Shot> };
+  return { ok: true, changed: true, patch: { [field.code]: stored } as Partial<AnyRecord> };
 }
 
 /** The text box for one cell. Enter, Tab, and blur save. Escape cancels. */

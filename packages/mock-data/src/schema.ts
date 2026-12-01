@@ -112,6 +112,7 @@ const catalog: TableDef[] = [
     scope: 'company',
     system: true,
     icon: 'activity',
+    nameField: 'description',
     fields: [
       { code: 'id', label: 'Event', type: 'number', system: true },
       { code: 'at', label: 'When', type: 'date', system: true },
@@ -147,6 +148,7 @@ const catalog: TableDef[] = [
     system: false,
     icon: 'bug',
     displayClass: 'threaded',
+    nameField: 'title',
     fields: [
       { code: 'title', label: 'Issue', type: 'text' },
       { code: 'status', label: 'Status', type: 'status', validValues: ['open', 'ip', 'closed'] },
@@ -162,6 +164,8 @@ const catalog: TableDef[] = [
     scope: 'project',
     system: true,
     icon: 'list-video',
+    nameField: 'code',
+    detailTabs: [{ label: 'Shots', via: ['Shot.sequenceId'] }],
     fields: [
       { ...projectLink },
       { code: 'code', label: 'Sequence', type: 'text', system: true },
@@ -175,6 +179,13 @@ const catalog: TableDef[] = [
     scope: 'project',
     system: true,
     icon: 'film',
+    nameField: 'code',
+    detailTabs: [
+      { label: 'Tasks', via: ['Task.entityId'] },
+      { label: 'Versions', via: ['Task.entityId', 'Version.taskId'] },
+      { label: 'Notes', via: ['Task.entityId', 'Version.taskId', 'Note.versionId'], topLevelOnly: 'parentNoteId' },
+      { label: 'Assets', via: ['assetIds'] },
+    ],
     fields: [
       { ...projectLink },
       { code: 'image', label: 'Thumbnail', type: 'media', system: true },
@@ -218,6 +229,12 @@ const catalog: TableDef[] = [
     scope: 'project',
     system: true,
     icon: 'box',
+    detailTabs: [
+      { label: 'Tasks', via: ['Task.entityId'] },
+      { label: 'Versions', via: ['Task.entityId', 'Version.taskId'] },
+      { label: 'Notes', via: ['Task.entityId', 'Version.taskId', 'Note.versionId'], topLevelOnly: 'parentNoteId' },
+      { label: 'Shots', via: ['Shot.assetIds'] },
+    ],
     fields: [
       { code: 'projectId', label: 'Project', type: 'entity', linkTo: ['Project'], system: true },
       { code: 'code', label: 'Asset', type: 'text', system: true },
@@ -233,6 +250,14 @@ const catalog: TableDef[] = [
     scope: 'project',
     system: true,
     icon: 'square-check',
+    nameField: 'name',
+    parentField: 'parentTaskId',
+    traits: { isTasks: true },
+    detailTabs: [
+      { label: 'Sub-tasks', via: ['Task.parentTaskId'] },
+      { label: 'Versions', via: ['Version.taskId'] },
+      { label: 'Needed by', via: ['Task.dependencies'] },
+    ],
     fields: [
       { ...projectLink },
       { code: 'name', label: 'Task', type: 'text', system: true },
@@ -255,6 +280,8 @@ const catalog: TableDef[] = [
     scope: 'project',
     system: true,
     icon: 'square-play',
+    nameField: 'code',
+    detailTabs: [{ label: 'Notes', via: ['Note.versionId'], topLevelOnly: 'parentNoteId' }],
     fields: [
       { ...projectLink },
       { code: 'code', label: 'Version', type: 'text', system: true },
@@ -273,6 +300,7 @@ const catalog: TableDef[] = [
     system: true,
     icon: 'message-square',
     displayClass: 'threaded',
+    nameField: 'body',
     fields: [
       { ...projectLink },
       { code: 'versionId', label: 'Version', type: 'entity', linkTo: ['Version'], system: true },

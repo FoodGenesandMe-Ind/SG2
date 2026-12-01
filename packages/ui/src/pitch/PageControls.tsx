@@ -1,6 +1,6 @@
 import type { TableView } from '@sgp/mock-data';
 import { Icon } from './Icon';
-import { VIEW_ICON, VIEW_LABEL } from './shotsPage';
+import { VIEW_ICON, VIEW_LABEL } from './tablePage';
 
 export const THUMB_SIZE = { min: 96, max: 384, step: 8 };
 export const CARD_COLUMNS = { min: 1, max: 10 };

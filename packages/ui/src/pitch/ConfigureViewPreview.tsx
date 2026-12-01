@@ -10,10 +10,10 @@ import type {
 import type { Direction } from './directions';
 import { ganttGroupingProps } from './grouping';
 import { CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, ThumbSizeSlider } from './PageControls';
-import { ShotGridSpecimen } from './ShotGridSpecimen';
-import { ShotCardsView, ShotKanbanView, ShotThumbsView } from './ShotViews';
+import { TableGrid } from './TableGrid';
+import { CardsView, KanbanView, ThumbsView } from './RecordViews';
 import { withRelatedValues } from './relatedFields';
-import { withGrouping, withSort, type ShotsPage } from './shotsPage';
+import { withGrouping, withSort, type TablePageModel } from './tablePage';
 import { TasksGantt } from './TasksPage';
 import type { WrapByPlace } from './wrap';
 
@@ -22,8 +22,8 @@ type PreviewSection = 'table' | 'card' | 'thumb' | 'kanban' | 'gantt';
 /** Live page data the Configure dialog needs to paint each view mode. */
 export type ConfigurePreview = {
   direction: Direction;
-  /** Ungrouped shots page; grouping and sort come from the dialog draft. */
-  shotsPage: ShotsPage;
+  /** Ungrouped table page; grouping and sort come from the dialog draft. */
+  model: TablePageModel;
   kanbanField: string;
   kanbanOrder?: string[];
   taskList: Task[];
@@ -31,14 +31,14 @@ export type ConfigurePreview = {
 };
 
 function shapePage(
-  base: ShotsPage,
+  base: TablePageModel,
   fields: EffectiveField[],
   grouping: GroupLevel[],
   sort: GroupLevel[],
   numberDisplay?: Record<string, EffectiveField['display']>,
   dateFormat?: Record<string, EffectiveField['dateFormat']>,
   summaries?: Record<string, SummarySetting>,
-): ShotsPage {
+): TablePageModel {
   const shaped = fields.map((field) => ({
     ...field,
     ...(numberDisplay?.[field.code] ? { display: numberDisplay[field.code] } : {}),
@@ -49,7 +49,7 @@ function shapePage(
   // Linked fields (Project > …) only have values after this; the page behind the dialog may not have them yet.
   const hydrated = {
     ...base,
-    allShots: base.allShots.map((shot) => withRelatedValues(shot, related)),
+    allRecords: base.allRecords.map((shot) => withRelatedValues(shot, related)),
     fields: shaped,
     fieldByCode,
   };
@@ -127,7 +127,7 @@ export function ConfigureViewPreview({
   onThumbSize: (size: number) => void;
   onKanbanColumns: (columns: number) => void;
 }) {
-  const shotsPage = shapePage(preview.shotsPage, fields, grouping, sort, numberDisplay, dateFormat, summaries);
+  const model = shapePage(preview.model, fields, grouping, sort, numberDisplay, dateFormat, summaries);
   const safeCardColumns = Number.isFinite(cardColumns) ? cardColumns : 4;
   const safeThumbSize = Number.isFinite(thumbSize) ? thumbSize : 192;
   const safeKanbanColumns = Number.isFinite(kanbanColumns) ? kanbanColumns : 4;
@@ -174,10 +174,10 @@ export function ConfigureViewPreview({
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
         <div className="min-h-full p-2">
           {section === 'table' && (
-            <ShotGridSpecimen
+            <TableGrid
               direction={direction}
               statusDisplay={statusDisplay}
-              shotsPage={shotsPage}
+              model={model}
               columnOrder={columns}
               sort={sort}
               wrapFields={wrap.table ?? []}
@@ -186,11 +186,11 @@ export function ConfigureViewPreview({
             />
           )}
           {section === 'card' && (
-            <ShotCardsView
+            <CardsView
               direction={direction}
               statusDisplay={statusDisplay}
               columns={safeCardColumns}
-              shotsPage={shotsPage}
+              model={model}
               headerFields={cardHeader}
               bodyFields={cardBody}
               showThumb={showCardThumb}
@@ -201,11 +201,11 @@ export function ConfigureViewPreview({
             />
           )}
           {section === 'thumb' && (
-            <ShotThumbsView
+            <ThumbsView
               direction={direction}
               statusDisplay={statusDisplay}
               size={safeThumbSize}
-              shotsPage={shotsPage}
+              model={model}
               insideFields={thumbInside}
               belowFields={thumbBelow}
               wrap={wrap}
@@ -214,12 +214,12 @@ export function ConfigureViewPreview({
             />
           )}
           {section === 'kanban' && (
-            <ShotKanbanView
+            <KanbanView
               direction={direction}
               statusDisplay={statusDisplay}
               fieldCode={preview.kanbanField}
               visibleColumns={safeKanbanColumns}
-              shotsPage={shotsPage}
+              model={model}
               headerFields={kanbanHeader}
               bodyFields={kanbanBody}
               showThumb={showKanbanThumb}

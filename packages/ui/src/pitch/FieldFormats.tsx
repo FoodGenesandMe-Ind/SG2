@@ -4,7 +4,7 @@ import { ColorRow, ConditionRow, Sample } from './ConditionalFormatDialog';
 import { conditionReady, describeCondition, newCondition, ruleMatches } from './conditionalFormat';
 import { Icon } from './Icon';
 import { useReorder } from './reorder';
-import { VIEW_ICON } from './shotsPage';
+import { VIEW_ICON } from './tablePage';
 import { VIEW_NAME } from './viewDisplay';
 
 const height = { height: 'var(--sgp-row-compact)' };

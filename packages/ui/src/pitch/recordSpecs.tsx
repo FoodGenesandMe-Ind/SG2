@@ -19,7 +19,7 @@ import { FrameGrab, formatDateTime, NoteCard } from './notes';
 import { Avatar, PersonChip, personName } from './people';
 import type { RecordSpec } from './RecordPage';
 import { StatusPill } from './StatusPill';
-import { formatDate, viewsFor } from './shotsPage';
+import { formatDate, viewsFor } from './tablePage';
 import { entityCode, taskBucket, TasksGantt, TodoSummary } from './TasksPage';
 
 const PROJECT_ID = 'prj01';

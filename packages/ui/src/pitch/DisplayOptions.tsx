@@ -17,7 +17,7 @@ import { kindOf } from './conditionalFormat';
 import { DATE_FORMATS } from './dates';
 import { fieldSystemName } from './formulaEditor';
 import { Icon } from './Icon';
-import { VIEW_ICON } from './shotsPage';
+import { VIEW_ICON } from './tablePage';
 import { CURRENCIES, DISPLAY_STYLES, formatNumber } from './numberDisplay';
 import { isShotView, VIEW_NAME, withFieldEntry, withViewDisplay, type ShotView, type ViewDisplays } from './viewDisplay';
 import { canWrap, toggleWrap, type WrapByPlace, type WrapPlace } from './wrap';
