@@ -52,6 +52,15 @@ We embrace that clients want customizable colors, status names, and icons; condi
 
 **Query fields:** e.g. on Shot, "Finished Props" = linked Assets of type Prop with status Finished; or "Latest Version" = latest linked Version (or a hyperlinked count). Scope can be per-page (saved with the view), per-project, or per-company. Placeholder: computed on the fly (not stored rows), but **exportable and available via the API**—the API runs the same query-on-the-fly rather than making scripts rebuild it.
 
+A query field reaches its records along a path of links, the same path a detail-page tab uses (a shot's Tasks, then their Versions), with filters on the way. Its result is one of: a count, a summary (sum, average, min, max), a list of records, or **one record** picked by an order ("the latest by Submitted"). A one-record result behaves like a link field: it shows the record's name as a hyperlink, and its fields (including its media) can be shown through it like any related field.
+
+**Media playback (building blocks, never tied to one table):**
+
+- **Play on media.** Any field of type `media` can show a Play button on the image, wherever the field shows: table cell, card, thumbnail tile, kanban card, detail-page header. Showing it is a display option of the field, per view.
+- **Playback options per field.** Each media field has a list of playback options (for example HTML5 in the browser, RV, cineSync, QuickTime) and one of them is its default. A studio-wide list supplies the choices and a starting default; each field picks which apply and which is the default.
+- **Click plays the default; right-click (or the Options link beside each Play button) lists every playback option** for that field, so someone can open the same media in RV instead of the browser.
+- **"Play the latest" is these two pieces together, not a feature of Shot.** A table gets it by having a query field whose one-record result is the latest linked record with media (on Shot: "Latest version" = the newest Version through the shot's Tasks). Its Play button plays that record's media with that media field's playback options. Any table can be set up the same way, for example an Asset's latest turntable or an Episode's latest cut.
+
 **Conditional formatting:** users with permission add ordered rules (order wins when rules overlap). Pick a field → operator → value (or another field). Example: Due Date ≤ Today → font red; also bg / border. After you pick the field, options narrow sensibly—dates get Today / Today + 7; statuses offer only that field's values (Status = Final).
 
 **Tokens** are everywhere in queries, filters, and permissions: e.g. `assigned_to` is `current_user`, or `link` is `current_shot`, …

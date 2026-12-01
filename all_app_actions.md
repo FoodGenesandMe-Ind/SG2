@@ -357,7 +357,7 @@ Covers Data, Display, Conditional formatting tabs (Storybook).
 | Configure field (uniqueness, required, defaults) | Manage fields | `schema.fields.configure` |
 | Edit status list (add/reorder/remove/replace-in-use) | Manage fields | `schema.status_list.edit` |
 | Create / edit calculated field (expression tree) | Manage fields | `schema.fields.formula.set` |
-| Create / edit query field (scope: page / project / company) | Manage fields | `schema.fields.query.set` |
+| Create / edit query field (scope: page / project / company; a path of links with filters; result is a count, a summary, a list of records, or one record by an order such as the latest) | Manage fields | `schema.fields.query.set` |
 | Create / edit summary column | Manage fields / page | `schema.fields.summary.set` |
 | Delete / revive field | Manage fields | `schema.fields.delete` / `revive` |
 | Hide / show field without deleting data | Manage fields / layered config | `schema.fields.visibility.set` |
@@ -520,6 +520,12 @@ Dates never move automatically from dependency edits; violations stay visible.
 | Attach note to frame / version / task / shot | Create Note | `review.markup.attach_note` |
 | Compare versions | Read both | `review.compare` |
 | Open in Open RV / desktop review | Desktop + Read | `review.open_rv` |
+| Play media (Play button on any media field; plays the field's default playback option) | Read media | `media.play` |
+| Choose a playback option (right-click the Play button, or the Options link beside it: HTML5, RV, cineSync, QuickTime, and the others the field allows) | Read media | `media.play` (`option`) |
+| Set a media field's playback options and default (from the studio list) | Manage fields | `schema.fields.playback.set` |
+| Show or hide the Play button on a media field, per view | Configure pages | `pages.view.set_field_display` |
+| Manage the studio list of playback options (players and how each opens) | Manage studio settings | `studio.playback_options.set` |
+| Play the latest (Play on a query field whose result is the latest linked record with media, for example a shot's Latest version) | Read the linked record's media | `media.play` |
 | Client Review Site access | External reviewer permission | `review.client_site.open` |
 
 ---

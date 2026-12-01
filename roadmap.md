@@ -109,6 +109,7 @@ Flow’s power is a configurable entity database with pages, permissions, and ev
 ### 1.5 Query engine and Event table
 - [ ] Shotgun-style find: filters (including through links), fields, sort, group, summaries, pagination
 - [ ] Calculated / summary / query fields compiled to SQL; available via API (not client-only)
+- [ ] Query field results: count, summary, list of records, or one record by an order (the latest); one-record results act as a link and expose the record's fields, including media
 - [ ] Event table: every create/update/delete and config change, same transaction, immutable, strictly increasing IDs
 - [ ] Events browsable as a normal table; cursor API; signed webhooks with delivery log
 - [ ] Realtime UI updates from the event stream
@@ -228,6 +229,8 @@ Competitive core of Flow + RV: track work is incomplete without reviewing it.
 - [ ] Attach note to frame / version / task / shot
 - [ ] Version compare
 - [ ] Open RV (or compatible) desktop review path for high-end sessions
+- [ ] Play button on any media field (display option per view); per-field playback options from a studio list, one default; click plays the default, right-click or Options lists the rest (HTML5, RV, cineSync, QuickTime, …)
+- [ ] "Play the latest" on any table through a one-record query field (Shot: Latest version), never coded to Shot
 - [ ] Approval as a permissioned action (not a free status flip); no self-approval
 
 ### 3.3 Sandbox vs submit
