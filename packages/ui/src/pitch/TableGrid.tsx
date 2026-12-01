@@ -8,7 +8,7 @@ import {
   type StatusDisplay,
 } from '@sgp/mock-data';
 import { formatNumber } from './numberDisplay';
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { CellEditor, choiceKind, choiceOptions, choiceValue, commitField, fieldEditable, fieldEditText } from './cellEdit';
 import { ChoiceEditor } from './ChoiceEditor';
 import { onShotSurfaceContextMenu } from './recordActions';
@@ -20,9 +20,11 @@ import { allGroupIds, groupingResetKey, idsAtDepth, useOpenSet } from './groupin
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
-import { StatusPill } from './StatusPill';
+import { ChoicePill, isChoiceField } from './StatusPill';
 import { useToast } from './Toast';
 import { FitList } from './FitList';
+import { EditBlockContext } from './editRules';
+import { foldSplitCodes, queryDescription, QueryCell, QuerySourceContext, splitColumns, type SplitField } from './queryFields';
 import { canWrap } from './wrap';
 import { PersonChip } from './people';
 import { useRecordNav } from './recordNav';
@@ -52,6 +54,7 @@ const TYPE_WIDTH: Partial<Record<EffectiveField['type'], string>> = {
   date: '7rem',
   calculated: '7.5rem',
   'multi-entity': '11rem',
+  query: '9rem',
   todos: '7.5rem',
   checkbox: '7.5rem',
 };
@@ -184,6 +187,7 @@ export function RecordCell({
     const raw = shot[field.code];
     return typeof raw === 'number' ? <DisplayedNumber value={raw} display={field.display} /> : null;
   }
+  if (field.type === 'query') return <QueryCell field={field} record={shot} direction={direction} statusDisplay={statusDisplay} />;
   const name = String(shot[nameField] ?? shot.id);
   if (field.type === 'media') {
     return <span className="aspect-video w-full min-w-9 rounded-sm" style={{ background: placeholderThumb(name) }} aria-label={`${name} thumbnail`} />;
@@ -192,7 +196,7 @@ export function RecordCell({
   if (field.code === nameField) {
     return onOpenRecord ? <RecordNameLink code={name} onOpen={() => onOpenRecord(shot.id)} /> : <span className="font-medium text-accent">{name}</span>;
   }
-  if (field.type === 'status') return <StatusPill code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
+  if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
   if (field.type === 'todos') return <TodoCell raw={raw} />;
   if (field.type === 'multi-entity') {
     const ids = linkIdsOf(shot, field);
@@ -319,17 +323,27 @@ export function useInlineEdit({
   const [flashes, setFlashes] = useState<Record<string, Flash>>({});
   const [lockedNotice, setLockedNotice] = useState<{ shotId: string; n: number } | null>(null);
   const toast = useToast();
+  const editBlock = useContext(EditBlockContext);
   const isLocked = (shotId: string) => (lockOf?.(shotId) ?? 'open') !== 'open';
+  const blockOf = (shotId: string, field: EffectiveField) => {
+    const record = shots.find((shot) => shot.id === shotId);
+    return record && editBlock ? editBlock(record, field) : null;
+  };
   const markFlash = (key: string, tone: Flash['tone']) => setFlashes((all) => ({ ...all, [key]: { tone, n: (all[key]?.n ?? 0) + 1 } }));
 
-  /** Whether a record can change now; otherwise the toast says why. */
-  const canChange = (shotId: string) => {
+  /** Whether a record (or one field of it) can change now; otherwise the toast says why. */
+  const canChange = (shotId: string, field?: EffectiveField) => {
     if (!onEditRecord) {
       toast.show('You can view these records but not edit them.', 'eye');
       return false;
     }
     if (isLocked(shotId)) {
       setLockedNotice((current) => ({ shotId, n: (current?.n ?? 0) + 1 }));
+      return false;
+    }
+    const blocked = field ? blockOf(shotId, field) : null;
+    if (blocked) {
+      toast.show(blocked, 'lock');
       return false;
     }
     return true;
@@ -346,7 +360,7 @@ export function useInlineEdit({
       setEditing({ shotId, code: field.code, slot });
       return;
     }
-    if (!fieldEditable(field) || !canChange(shotId)) return;
+    if (!fieldEditable(field) || !canChange(shotId, field)) return;
     setEditing({ shotId, code: field.code, slot });
   };
 
@@ -413,6 +427,7 @@ export function useInlineEdit({
       slot,
       nameField,
       editing: editing?.shotId === shot.id && editing.code === field.code && editing.slot === slot,
+      blocked: onEditRecord && fieldEditable(field) && editBlock ? (editBlock(shot, field) ?? undefined) : undefined,
       flash: flashes[`${shot.id}:${field.code}`],
       onEdit: () => startEdit(shot.id, field, slot),
       onCommit: (value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => finishEdit(shot, field, slot, value, how, tab),
@@ -484,6 +499,7 @@ export function EditableCell({
   children,
   slot = 'cell',
   editing,
+  blocked,
   flash,
   onEdit,
   onCommit,
@@ -508,6 +524,8 @@ export function EditableCell({
   /** Which place on the surface this cell is, when the same field shows more than once on a record. */
   slot?: string;
   editing: boolean;
+  /** Why the viewer cannot change this value here, from the field's edit rule. */
+  blocked?: string;
   flash?: Flash;
   onEdit: () => void;
   onCommit: (value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => void;
@@ -520,7 +538,7 @@ export function EditableCell({
     isLock
       ? LOCK_CHOICES
       : choiceOptions(field, shot).map((option) =>
-          field.type === 'status' ? { ...option, node: <StatusPill code={option.id} pillStyle={direction.pillStyle} display="long" /> } : option,
+          isChoiceField(field) ? { ...option, node: <ChoicePill field={field} code={option.id} pillStyle={direction.pillStyle} display="long" /> } : option,
         );
   const value =
     field.code === 'locked' ? (
@@ -548,7 +566,7 @@ export function EditableCell({
       data-slot={slot}
       data-shot-id={shot.id}
       data-field={field.code}
-      title={isLock && lock === 'system' ? 'Locked by the system. This cannot be unlocked.' : undefined}
+      title={isLock && lock === 'system' ? 'Locked by the system. This cannot be unlocked.' : blocked ?? undefined}
       onDoubleClick={(event) => {
         if (!editable && !isLock) return;
         event.preventDefault();
@@ -643,17 +661,18 @@ export function TableGrid({
   const { settings, groups, allRecords } = model;
   const tableRef = useRef<HTMLDivElement>(null);
   const edit = useInlineEdit({ rootRef: tableRef, shots: allRecords, nameField: model.kind.nameField, lockOf, onEditRecord, onToggleLock });
-  const columns = columnOrder
-    ? columnOrder.map(model.fieldByCode).filter((f): f is EffectiveField => !!f)
-    : model.columns;
+  const querySource = useContext(QuerySourceContext) ?? { table: model.kind.table, projectId: model.projectId };
+  const columns: SplitField[] = (columnOrder ? columnOrder.map(model.fieldByCode).filter((f): f is EffectiveField => !!f) : model.columns).flatMap((field) =>
+    splitColumns(field, querySource, allRecords),
+  );
   const statusDisplay = statusDisplayOverride ?? settings.status?.statusDisplay ?? 'long';
   const fieldOf = (code: string) => columns.find((c) => c.code === code);
   const widthOf = (code: string) =>
-    trackWidth(columnWidths, code, fieldOf(code)?.type === 'status' ? STATUS_WIDTH[statusDisplay] : startWidth(fieldOf(code), model.kind.nameField));
+    trackWidth(columnWidths, code, isChoiceField(fieldOf(code)) ? STATUS_WIDTH[statusDisplay] : startWidth(fieldOf(code), model.kind.nameField));
   const layout = useColumnLayout({
     tableRef,
     order: columns.map((c) => c.code),
-    onOrder: onColumnOrder,
+    onOrder: onColumnOrder ? (order) => onColumnOrder(foldSplitCodes(order)) : undefined,
     onWidth: onColumnWidth,
     flexible: columns.filter((c) => widthOf(c.code).includes('fr')).map((c) => c.code),
   });
@@ -664,7 +683,8 @@ export function TableGrid({
   const baseRowHeight = `max(var(--sgp-row-compact), calc((${thumbTrack} - 1rem) * 9 / 16 + 4px))`;
   // A wrapping column lets a row grow past one line; otherwise every row keeps the same height.
   const wrapped = (col: EffectiveField) => canWrap(col) && wrapFields.includes(col.code);
-  const wraps = columns.some(wrapped);
+  // Query cells open their linked records in place, so those rows can grow too.
+  const wraps = columns.some((col) => wrapped(col) || col.type === 'query');
   const recordRowHeight = wraps ? { minHeight: baseRowHeight } : { height: baseRowHeight };
   const cellLine = direction.gridLines === 'full' ? 'border-r border-line' : '';
   const headerText = direction.headerCase === 'upper' ? 'text-xs uppercase tracking-wide' : 'text-sm';
@@ -732,13 +752,15 @@ export function TableGrid({
           {columns.map((col) => (
             <span
               key={col.code}
-              {...layout.headerProps(col.code, col.label, col.type === 'media' ? undefined : onSortColumn)}
+              {...layout.headerProps(col.code, col.label, col.type === 'media' || col.type === 'query' ? undefined : onSortColumn)}
               className={`relative flex h-full min-w-0 cursor-grab items-center gap-1 px-2 hover:bg-row-hover ${cellLine} ${align(col.code)} ${
                 layout.movingCode === col.code ? 'opacity-50' : ''
               }`}
               role="columnheader"
               aria-label={col.label}
-              title={`${col.label}. ${col.type === 'calculated' ? 'Calculated field. ' : ''}${onSortColumn && col.type !== 'media' ? 'Click to sort, drag' : 'Drag'} to move, right-click for options`}
+              title={`${col.label}. ${col.type === 'calculated' ? 'Calculated field. ' : ''}${
+                col.type === 'query' ? `${col.pageColumn ? 'Summary column on this page' : 'Query field'}. ${queryDescription(col, querySource)} ` : ''
+              }${onSortColumn && col.type !== 'media' && col.type !== 'query' ? 'Click to sort, drag' : 'Drag'} to move, right-click for options`}
               onContextMenu={(event) => {
                 if (!onColumnContextMenu) return;
                 event.preventDefault();
@@ -746,10 +768,12 @@ export function TableGrid({
               }}
             >
               {col.type === 'calculated' && <Icon name="square-function" size={12} className="shrink-0 text-fg-subtle" />}
+              {col.type === 'query' && !col.splitOf && <Icon name="sigma" size={12} className="shrink-0 text-fg-subtle" />}
+              {col.splitOf && <Icon name={col.splitOf.icon} size={12} className="shrink-0" style={{ color: col.splitOf.color }} />}
               {col.type === 'media' ? (
                 <Icon name="image" size={13} className="mx-auto shrink-0 text-fg-subtle" />
               ) : (
-                <span className="truncate">{col.label}</span>
+                <span className="truncate">{col.splitOf ? col.splitOf.valueLabel : col.label}</span>
               )}
               <SortArrow sort={sort} code={col.code} />
               {layout.handle(col.code, col.label)}

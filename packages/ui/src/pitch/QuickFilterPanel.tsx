@@ -1,7 +1,7 @@
 import type { EffectiveField } from '@sgp/mock-data';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Icon } from './Icon';
-import { StatusPill } from './StatusPill';
+import { ChoicePill, isChoiceField } from './StatusPill';
 import type { PillStyle } from './directions';
 import {
   analyzeQuickFilters,
@@ -62,8 +62,8 @@ function TickRow({
   onExclude: () => void;
 }) {
   const label =
-    field.type === 'status' && option.key !== '__blank__' ? (
-      <StatusPill code={option.key} pillStyle={pillStyle} display="long" />
+    isChoiceField(field) && option.key !== '__blank__' ? (
+      <ChoicePill field={field} code={option.key} pillStyle={pillStyle} display="long" />
     ) : (
       <span className="truncate text-sm text-fg" title={option.label}>
         {option.label}

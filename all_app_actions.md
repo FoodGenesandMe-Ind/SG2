@@ -283,13 +283,9 @@ Covers Data, Display, Conditional formatting tabs (Storybook).
 
 ---
 
-### Departments, steps, phases (pipeline structure)
+### Pipeline structure (removed as built-ins)
 
-| Action | Gate | Tool |
-| --- | --- | --- |
-| CRUD Department / Step / Phase | Schema / table access | `pipeline.structure.*` |
-| Assign steps to departments | Manage fields / pipeline config | `pipeline.steps.assign` |
-| Enable has_steps / has_departments on a table for a project | Manage schema / project config | `schema.table.set_traits` |
+Departments and Pipeline steps are no longer tables or traits. A studio builds them from fields: a List field such as Stage on Tasks (options set per project), grouping by it, and query fields or summary columns split by it. The former actions `pipeline.structure.*`, `pipeline.steps.assign`, and `schema.table.set_traits` (has_steps / has_departments) are retired.
 
 ---
 
@@ -355,10 +351,14 @@ Covers Data, Display, Conditional formatting tabs (Storybook).
 | Create custom field (including Link to one table, or Multiple links to one or two tables) | Manage fields | `schema.fields.create` |
 | Edit custom field (rename, change type, change linked tables; asks first when it holds values: a type change clears them, a table change drops links outside the new tables) | Manage fields | `schema.fields.update` |
 | Configure field (uniqueness, required, defaults) | Manage fields | `schema.fields.configure` |
-| Edit status list (add/reorder/remove/replace-in-use) | Manage fields | `schema.status_list.edit` |
+| Edit status list (add/reorder/remove/replace-in-use); Status is a system field, only its values change | Manage fields | `schema.status_list.edit` |
+| Edit List field values (add with icon, color, short name; reorder; remove; replace-in-use), per project | Manage fields | `schema.list_values.edit` |
+| Set who can change a field's value (the person a user field names, such as Assigned to = me, or chosen permissions); everyone else reads it, with the reason | Manage fields | `schema.fields.edit_rule.set` |
 | Create / edit calculated field (expression tree) | Manage fields | `schema.fields.formula.set` |
-| Create / edit query field (scope: page / project / company; a path of links with filters; result is a count, a summary, a list of records, or one record by an order such as the latest) | Manage fields | `schema.fields.query.set` |
-| Create / edit summary column | Manage fields / page | `schema.fields.summary.set` |
+| Create / edit query field (linked records by a path of links; field summed up; Record count, Percentage of a value, or Breakdown; optional one column per value of a List or Status field; fields and order of the list it opens; open on every row). Planned: filters on the path, project / company scope, one record by an order such as the latest | Manage fields | `schema.fields.query.set` |
+| Add / edit / remove summary column (a page-only column with the same settings as a query field) | Configure pages | `pages.summary_columns.set` |
+| Make a summary column a query field of the table | Manage fields | `schema.fields.query.promote` |
+| Open a query value to list the linked records behind it | Read records | UI only (no tool; `schema.fields.evaluate` returns the records) |
 | Delete / revive field | Manage fields | `schema.fields.delete` / `revive` |
 | Hide / show field without deleting data | Manage fields / layered config | `schema.fields.visibility.set` |
 | Set field permissions (who sees/edits), from Permissions or Configure > Data pane 3 | Manage permissions | `permissions.set_field` |

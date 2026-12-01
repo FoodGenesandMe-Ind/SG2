@@ -1,5 +1,5 @@
 import {
-  statusValues,
+  choiceOf,
   type ConditionalFormat,
   type EffectiveField,
   type EntityLinkDisplay,
@@ -16,7 +16,7 @@ import { personName } from './people';
 import { EditableCell, lockText, RecordCell, SummaryValue, useInlineEdit } from './TableGrid';
 import { AddFieldsButton } from './columns';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
-import { StatusPill } from './StatusPill';
+import { ChoicePill, isChoiceField } from './StatusPill';
 import { allGroupIds, groupingResetKey, idsAtDepth, useOpenSet } from './grouping';
 import { cellText, linkedName, type RecordGroup, type TablePageModel } from './tablePage';
 import { summariesFor } from './summaries';
@@ -352,13 +352,13 @@ function HeaderValue({
         lock={lockOf?.(shot.id)}
         {...cellProps(shot, field, 'header')}
       >
-        {field.type === 'status' ? (
+        {isChoiceField(field) ? (
           <>
             <span className="hidden @[15rem]:inline-flex">
-              <StatusPill code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />
+              <ChoicePill field={field} code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />
             </span>
             <span className="inline-flex @[15rem]:hidden">
-              <StatusPill code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display="icon" />
+              <ChoicePill field={field} code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display="icon" />
             </span>
           </>
         ) : undefined}
@@ -543,8 +543,8 @@ function kanbanColumnsFor(field: EffectiveField, page: TablePageModel): KanbanCo
     const known = new Set(codes);
     const columns: KanbanColumn[] = codes.map((code) => ({
       id: code,
-      label: field.type === 'status' ? statusValues.find((item) => item.code === code)?.label ?? code : code,
-      status: field.type === 'status' ? code : undefined,
+      label: choiceOf(field, code)?.label ?? code,
+      status: code,
       shots: shots.filter((shot) => valueOf(shot) === code),
     }));
     const rest = shots.filter((shot) => !known.has(valueOf(shot)));
@@ -818,7 +818,7 @@ export function KanbanView({
     shots: model.allRecords,
     kind: model.kind,
     isSelected: selection.isSelected,
-    canChange: edit.canChange,
+    canChange: (shotId) => edit.canChange(shotId, field),
     onMove: (moving, columnId, before) => {
       for (const shot of moving) {
         if (String(shot[field.code] ?? '') === columnId) continue;
@@ -892,8 +892,8 @@ export function KanbanView({
               aria-label={column.label}
             >
               <header className="flex items-center gap-2 px-1 text-sm">
-                {column.status ? (
-                  <StatusPill code={column.status} pillStyle={direction.pillStyle} display={statusDisplay} />
+                {column.status && isChoiceField(field) ? (
+                  <ChoicePill field={field} code={column.status} pillStyle={direction.pillStyle} display={statusDisplay} />
                 ) : (
                   <span className="min-w-0 truncate font-semibold">{column.label}</span>
                 )}
@@ -1267,7 +1267,8 @@ function fieldChoices(model: TablePageModel) {
 
 /** Card columns stay compact: a long value is shortened so several fields can share a row. */
 function cardFieldWidth(field: EffectiveField, shots: AnyRecord[], statusDisplay: StatusDisplay) {
-  if (field.type === 'status') return 156;
+  if (isChoiceField(field)) return 156;
+  if (field.type === 'query') return field.query?.splitBy ? 260 : 156;
   const longest = Math.max(field.label.length, ...shots.map((shot) => cellText(field, shot, statusDisplay).length));
   return Math.min(340, Math.max(108, Math.min(longest, 36) * 7.2 + 36));
 }
@@ -1275,7 +1276,8 @@ function cardFieldWidth(field: EffectiveField, shots: AnyRecord[], statusDisplay
 /** This thumbnail's own value. Fields wrap to the next row; only a value wider than the thumbnail is shortened. */
 function thumbValueWidth(field: EffectiveField, shot: AnyRecord, statusDisplay: StatusDisplay, labeled: boolean) {
   const text = field.code === 'totalFrames' && !field.display && !labeled ? `${cellText(field, shot, statusDisplay)}f` : cellText(field, shot, statusDisplay);
-  const pad = field.type === 'status' ? 26 : 8;
+  if (field.type === 'query') return field.query?.splitBy ? 200 : 120;
+  const pad = isChoiceField(field) ? 26 : 8;
   // Below the image a field reads like a card body: its name, then its value.
   const label = labeled ? field.label.length * 7.2 + 8 + (field.type === 'calculated' ? 16 : 0) : 0;
   return Math.ceil(Math.max(1, text.length) * 7.2 + pad + label);
@@ -1360,7 +1362,7 @@ function thumbField(
           lock={lockOf?.(shot.id)}
           {...cellProps(shot, field, 'below')}
         >
-          {field.type === 'status' ? <StatusPill code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} /> : undefined}
+          {isChoiceField(field) ? <ChoicePill field={field} code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} /> : undefined}
         </EditableCell>
       </span>
     );

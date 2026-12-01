@@ -20,8 +20,6 @@ export interface TableKind {
   parentField?: string;
   isTasks: boolean;
   hasTasks: boolean;
-  hasSteps: boolean;
-  hasDepartments: boolean;
   threaded: boolean;
   /** Views the table offers: Table, Cards, Thumbnails, and Kanban always; Gantt when it has one. */
   views: TableView[];
@@ -61,8 +59,6 @@ export function kindOf(table: EffectiveTable): TableKind {
     parentField: has(table.parentField) ? table.parentField : undefined,
     isTasks,
     hasTasks,
-    hasSteps: !!table.traits.hasSteps,
-    hasDepartments: !!table.traits.hasDepartments,
     threaded: table.displayClass === 'threaded',
     views: ALL_VIEWS.filter((view) => view !== 'gantt' || gantt),
     gantt,

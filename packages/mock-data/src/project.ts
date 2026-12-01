@@ -1,4 +1,4 @@
-import type { Asset, Department, PipelineStep, Project, Sequence, Shot } from './types';
+import type { Asset, Project, Sequence, Shot } from './types';
 
 const ALL_CREW = ['p01', 'p02', 'p03', 'p04', 'p05', 'p06', 'p07', 'p08', 'p09', 'p10', 'p11', 'p12', 'p13', 'p14', 'p16', 'p17'];
 
@@ -96,27 +96,6 @@ export const projects: Project[] = [
   templateProject('tprj-2d', 'TPL_2D', '2D Animation'),
   templateProject('tprj-manga', 'TPL_MANGA', 'Manga'),
   templateProject('tprj-games', 'TPL_GAMES', 'Video games'),
-];
-
-export const departments: Department[] = [
-  { id: 'dep-assets', name: 'Assets', managerId: 'p04' },
-  { id: 'dep-story', name: 'Story', managerId: 'p02' },
-  { id: 'dep-layout', name: 'Layout', managerId: 'p04' },
-  { id: 'dep-anim', name: 'Animation', managerId: 'p05' },
-  { id: 'dep-finaling', name: 'Shot Finaling', managerId: 'p06', coordinatorId: 'p04' },
-];
-
-export const pipelineSteps: PipelineStep[] = [
-  { id: 'st-art', templateId: 'tpl-3d', departmentId: 'dep-assets', code: 'ART', name: 'Art', appliesTo: 'Asset', order: 1, bidDays: 3 },
-  { id: 'st-mod', templateId: 'tpl-3d', departmentId: 'dep-assets', code: 'MOD', name: 'Model', appliesTo: 'Asset', order: 2, bidDays: 5 },
-  { id: 'st-rig', templateId: 'tpl-3d', departmentId: 'dep-assets', code: 'RIG', name: 'Rig', appliesTo: 'Asset', order: 3, bidDays: 4 },
-  { id: 'st-tex', templateId: 'tpl-3d', departmentId: 'dep-assets', code: 'TEX', name: 'Texture', appliesTo: 'Asset', order: 4, bidDays: 3 },
-  { id: 'st-stb', templateId: 'tpl-3d', departmentId: 'dep-story', code: 'STB', name: 'Storyboard', appliesTo: 'Shot', order: 1, bidDays: 1 },
-  { id: 'st-lay', templateId: 'tpl-3d', departmentId: 'dep-layout', code: 'LAY', name: 'Layout', appliesTo: 'Shot', order: 2, bidDays: 1.5 },
-  { id: 'st-anm', templateId: 'tpl-3d', departmentId: 'dep-anim', code: 'ANM', name: 'Animation', appliesTo: 'Shot', order: 3, bidDays: 4 },
-  { id: 'st-fx', templateId: 'tpl-3d', departmentId: 'dep-finaling', code: 'FX', name: 'FX', appliesTo: 'Shot', order: 4, bidDays: 2 },
-  { id: 'st-lgt', templateId: 'tpl-3d', departmentId: 'dep-finaling', code: 'LGT', name: 'Lighting', appliesTo: 'Shot', order: 5, bidDays: 2 },
-  { id: 'st-cmp', templateId: 'tpl-3d', departmentId: 'dep-finaling', code: 'CMP', name: 'Comp', appliesTo: 'Shot', order: 6, bidDays: 1.5 },
 ];
 
 export const sequences: Sequence[] = [

@@ -8,7 +8,6 @@ import type {
   Task,
 } from '@sgp/mock-data';
 import type { Direction } from './directions';
-import { ganttGroupingProps } from './grouping';
 import { CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, ThumbSizeSlider } from './PageControls';
 import { TableGrid } from './TableGrid';
 import { CardsView, KanbanView, ThumbsView } from './RecordViews';
@@ -237,9 +236,8 @@ export function ConfigureViewPreview({
                 statusDisplay={statusDisplay}
                 zoom={preview.zoom}
                 taskList={preview.taskList}
-                formats={formats}
                 layout={{ shown: ganttShown, order: ['name', ...ganttShown.filter((code) => code !== 'name')], sort: ganttSort }}
-                {...ganttGroupingProps(taskGrouping, true)}
+                levels={taskGrouping}
               />
             </div>
           )}

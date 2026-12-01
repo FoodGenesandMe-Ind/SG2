@@ -5,6 +5,7 @@ import {
   resolveTableConfig,
   type ColumnSettings,
   type ConditionalFormat,
+  type FieldDef,
   type FilterGroup,
   type FilterMatch,
   type GroupLevel,
@@ -71,6 +72,8 @@ export interface PageLayout {
   queryGroupMatch: FilterMatch;
   /** Filter groups for the page query (Configure > Data). */
   queryFilterGroups: FilterGroup[];
+  /** Columns this page computes from linked records, shaped like query fields. They are not fields of the table. */
+  summaryColumns: FieldDef[];
 }
 
 
@@ -79,12 +82,9 @@ function projectIdOf(page: TablePage) {
   return typeof value === 'string' ? value : null;
 }
 
-/** A gantt on a shots or assets page is tasks, so it keeps a grouping of its own. It starts grouped by the linked record. */
+/** A gantt on a shots or assets page is tasks, so it keeps a grouping of its own. Nothing is grouped until the page says so. */
 function taskGroupingFromPage(page: TablePage): GroupLevel[] {
-  if (page.ganttSettings?.taskGrouping !== undefined) return page.ganttSettings.taskGrouping;
-  const table = resolveTableConfig(page.query.table, projectIdOf(page));
-  if (table && !table.traits.isTasks && table.traits.hasTasks) return [{ field: 'entityId', direction: 'asc' }];
-  return [];
+  return page.ganttSettings?.taskGrouping ?? [];
 }
 
 /** Fills task grouping and query fields when an in-memory layout was created before those existed. */
@@ -105,7 +105,9 @@ export function completeLayout(layout: PageLayout, page?: TablePage): PageLayout
   const queryTable = layout.queryTable ?? page?.query.table ?? 'Shot';
   const queryGroupMatch = layout.queryGroupMatch ?? (page ? normalizeGroupMatch(page.query) : 'all');
   const queryFilterGroups = layout.queryFilterGroups ?? (page ? normalizeFilterGroups(page.query) : []);
+  const summaryColumns = layout.summaryColumns ?? page?.summaryColumns ?? [];
   if (
+    layout.summaryColumns === summaryColumns &&
     layout.taskGrouping === taskGrouping &&
     layout.kanbanColumns === kanbanColumns &&
     layout.kanbanField === kanbanField &&
@@ -137,6 +139,7 @@ export function completeLayout(layout: PageLayout, page?: TablePage): PageLayout
     queryTable,
     queryGroupMatch,
     queryFilterGroups,
+    summaryColumns,
   };
 }
 
@@ -185,6 +188,7 @@ export function layoutFromPage(page: TablePage, overrides: Partial<PageLayout> =
     queryTable: page.query.table,
     queryGroupMatch: normalizeGroupMatch(page.query),
     queryFilterGroups: normalizeFilterGroups(page.query),
+    summaryColumns: page.summaryColumns ?? [],
     ...overrides,
   };
 }
@@ -241,6 +245,7 @@ export function pageWithLayout(page: TablePage, layout: PageLayout, changes: Par
     wrapFields: layout.wrap ?? {},
     viewDisplay: layout.viewDisplay ?? {},
     enabledViews: layout.enabledViews,
+    summaryColumns: layout.summaryColumns ?? [],
     kanban: {
       field: layout.kanbanField,
       columns: layout.kanbanColumns,
@@ -283,6 +288,7 @@ export function layoutChanges(saved: PageLayout, draft: PageLayout, labelOf: (co
   if ((saved.kanbanThumb ?? true) !== (draft.kanbanThumb ?? true)) changes.push('Kanban card thumbnail');
   if ((saved.cardThumbPlace ?? 'header') !== (draft.cardThumbPlace ?? 'header')) changes.push('Card thumbnail place');
   if ((saved.kanbanThumbPlace ?? 'header') !== (draft.kanbanThumbPlace ?? 'header')) changes.push('Kanban thumbnail place');
+  if (JSON.stringify(saved.summaryColumns ?? []) !== JSON.stringify(draft.summaryColumns ?? [])) changes.push('Summary columns');
   for (const view of SHOT_VIEWS) {
     if (JSON.stringify(saved.viewDisplay?.[view] ?? {}) !== JSON.stringify(draft.viewDisplay?.[view] ?? {})) changes.push(`${VIEW_NAME[view]} view display`);
   }

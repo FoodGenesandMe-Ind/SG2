@@ -88,7 +88,7 @@ export const AllTokens: Story = {
               <div className="h-12 rounded-md border border-line" style={{ background: status.color }} />
               <span className="text-sm text-fg">{status.label}</span>
               <code className="font-mono text-xs text-fg-subtle">
-                {status.code} · {status.meaning}
+                {status.code} · {status.shortLabel}
               </code>
             </div>
           ))}

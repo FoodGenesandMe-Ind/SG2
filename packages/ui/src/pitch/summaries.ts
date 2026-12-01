@@ -1,4 +1,4 @@
-import { statusValues, type EffectiveField, type SummaryKind, type SummaryPlaces, type SummarySetting } from '@sgp/mock-data';
+import { choiceOf, choiceOptions as fieldChoices, type EffectiveField, type SummaryKind, type SummaryPlaces, type SummarySetting } from '@sgp/mock-data';
 import { kindOf } from './conditionalFormat';
 import { formatDate } from './dates';
 import { calculateField } from './formulaValue';
@@ -84,7 +84,10 @@ export function summaryOptions(field: EffectiveField, fields: EffectiveField[]):
   if (field.type === 'list' && (field.validValues?.length ?? 0) > 0) {
     groups.push({
       label: 'Values',
-      options: [{ kind: 'percentage', label: 'Percentage of a value', short: '', title: `The share of records whose ${label} is one value you pick.` }],
+      options: [
+        { kind: 'percentage', label: 'Percentage of a value', short: '', title: `The share of records whose ${label} is one value you pick.` },
+        { kind: 'breakdown', label: 'Breakdown (bar)', short: '', title: `A bar in the value colors showing how the records split across every ${label}. Hover it for the counts.` },
+      ],
     });
   }
   groups.push({ label: 'Counts', options: counts });
@@ -99,18 +102,14 @@ export function summaryOption(field: EffectiveField, fields: EffectiveField[], k
 
 /** The values a percentage can count: a status or list value. */
 export function percentageValues(field: EffectiveField): Array<{ value: string; label: string }> {
-  if (field.type === 'status') {
-    return (field.validValues ?? []).map((code) => ({ value: code, label: statusValues.find((item) => item.code === code)?.label ?? code }));
-  }
-  if (field.type === 'list') return (field.validValues ?? []).map((value) => ({ value, label: value }));
-  return [];
+  if (field.type !== 'status' && field.type !== 'list') return [];
+  return fieldChoices(field).map((item) => ({ value: item.code, label: item.label }));
 }
 
-/** A percentage picks its value up front: the first finished status, or the list's first value. */
+/** A percentage picks its value up front: the last value in the field's order, the furthest along. */
 export function defaultPercentageValue(field: EffectiveField): string | undefined {
-  if (field.type !== 'status') return field.validValues?.[0];
   const codes = field.validValues ?? [];
-  return codes.find((code) => statusValues.find((item) => item.code === code)?.meaning === 'complete') ?? codes[0];
+  return codes[codes.length - 1];
 }
 
 export const DEFAULT_SUMMARY_PLACES: Required<SummaryPlaces> = { total: true, groups: true, columns: false };
@@ -255,18 +254,18 @@ export function computeSummary(
   if (kind === 'percentage') {
     if (field.type === 'checkbox') {
       const ticked = raws.filter((raw) => raw === true).length;
-      return result(readablePercent(ticked, total), `${ticked} of ${plural(total, noun)} have ${label} ticked (${total ? ((ticked / total) * 100).toFixed(2) : '0.00'}%).`);
+      return result(readablePercent(ticked, total), `${ticked} of ${plural(total, noun)} ${total === 1 ? 'has' : 'have'} ${label} ticked (${total ? ((ticked / total) * 100).toFixed(2) : '0.00'}%).`);
     }
     const value = setting.value ?? defaultPercentageValue(field);
     const name = percentageValues(field).find((item) => item.value === value)?.label ?? value ?? '';
     const n = raws.filter((raw) => String(raw ?? '') === value).length;
     return {
-      ...result(readablePercent(n, total), `${n} of ${plural(total, noun)} are ${name} (${total ? ((n / total) * 100).toFixed(2) : '0.00'}%).`),
+      ...result(readablePercent(n, total), `${n} of ${plural(total, noun)} ${total === 1 ? 'is' : 'are'} ${name} (${total ? ((n / total) * 100).toFixed(2) : '0.00'}%).`),
       short: name,
     };
   }
 
-  if (kind === 'breakdown' && field.type === 'status') {
+  if (kind === 'breakdown' && (field.type === 'status' || field.type === 'list')) {
     const codes = [...(field.validValues ?? [])];
     raws.forEach((raw) => {
       const code = String(raw ?? '');
@@ -274,7 +273,7 @@ export function computeSummary(
     });
     const segments = codes
       .map((code) => {
-        const value = statusValues.find((item) => item.code === code);
+        const value = choiceOf(field, code);
         return { code, label: value?.label ?? code, color: value?.color ?? 'var(--sgp-color-fg-subtle)', count: raws.filter((raw) => String(raw ?? '') === code).length };
       })
       .filter((segment) => segment.count > 0);

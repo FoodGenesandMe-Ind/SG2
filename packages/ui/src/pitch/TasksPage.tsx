@@ -1,29 +1,26 @@
 import {
   assets,
-  departments,
   flattenFilters,
   pages,
-  pipelineSteps,
   projects,
   shots,
   statusValues,
+  choiceLabel,
   tasks,
   resolveTableConfig,
-  type ConditionalFormat,
   type GroupLevel,
   type StatusDisplay,
   type TablePage,
   type Task,
 } from '@sgp/mock-data';
-import { useState, type CSSProperties, type MouseEvent } from 'react';
-import { formatClass, formatsFor, styleCss } from './conditionalFormat';
-import { groupByLevels, idsAtDepth, isDepartmentThenStep, type DataGroup, type GroupBucket } from './grouping';
+import { useState, type MouseEvent } from 'react';
+import { groupByLevels, idsAtDepth, type DataGroup, type GroupBucket } from './grouping';
 import { nextSort } from './columns';
 import type { Direction } from './directions';
 import { Gantt, type GanttColumn, type GanttLabelOption, type GanttLayout, type GanttRow } from './Gantt';
 import { Icon } from './Icon';
 import { Avatar, personName } from './people';
-import { StatusPill } from './StatusPill';
+import { ChoicePill, StatusPill } from './StatusPill';
 import { formatDate } from './tablePage';
 
 export const TASKS_PAGE_ID = 'pg-lmp-tasks';
@@ -68,36 +65,6 @@ interface TaskGroup {
   tasks: Task[];
 }
 
-/** Department, then pipeline step, then tasks with their sub-tasks. */
-function groupTasks(projectTasks: Task[]) {
-  const groups: Array<{ department: TaskGroup; steps: TaskGroup[] }> = [];
-  for (const dep of departments) {
-    const steps = pipelineSteps
-      .filter((s) => s.departmentId === dep.id)
-      .map((step) => ({
-        id: step.id,
-        label: step.name,
-        detail: step.code,
-        depth: 1,
-        tasks: projectTasks.filter((t) => t.stepId === step.id),
-      }))
-      .filter((g) => g.tasks.length > 0);
-    if (steps.length === 0) continue;
-    const all = steps.flatMap((s) => s.tasks);
-    groups.push({
-      department: {
-        id: dep.id,
-        label: dep.name,
-        detail: `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`,
-        depth: 0,
-        tasks: all,
-      },
-      steps,
-    });
-  }
-  return groups;
-}
-
 function span(list: Task[]) {
   const starts = list.map((t) => t.startDate).sort();
   const ends = list.map((t) => t.dueDate).sort();
@@ -108,18 +75,10 @@ function GroupLabel({
   group,
   expanded,
   onToggle,
-  labelClass,
-  labelStyle,
-  detailClass,
-  detailStyle,
 }: {
   group: TaskGroup;
   expanded: boolean;
   onToggle: (event: MouseEvent) => void;
-  labelClass?: string;
-  labelStyle?: CSSProperties;
-  detailClass?: string;
-  detailStyle?: CSSProperties;
 }) {
   const topLevel = group.tasks.filter((t) => !t.parentTaskId).length;
   return (
@@ -133,10 +92,10 @@ function GroupLabel({
       >
         <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={12} />
       </button>
-      <span className={`${group.depth === 0 ? 'font-semibold' : 'font-medium'} ${labelClass ?? ''}`} style={labelStyle}>
+      <span className={`${group.depth === 0 ? 'font-semibold' : 'font-medium'}`}>
         {group.label}
       </span>
-      <span className={`truncate text-xs text-fg-subtle ${detailClass ?? ''}`} style={detailStyle}>
+      <span className="truncate text-xs text-fg-subtle">
         {group.depth === 0 && group.detail ? group.detail : `${topLevel} tasks`}
       </span>
     </span>
@@ -165,14 +124,6 @@ function useCollapsed(initial: string[]) {
   return [collapsed, toggle] as const;
 }
 
-function taskGroupIds(projectTasks: Task[]) {
-  const groups = groupTasks(projectTasks);
-  return {
-    departments: groups.map(({ department }) => department.id),
-    steps: groups.flatMap(({ steps }) => steps.map((step) => step.id)),
-  };
-}
-
 /** Tasks in display order: each top-level task followed by its sub-tasks. */
 /** Tasks with each one's sub-tasks under it. A sort orders the tasks, and the sub-tasks within each task. */
 function ordered(list: Task[], sort: GroupLevel[] = []) {
@@ -199,8 +150,6 @@ function compareTasks(a: Task, b: Task, sort: GroupLevel[]) {
   return 0;
 }
 
-export type TaskGrouping = 'department' | 'shot' | 'none';
-
 export const TASK_LABEL_OPTIONS: GanttLabelOption[] = [
   { key: 'name', label: 'Task' },
   { key: 'assignee', label: 'Assigned to' },
@@ -211,15 +160,6 @@ export const TASK_LABEL_OPTIONS: GanttLabelOption[] = [
 
 /** Every gantt in SGPipeline is a gantt of tasks; only the grouping changes. */
 export function taskBucket(task: Task, field: string, statusDisplay: StatusDisplay): GroupBucket {
-  if (field === 'departmentId') {
-    const depId = pipelineSteps.find((step) => step.id === task.stepId)?.departmentId ?? '';
-    const index = departments.findIndex((dep) => dep.id === depId);
-    return { key: depId || 'none', label: departments[index]?.name ?? 'None', detail: '', sort: index < 0 ? 999 : index };
-  }
-  if (field === 'stepId') {
-    const step = pipelineSteps.find((item) => item.id === task.stepId);
-    return { key: task.stepId || 'none', label: step?.name ?? 'None', detail: '', sort: step?.order ?? 999 };
-  }
   if (field === 'entityId') {
     const label = entityCode(task);
     return { key: task.entityId || 'none', label, detail: '', sort: label };
@@ -236,6 +176,11 @@ export function taskBucket(task: Task, field: string, statusDisplay: StatusDispl
   }
   const raw = task[field as keyof Task];
   if (raw == null || raw === '') return { key: 'none', label: 'None', detail: '', sort: '\uffff' };
+  const def = resolveTableConfig('Task', task.projectId)?.fields.find((item) => item.code === field);
+  if (def?.type === 'list') {
+    const order = def.validValues?.indexOf(String(raw)) ?? -1;
+    return { key: String(raw), label: choiceLabel(def, String(raw), statusDisplay === 'long' ? 'long' : 'short'), detail: '', sort: order < 0 ? 999 : order };
+  }
   if (typeof raw === 'number') return { key: String(raw), label: String(raw), detail: '', sort: raw };
   if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) {
     return { key: raw.slice(0, 10), label: formatDate(raw.slice(0, 10)), detail: '', sort: raw.slice(0, 10) };
@@ -265,11 +210,9 @@ export function TasksGantt({
   statusDisplay,
   zoom,
   taskList,
-  grouping = 'department',
-  levels,
+  levels = [],
   layout,
   onLayout,
-  formats = [],
   onColumnContextMenu,
   onAddFields,
 }: {
@@ -277,25 +220,16 @@ export function TasksGantt({
   statusDisplay: StatusDisplay;
   zoom: number;
   taskList?: Task[];
-  grouping?: TaskGrouping;
-  /** Page grouping. When it is not department then step, the gantt follows these levels instead. */
+  /** The page's task grouping. Empty: no groups. */
   levels?: GroupLevel[];
   layout?: GanttLayout;
   onLayout?: (layout: GanttLayout) => void;
-  /** Shot-page conditional formats, applied to shot group rows (the fields that row shows). */
-  formats?: ConditionalFormat[];
   onColumnContextMenu?: (event: MouseEvent, column: { code: string; label: string }) => void;
   /** The eye after the last task column: opens Page > Configure > Display for the Gantt view. */
   onAddFields?: () => void;
 }) {
   const source = taskList ?? getTasksPage().projectTasks;
-  const [collapsed, toggle] = useCollapsed(grouping === 'department' ? ['dep-assets'] : []);
-  const builtinIds =
-    grouping === 'shot'
-      ? { departments: shots.filter((shot) => source.some((task) => task.entityType === 'Shot' && task.entityId === shot.id)).map((shot) => shot.id), steps: [] as string[] }
-      : grouping === 'department'
-        ? taskGroupIds(source)
-        : { departments: [] as string[], steps: [] as string[] };
+  const [collapsed, toggle] = useCollapsed([]);
 
   const taskFields = resolveTableConfig('Task', source[0]?.projectId ?? null)?.fields ?? [];
   const shownCodes = ['name', ...(layout?.shown ?? DEFAULT_GANTT_COLUMNS).filter((code) => code !== 'name')];
@@ -310,7 +244,7 @@ export function TasksGantt({
 
   const itemRow = (task: Task): GanttRow => {
     const sub = !!task.parentTaskId;
-    const showLink = !sub && grouping !== 'shot';
+    const showLink = !sub && !levels.some((level) => level.field === 'entityId');
     return {
       id: task.id,
       kind: 'item',
@@ -339,6 +273,10 @@ export function TasksGantt({
         if (column.key === 'assigneeId') return <Avatar key={column.key} personId={task.assigneeId} />;
         if (column.key === 'status') return <StatusPill key={column.key} code={task.status} pillStyle={direction.pillStyle} display={statusDisplay} />;
         if (column.key === 'todos') return <TodoSummary key={column.key} task={task} />;
+        const def = taskFields.find((field) => field.code === column.key);
+        if (def?.type === 'list') {
+          return <ChoicePill key={column.key} field={def} code={String(task[column.key as keyof Task] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
+        }
         return (
           <span key={column.key} className="truncate tabular-nums">
             {taskFieldText(task, column.key, statusDisplay)}
@@ -349,10 +287,9 @@ export function TasksGantt({
   };
 
   const rows: GanttRow[] = [];
-  const generic = !!levels && grouping !== 'shot' && !isDepartmentThenStep(levels);
-  if (generic && levels.length === 0) {
+  if (levels.length === 0) {
     rows.push(...ordered(source, layout?.sort).map(itemRow));
-  } else if (generic) {
+  } else {
     const tree = groupByLevels(source, levels, (task, field) => taskBucket(task, field, statusDisplay));
     const walk = (list: DataGroup<Task>[]) => {
       for (const group of list) {
@@ -375,58 +312,6 @@ export function TasksGantt({
       }
     };
     walk(tree);
-  } else if (grouping === 'none') {
-    rows.push(...ordered(source, layout?.sort).map(itemRow));
-  } else if (grouping === 'shot') {
-    const shotIds = [...new Set(source.filter((t) => t.entityType === 'Shot').map((t) => t.entityId))];
-    for (const shot of shots.filter((s) => shotIds.includes(s.id))) {
-      const shotTasks = source.filter((t) => t.entityId === shot.id);
-      const group: TaskGroup = { id: shot.id, label: shot.code, detail: shot.description, depth: 0, tasks: shotTasks };
-      const shotFields = resolveTableConfig('Shot', shot.projectId)?.fields ?? [];
-      const format = formatsFor(formats, shot as unknown as Record<string, unknown>, shotFields);
-      rows.push({
-        id: shot.id,
-        kind: 'group',
-        ...span(shotTasks),
-        formatClass: formatClass(format.row),
-        formatStyle: styleCss(format.row),
-        cells: [
-          <GroupLabel
-            key="g"
-            group={group}
-            expanded={!collapsed.has(shot.id)}
-            onToggle={(event) => toggle(shot.id, event, builtinIds.departments)}
-            labelClass={formatClass(format.cells.code)}
-            labelStyle={styleCss(format.cells.code)}
-            detailClass={formatClass(format.cells.description)}
-            detailStyle={styleCss(format.cells.description)}
-          />,
-        ],
-      });
-      if (collapsed.has(shot.id)) continue;
-      const stepOrder = (t: Task) => pipelineSteps.find((s) => s.id === t.stepId)?.order ?? 0;
-      rows.push(...ordered([...shotTasks].sort((a, b) => stepOrder(a) - stepOrder(b)), layout?.sort).map(itemRow));
-    }
-  } else {
-    for (const { department, steps } of groupTasks(source)) {
-      rows.push({
-        id: department.id,
-        kind: 'group',
-        ...span(department.tasks),
-        cells: [<GroupLabel key="g" group={department} expanded={!collapsed.has(department.id)} onToggle={(event) => toggle(department.id, event, builtinIds.departments)} />],
-      });
-      if (collapsed.has(department.id)) continue;
-      for (const step of steps) {
-        rows.push({
-          id: step.id,
-          kind: 'group',
-          ...span(step.tasks),
-          cells: [<GroupLabel key="g" group={step} expanded={!collapsed.has(step.id)} onToggle={(event) => toggle(step.id, event, builtinIds.steps)} />],
-        });
-        if (collapsed.has(step.id)) continue;
-        rows.push(...ordered(step.tasks, layout?.sort).map(itemRow));
-      }
-    }
   }
 
   return (

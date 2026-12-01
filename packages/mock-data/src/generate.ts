@@ -3,12 +3,37 @@ import {
   animationShotSeeds,
   assetProgress,
   assetSeeds,
-  pipelineSteps,
   sequences,
   shotProgress,
   teaserShots,
 } from './project';
-import type { Asset, Note, PipelineStep, Shot, Task, Version } from './types';
+import type { Asset, Note, Shot, Task, Version } from './types';
+
+/** The tasks each shot or asset starts with in The Last Lamplighter, in working order. Not a table: just seed data. */
+interface TaskSeed {
+  code: string;
+  name: string;
+  stage: string;
+  bidDays: number;
+}
+
+const assetTaskSeeds: TaskSeed[] = [
+  { code: 'ART', name: 'Concept art', stage: 'design', bidDays: 3 },
+  { code: 'MOD', name: 'Model', stage: 'build', bidDays: 5 },
+  { code: 'TEX', name: 'Texture', stage: 'build', bidDays: 3 },
+  { code: 'RIG', name: 'Rig', stage: 'rigging', bidDays: 4 },
+];
+
+const shotTaskSeeds: TaskSeed[] = [
+  { code: 'STB', name: 'Storyboard', stage: 'story', bidDays: 1 },
+  { code: 'LAY', name: 'Camera layout', stage: 'layout', bidDays: 1.5 },
+  { code: 'RGH', name: 'Rough animation', stage: 'animation', bidDays: 1.5 },
+  { code: 'LIP', name: 'Lipsync', stage: 'animation', bidDays: 1 },
+  { code: 'ANM', name: 'Final animation', stage: 'animation', bidDays: 2 },
+  { code: 'FX', name: 'FX', stage: 'finaling', bidDays: 2 },
+  { code: 'LGT', name: 'Lighting', stage: 'finaling', bidDays: 2 },
+  { code: 'CMP', name: 'Comp', stage: 'finaling', bidDays: 1.5 },
+];
 
 /** Deterministic FNV-1a hash so the mock production is identical on every load. */
 export function hash(input: string): number {
@@ -30,28 +55,34 @@ function isoAt(offsetDays: number): string {
 const ANIMATION_PROJECT_ID = 'prj01';
 const DIRECTOR_ID = 'p02';
 
-const assigneeByStep: Record<string, string> = {
+const assigneeByTask: Record<string, string> = {
   ART: 'p11',
   MOD: 'p07',
   RIG: 'p08',
   TEX: 'p11',
   STB: 'p11',
   LAY: 'p12',
+  RGH: 'p09',
+  LIP: 'p09',
   ANM: 'p09',
   FX: 'p10',
   LGT: 'p06',
   CMP: 'p13',
 };
 
-const reviewerByStep: Record<string, string> = {
+const reviewerByTask: Record<string, string> = {
   RIG: 'p05',
+  RGH: 'p05',
+  LIP: 'p05',
   ANM: 'p05',
 };
 
-/** Shot stage status (animated short pipeline type) while a step is the first unapproved one. */
-const shotStageByStep: Record<string, string> = {
+/** Shot status (animated short pipeline type) while a task is the first unapproved one. */
+const shotStatusByTask: Record<string, string> = {
   STB: 'story',
   LAY: 'layout',
+  RGH: 'anim',
+  LIP: 'anim',
   ANM: 'anim',
   FX: 'complight',
   LGT: 'complight',
@@ -80,10 +111,17 @@ const retakeNotes: Record<string, string[]> = {
     'Camera drifts too early. Lock it until Pip enters frame.',
     'Go wider on the lens; we lose the depth of the street.',
   ],
-  ANM: [
+  RGH: [
     'Ezra\u2019s weight shift on the step reads light. He is carrying a pole.',
     'Pip\u2019s wing beats are too regular. Add flutter variation.',
-    'Love the watch beat, but the smile lands a few frames late.',
+  ],
+  LIP: [
+    'Open the jaw wider on \u201clamp\u201d; the vowel reads closed.',
+    'The smile lands a few frames late.',
+  ],
+  ANM: [
+    'Love the watch beat. Settle the coat a few frames longer after he stops.',
+    'Arcs on the pole swing wobble on frames 1040 to 1052.',
   ],
   FX: [
     'Flame flicker is too fast for gas. Slow it down and soften it.',
@@ -99,9 +137,7 @@ const retakeNotes: Record<string, string[]> = {
   ],
 };
 
-const approvalNotes = ['Approved. Beautiful work.', 'Approved. Moving on to the next step.'];
-
-const subTaskNames = ['Blocking', 'Spline', 'Polish'];
+const approvalNotes = ['Approved. Beautiful work.', 'Approved. Moving on to the next task.'];
 
 const todoTexts: Record<string, string[]> = {
   ART: ['Silhouette pass', 'Color keys', 'Turnaround sheet', 'Expression sheet'],
@@ -110,15 +146,17 @@ const todoTexts: Record<string, string[]> = {
   TEX: ['Base materials', 'Wear and dirt', 'Look-dev turntable', 'Texture publish'],
   STB: ['Thumbnails', 'Clean-up boards', 'Camera notes', 'Export panels'],
   LAY: ['Camera blocking', 'Set dressing check', 'Lens and framing', 'Layout publish'],
-  ANM: ['Lip sync', 'Hand contacts', 'Arc pass', 'Final playblast'],
+  RGH: ['Key poses', 'Breakdowns', 'Blocking playblast'],
+  LIP: ['Phoneme pass', 'Jaw and lips', 'Eye darts'],
+  ANM: ['Spline', 'Hand contacts', 'Arc pass', 'Final playblast'],
   FX: ['Flame sim', 'Smoke sim', 'Cache publish'],
   LGT: ['Key and fill', 'Lamp pools', 'Render layers', 'Light publish'],
   CMP: ['Plate prep', 'Matte integration', 'Grade', 'Final render check'],
 };
 
-function buildTodos(taskId: string, stepCode: string, status: string, h: number) {
+function buildTodos(taskId: string, seedCode: string, status: string, h: number) {
   if (status === 'wtg') return [];
-  const texts = todoTexts[stepCode].slice(0, 2 + (h % 3));
+  const texts = todoTexts[seedCode].slice(0, 2 + (h % 3));
   const doneCount = status === 'apr' ? texts.length : status === 'rdy' ? 0 : Math.floor(texts.length / 2);
   return texts.map((text, i) => ({ id: `${taskId}-todo-${i + 1}`, text, done: i < doneCount }));
 }
@@ -127,11 +165,11 @@ function pick<T>(items: T[], key: string): T {
   return items[hash(key) % items.length];
 }
 
-function taskStatus(progress: number, stepIndex: number, stepCount: number, key: string): string {
-  const done = progress * stepCount;
-  if (stepIndex + 1 <= done) return 'apr';
-  if (stepIndex < done) return pick(['ip', 'rev', 'rtk'], key);
-  if (stepIndex < done + 1) return 'rdy';
+function taskStatus(progress: number, index: number, count: number, key: string): string {
+  const done = progress * count;
+  if (index + 1 <= done) return 'apr';
+  if (index < done) return pick(['ip', 'rev', 'rtk'], key);
+  if (index < done + 1) return 'rdy';
   return 'wtg';
 }
 
@@ -142,16 +180,16 @@ function assetStatus(statuses: string[]): string {
   return 'wtg';
 }
 
-function shotStatus(statuses: string[], steps: PipelineStep[]): string {
+function shotStatus(statuses: string[], seeds: TaskSeed[]): string {
   if (statuses.every((s) => s === 'apr')) return 'final';
   if (statuses.every((s) => s === 'wtg')) return 'nrdy';
   const current = statuses.findIndex((s) => s !== 'apr');
   if (current === 0 && statuses[0] === 'rdy') return 'rdy';
-  return shotStageByStep[steps[current].code];
+  return shotStatusByTask[seeds[current].code];
 }
 
-function reviewerFor(stepCode: string, assigneeId: string): string {
-  const reviewer = reviewerByStep[stepCode] ?? DIRECTOR_ID;
+function reviewerFor(seedCode: string, assigneeId: string): string {
+  const reviewer = reviewerByTask[seedCode] ?? DIRECTOR_ID;
   return reviewer === assigneeId ? DIRECTOR_ID : reviewer;
 }
 
@@ -169,67 +207,48 @@ const tasks: Task[] = [];
 const versions: Version[] = [];
 const notes: Note[] = [];
 
-function buildEntity(entity: EntityRef, steps: PipelineStep[]): string[] {
-  return steps.map((step, stepIndex) => {
-    const key = `${entity.id}:${step.code}`;
+function buildEntity(entity: EntityRef, seeds: TaskSeed[]): string[] {
+  return seeds.map((seed, index) => {
+    const key = `${entity.id}:${seed.code}`;
     const h = hash(key);
-    const status = taskStatus(entity.progress, stepIndex, steps.length, key);
-    const assigneeId = step.code === 'ANM' && h % 3 === 0 ? 'p05' : assigneeByStep[step.code];
-    const dueOffset = entity.scheduleOffset + step.order * 5;
+    const status = taskStatus(entity.progress, index, seeds.length, key);
+    const assigneeId = seed.code === 'ANM' && h % 3 === 0 ? 'p05' : assigneeByTask[seed.code];
+    const dueOffset = entity.scheduleOffset + (index + 1) * 4;
     const inFlight = status === 'ip' || status === 'rev' || status === 'rtk';
     const loggedDays =
       status === 'apr'
-        ? Math.round(step.bidDays * (0.8 + (h % 50) / 100) * 10) / 10
+        ? Math.round(seed.bidDays * (0.8 + (h % 50) / 100) * 10) / 10
         : inFlight
-          ? Math.round(step.bidDays * 0.5 * 10) / 10
+          ? Math.round(seed.bidDays * 0.5 * 10) / 10
           : 0;
 
-    const startOffset = dueOffset - Math.max(2, Math.round(step.bidDays * 1.4));
-    const taskId = `t-${entity.id}-${step.code.toLowerCase()}`;
+    const startOffset = dueOffset - Math.max(2, Math.round(seed.bidDays * 1.4));
+    const taskId = `t-${entity.id}-${seed.code.toLowerCase()}`;
     const task: Task = {
       id: taskId,
       projectId: ANIMATION_PROJECT_ID,
-      name: step.name,
+      name: seed.name,
       entityType: entity.type,
       entityId: entity.id,
-      stepId: step.id,
+      stage: seed.stage,
       assigneeId,
       status,
-      bidDays: step.bidDays,
+      bidDays: seed.bidDays,
       loggedDays,
       startDate: isoAt(startOffset).slice(0, 10),
       dueDate: isoAt(dueOffset).slice(0, 10),
-      todos: buildTodos(taskId, step.code, status, h),
+      todos: buildTodos(taskId, seed.code, status, h),
     };
     tasks.push(task);
 
-    if (step.code === 'ANM' && status !== 'wtg' && status !== 'rdy') {
-      const span = dueOffset - startOffset;
-      subTaskNames.forEach((name, i) => {
-        const subStatus = status === 'apr' ? 'apr' : i === 0 ? 'apr' : i === 1 ? (status === 'rev' ? 'rev' : 'ip') : 'wtg';
-        tasks.push({
-          ...task,
-          id: `${taskId}-${name.toLowerCase()}`,
-          parentTaskId: taskId,
-          name,
-          status: subStatus,
-          bidDays: Math.round((step.bidDays / 3) * 10) / 10,
-          loggedDays: subStatus === 'apr' ? Math.round((loggedDays / 3) * 10) / 10 : subStatus === 'wtg' ? 0 : 0.5,
-          startDate: isoAt(startOffset + Math.round((span * i) / 3)).slice(0, 10),
-          dueDate: isoAt(startOffset + Math.round((span * (i + 1)) / 3)).slice(0, 10),
-          todos: [],
-        });
-      });
-    }
-
     const versionCount =
       status === 'ip' ? h % 2 : status === 'apr' || status === 'rev' || status === 'rtk' ? 1 + (h % 3) : 0;
-    const reviewerId = reviewerFor(step.code, assigneeId);
+    const reviewerId = reviewerFor(seed.code, assigneeId);
 
     for (let n = 1; n <= versionCount; n++) {
       const isLatest = n === versionCount;
       const versionStatus = isLatest && status !== 'ip' ? status : 'rtk';
-      const code = `${entity.code}_${step.code}_v${String(n).padStart(3, '0')}`;
+      const code = `${entity.code}_${seed.code}_v${String(n).padStart(3, '0')}`;
       const submittedOffset = dueOffset - (versionCount - n) * 2 - 3;
       const version: Version = {
         id: `v-${code.toLowerCase()}`,
@@ -261,7 +280,7 @@ function buildEntity(entity: EntityRef, steps: PipelineStep[]): string[] {
           versionId: version.id,
           authorId: reviewerId,
           toId: assigneeId,
-          body: pick(retakeNotes[step.code], code),
+          body: pick(retakeNotes[seed.code], code),
           frame: entity.frameIn + (hash(`${code}:frame`) % length),
           hasMarkup: hash(`${code}:markup`) % 2 === 0,
           createdAt: isoAt(submittedOffset + 1),
@@ -299,8 +318,6 @@ function buildEntity(entity: EntityRef, steps: PipelineStep[]): string[] {
   });
 }
 
-const assetSteps = pipelineSteps.filter((s) => s.templateId === 'tpl-3d' && s.appliesTo === 'Asset');
-const shotSteps = pipelineSteps.filter((s) => s.templateId === 'tpl-3d' && s.appliesTo === 'Shot');
 
 export const assets: Asset[] = assetSeeds.map((seed) => {
   const statuses = buildEntity(
@@ -313,7 +330,7 @@ export const assets: Asset[] = assetSeeds.map((seed) => {
       frameOut: 1048,
       scheduleOffset: 7,
     },
-    assetSteps,
+    assetTaskSeeds,
   );
   return { ...seed, status: assetStatus(statuses) };
 });
@@ -330,14 +347,14 @@ const animationShots: Shot[] = animationShotSeeds.map((seed) => {
       frameOut: seed.frameOut,
       scheduleOffset: 20 + sequenceIndex * 30,
     },
-    shotSteps,
+    shotTaskSeeds,
   );
   const latest = versions
     .filter((v) => v.taskId.startsWith(`t-${seed.id}-`))
     .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))[0];
   return {
     ...seed,
-    status: shotStatus(statuses, shotSteps),
+    status: shotStatus(statuses, shotTaskSeeds),
     updatedAt: latest?.submittedAt ?? seed.createdAt,
     updatedById: latest?.createdById ?? seed.createdById,
   };

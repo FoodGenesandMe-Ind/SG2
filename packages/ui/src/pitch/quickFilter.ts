@@ -1,4 +1,4 @@
-import { statusValues, type EffectiveField } from '@sgp/mock-data';
+import { choiceOf, type EffectiveField } from '@sgp/mock-data';
 import { formatDate } from './dates';
 import { calculateField } from './formulaValue';
 import { linkedName, linkedNameList, linkIdsOf, cellText } from './tablePage';
@@ -329,9 +329,9 @@ function isDateField(field: EffectiveField): boolean {
 function discreteLabel(field: EffectiveField, key: string): { label: string; color?: string } {
   if (key === '__blank__') return { label: 'None' };
   if (field.type === 'media') return { label: key === 'yes' ? 'Thumbnail' : 'No thumbnail' };
-  if (field.type === 'status') {
-    const status = statusValues.find((item) => item.code === key);
-    return { label: status?.label ?? key, color: status?.color };
+  if (field.type === 'status' || field.type === 'list') {
+    const value = choiceOf(field, key);
+    return { label: value?.label ?? key, color: value?.color };
   }
   return { label: key };
 }

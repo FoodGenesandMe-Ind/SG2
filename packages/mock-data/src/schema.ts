@@ -1,8 +1,57 @@
-import type { FieldDef, TableDef } from './types';
+import type { FieldDef, ListValue, TableDef } from './types';
 
 const projectLink: FieldDef = { code: 'projectId', label: 'Project', type: 'entity', linkTo: ['Project'], system: true };
 
 const workflowStatuses = ['wtg', 'rdy', 'ip', 'rev', 'rtk', 'apr', 'omt'];
+
+/** Every Stage the company's projects use. Each project picks and orders its own (see the configuration layers). */
+const stageOptions: ListValue[] = [
+  { code: 'design', label: 'Design', shortLabel: 'DSN', color: '#e66fb0', icon: 'palette' },
+  { code: 'build', label: 'Build', shortLabel: 'BLD', color: '#a27cf2', icon: 'box' },
+  { code: 'rigging', label: 'Rigging', shortLabel: 'RIG', color: '#6e7cf2', icon: 'bone' },
+  { code: 'story', label: 'Story', shortLabel: 'STY', color: '#f2b544', icon: 'book-open' },
+  { code: 'layout', label: 'Layout', shortLabel: 'LAY', color: '#3fc1e6', icon: 'frame' },
+  { code: 'animation', label: 'Animation', shortLabel: 'ANM', color: '#4f9dff', icon: 'person-standing' },
+  { code: 'finaling', label: 'Finaling', shortLabel: 'FIN', color: '#f2864a', icon: 'sun' },
+  { code: 'shoot', label: 'Shoot', shortLabel: 'SHT', color: '#2fb5a8', icon: 'camera' },
+  { code: 'vfx', label: 'VFX', shortLabel: 'VFX', color: '#4cc38a', icon: 'sparkles' },
+];
+
+const assetTypeOptions: ListValue[] = [
+  { code: 'character', label: 'Character', shortLabel: 'CHR', color: '#f2b544', icon: 'user-round' },
+  { code: 'set', label: 'Set', shortLabel: 'SET', color: '#3fc1e6', icon: 'house' },
+  { code: 'prop', label: 'Prop', shortLabel: 'PRP', color: '#a27cf2', icon: 'lamp' },
+  { code: 'matte', label: 'Matte painting', shortLabel: 'MAT', color: '#4cc38a', icon: 'mountain' },
+  { code: 'crowd', label: 'Crowd', shortLabel: 'CRD', color: '#e66fb0', icon: 'users' },
+];
+
+const bidCategoryOptions: ListValue[] = [
+  { code: 'Story', label: 'Story', shortLabel: 'STY', color: '#f2b544', icon: 'book-open' },
+  { code: 'Assets', label: 'Assets', shortLabel: 'AST', color: '#a27cf2', icon: 'box' },
+  { code: 'Rigging', label: 'Rigging', shortLabel: 'RIG', color: '#6e7cf2', icon: 'bone' },
+  { code: 'Layout', label: 'Layout', shortLabel: 'LAY', color: '#3fc1e6', icon: 'frame' },
+  { code: 'Animation', label: 'Animation', shortLabel: 'ANM', color: '#4f9dff', icon: 'person-standing' },
+  { code: 'FX', label: 'FX', shortLabel: 'FX', color: '#ef5b5b', icon: 'flame' },
+  { code: 'Lighting', label: 'Lighting', shortLabel: 'LGT', color: '#f2864a', icon: 'sun' },
+  { code: 'Comp', label: 'Comp', shortLabel: 'CMP', color: '#2fb5a8', icon: 'layers' },
+  { code: 'Shoot', label: 'Shoot', shortLabel: 'SHT', color: '#6f7378', icon: 'camera' },
+  { code: 'VFX', label: 'VFX', shortLabel: 'VFX', color: '#4cc38a', icon: 'sparkles' },
+];
+
+const eventKindOptions: ListValue[] = [
+  { code: 'create', label: 'Create', shortLabel: 'NEW', color: '#4cc38a', icon: 'plus' },
+  { code: 'update', label: 'Update', shortLabel: 'UPD', color: '#4f9dff', icon: 'pencil' },
+  { code: 'delete', label: 'Delete', shortLabel: 'DEL', color: '#ef5b5b', icon: 'trash' },
+  { code: 'config', label: 'Configuration', shortLabel: 'CFG', color: '#a27cf2', icon: 'settings' },
+  { code: 'sign-in', label: 'Sign-in', shortLabel: 'IN', color: '#6f7378', icon: 'log-in' },
+];
+
+const levelOptions: ListValue[] = [
+  { code: 'company', label: 'Company', shortLabel: 'CO', color: '#a27cf2', icon: 'building-2' },
+  { code: 'project', label: 'Project', shortLabel: 'PRJ', color: '#4f9dff', icon: 'clapperboard' },
+];
+
+const codesOf = (options: ListValue[]) => options.map((option) => option.code);
 
 /** Fields every table has, maintained by the platform. */
 const systemFields: FieldDef[] = [
@@ -45,7 +94,6 @@ const catalog: TableDef[] = [
       { code: 'name', label: 'Name', type: 'text', system: true },
       { code: 'email', label: 'Email', type: 'text', system: true },
       { code: 'permissionSetIds', label: 'Permission sets', type: 'multi-entity', linkTo: ['PermissionSet'], system: true },
-      { code: 'department', label: 'Department', type: 'list' },
       { code: 'dayRate', label: 'Day rate', type: 'currency' },
     ],
   },
@@ -79,34 +127,6 @@ const catalog: TableDef[] = [
     ],
   },
   {
-    code: 'Department',
-    label: 'Departments',
-    scope: 'company',
-    system: true,
-    icon: 'building',
-    fields: [
-      { code: 'name', label: 'Department', type: 'text', system: true },
-      { code: 'managerId', label: 'Manager', type: 'user' },
-      { code: 'coordinatorId', label: 'Coordinator', type: 'user' },
-    ],
-  },
-  {
-    code: 'PipelineStep',
-    label: 'Pipeline steps',
-    scope: 'company',
-    system: true,
-    icon: 'git-branch',
-    fields: [
-      { code: 'templateId', label: 'Template', type: 'entity', linkTo: ['Template'], system: true },
-      { code: 'departmentId', label: 'Department', type: 'entity', linkTo: ['Department'], system: true },
-      { code: 'code', label: 'Code', type: 'text', system: true },
-      { code: 'name', label: 'Step', type: 'text', system: true },
-      { code: 'appliesTo', label: 'Applies to', type: 'list', system: true },
-      { code: 'order', label: 'Order', type: 'number', system: true },
-      { code: 'bidDays', label: 'Default bid', type: 'duration' },
-    ],
-  },
-  {
     code: 'Event',
     label: 'Events',
     scope: 'company',
@@ -117,7 +137,7 @@ const catalog: TableDef[] = [
       { code: 'id', label: 'Event', type: 'number', system: true },
       { code: 'at', label: 'When', type: 'date', system: true },
       { code: 'userId', label: 'Who', type: 'user', system: true },
-      { code: 'kind', label: 'Kind', type: 'list', system: true },
+      { code: 'kind', label: 'Kind', type: 'list', system: true, options: eventKindOptions, validValues: codesOf(eventKindOptions) },
       { code: 'table', label: 'Table', type: 'text', system: true },
       { code: 'recordId', label: 'Record', type: 'text', system: true },
       { ...projectLink },
@@ -136,7 +156,7 @@ const catalog: TableDef[] = [
     fields: [
       { code: 'code', label: 'Code', type: 'text', system: true },
       { code: 'name', label: 'Table', type: 'text', system: true },
-      { code: 'level', label: 'Level', type: 'list', system: true, validValues: ['company', 'project'] },
+      { code: 'level', label: 'Level', type: 'list', system: true, options: levelOptions, validValues: codesOf(levelOptions) },
       { code: 'system', label: 'System', type: 'checkbox', system: true },
     ],
   },
@@ -220,6 +240,12 @@ const catalog: TableDef[] = [
       { code: 'assetIds', label: 'Assets', type: 'multi-entity', linkTo: ['Asset'], system: true },
       /** Reverse of Task.entityId: UI/API expose Shot.tasks like Shot.assets; gantt shows full Task records. */
       { code: 'taskIds', label: 'Tasks', type: 'multi-entity', linkTo: ['Task'], system: true, reverseOf: 'Task.entityId' },
+      {
+        code: 'assetStatus',
+        label: 'Asset status',
+        type: 'query',
+        query: { via: ['assetIds'], field: 'status', summary: 'breakdown', detailFields: ['status'] },
+      },
       { code: 'cameraRoll', label: 'Camera roll', type: 'text' },
     ],
   },
@@ -239,7 +265,7 @@ const catalog: TableDef[] = [
       { code: 'projectId', label: 'Project', type: 'entity', linkTo: ['Project'], system: true },
       { code: 'code', label: 'Asset', type: 'text', system: true },
       { code: 'name', label: 'Name', type: 'text', system: true },
-      { code: 'type', label: 'Type', type: 'list', system: true },
+      { code: 'type', label: 'Type', type: 'list', system: true, options: assetTypeOptions, validValues: codesOf(assetTypeOptions) },
       { code: 'status', label: 'Status', type: 'status', system: true, validValues: workflowStatuses },
       { code: 'description', label: 'Description', type: 'text', system: true },
     ],
@@ -263,9 +289,16 @@ const catalog: TableDef[] = [
       { code: 'name', label: 'Task', type: 'text', system: true },
       { code: 'parentTaskId', label: 'Parent task', type: 'entity', linkTo: ['Task'], system: true },
       { code: 'entityId', label: 'Link', type: 'entity', linkTo: ['Shot', 'Asset'], system: true },
-      { code: 'stepId', label: 'Pipeline step', type: 'entity', linkTo: ['PipelineStep'], system: true },
+      { code: 'stage', label: 'Stage', type: 'list', options: stageOptions, validValues: codesOf(stageOptions) },
       { code: 'assigneeId', label: 'Assigned to', type: 'user', system: true },
-      { code: 'status', label: 'Status', type: 'status', system: true, validValues: workflowStatuses },
+      {
+        code: 'status',
+        label: 'Status',
+        type: 'status',
+        system: true,
+        validValues: workflowStatuses,
+        editRule: { assignedField: 'assigneeId', permissionSetIds: ['ps-admin', 'ps-producer', 'ps-manager', 'ps-lead'] },
+      },
       { code: 'startDate', label: 'Start', type: 'date', system: true },
       { code: 'dueDate', label: 'Due', type: 'date', system: true },
       { code: 'bidDays', label: 'Bid', type: 'duration', system: true },
@@ -305,7 +338,7 @@ const catalog: TableDef[] = [
       { ...projectLink },
       { code: 'versionId', label: 'Version', type: 'entity', linkTo: ['Version'], system: true },
       { code: 'parentNoteId', label: 'Reply to', type: 'entity', linkTo: ['Note'], system: true },
-      { code: 'status', label: 'Status', type: 'list', system: true, validValues: ['open', 'closed'] },
+      { code: 'status', label: 'Status', type: 'status', system: true, validValues: ['open', 'closed'] },
       { code: 'authorId', label: 'Author', type: 'user', system: true },
       { code: 'toId', label: 'To', type: 'user', system: true },
       { code: 'body', label: 'Note', type: 'text', system: true },
@@ -344,7 +377,7 @@ const catalog: TableDef[] = [
     fields: [
       { ...projectLink },
       { code: 'bidId', label: 'Bid', type: 'entity', linkTo: ['Bid'] },
-      { code: 'department', label: 'Department', type: 'list' },
+      { code: 'category', label: 'Category', type: 'list', options: bidCategoryOptions, validValues: codesOf(bidCategoryOptions) },
       { code: 'amount', label: 'Amount', type: 'currency' },
     ],
   },

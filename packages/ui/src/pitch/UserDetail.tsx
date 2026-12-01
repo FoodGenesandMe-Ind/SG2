@@ -311,7 +311,6 @@ export function UserDetail({
             </div>
             <div className="text-sm text-fg-muted">{person.email}</div>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 lg:grid-cols-4">
-              <Field label="Department">{person.department ?? <span className="text-fg-subtle">—</span>}</Field>
               <Field label="Day rate">
                 {person.dayRate != null ? (
                   <span className="font-mono text-sm tabular-nums">${person.dayRate}</span>

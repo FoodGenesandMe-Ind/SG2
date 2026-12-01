@@ -14,7 +14,7 @@ import {
   styleCss,
 } from './conditionalFormat';
 import { Icon } from './Icon';
-import { StatusPill } from './StatusPill';
+import { ChoicePill, isChoiceField } from './StatusPill';
 
 type AnyRecord = Record<string, unknown>;
 
@@ -98,7 +98,7 @@ function ValueEditor({
               onClick={() => onChange({ kind: 'values', values: on ? picked.filter((c) => c !== code) : [...picked, code] })}
               className={`rounded-md border px-1.5 py-0.5 ${on ? 'border-accent bg-accent-subtle' : 'border-line hover:border-line-strong'}`}
             >
-              {field.type === 'status' ? <StatusPill code={code} pillStyle="icon" display="long" /> : <span className="text-sm">{code}</span>}
+              {isChoiceField(field) ? <ChoicePill field={field} code={code} pillStyle="icon" display="long" /> : <span className="text-sm">{code}</span>}
             </button>
           );
         })}

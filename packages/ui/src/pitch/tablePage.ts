@@ -3,7 +3,7 @@ import {
   flattenFilters,
   pages,
   resolveTableConfig,
-  statusValues,
+  choiceOf,
   type ColumnSettings,
   type EffectiveField,
   type GroupLevel,
@@ -118,8 +118,8 @@ function recordBucket(record: AnyRecord, field: EffectiveField): GroupBucket {
     const detail = typeof second === 'string' && second !== label ? second : '';
     return { key: String(raw), label, detail, sort: linkedOrder(field, String(raw)) };
   }
-  if (field.type === 'status') {
-    const value = statusValues.find((item) => item.code === String(raw ?? ''));
+  if (field.type === 'status' || field.type === 'list') {
+    const value = raw ? choiceOf(field, String(raw)) : undefined;
     const order = field.validValues?.indexOf(String(raw ?? '')) ?? -1;
     return { key: String(raw || 'none'), label: value?.label ?? 'None', detail: '', sort: order < 0 ? 999 : order };
   }
@@ -265,8 +265,8 @@ export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: 
   }
   const raw = shot[field.code];
   if (typeof raw === 'number' && field.display) return formatNumber(raw, field.display);
-  if (field.type === 'status') {
-    const value = statusValues.find((s) => s.code === raw);
+  if (field.type === 'status' || field.type === 'list') {
+    const value = raw ? choiceOf(field, String(raw)) : undefined;
     if (!value) return raw == null ? '' : String(raw);
     return statusDisplay === 'long' ? value.label : value.shortLabel;
   }

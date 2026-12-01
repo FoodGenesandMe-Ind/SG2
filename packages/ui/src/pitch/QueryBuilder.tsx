@@ -4,7 +4,8 @@ import {
   projects,
   resolveTableConfig,
   sequences,
-  statusValues,
+  choiceLabel,
+  choiceOptions as fieldChoices,
   tables,
   type EffectiveField,
   type Filter,
@@ -66,7 +67,7 @@ function valueLabel(field: EffectiveField | undefined, value: Filter['value']): 
     const seq = sequences.find((item) => item.id === value);
     return seq ? `${seq.code} (${seq.name})` : String(value);
   }
-  if (field?.type === 'status') return statusValues.find((item) => item.code === String(value))?.label ?? String(value);
+  if (field?.type === 'status' || field?.type === 'list') return choiceLabel(field, String(value)) || String(value);
   return String(value);
 }
 
@@ -122,7 +123,7 @@ function defaultValue(field: EffectiveField | undefined, projectId: string | nul
     const list = sequences.filter((item) => !projectId || item.projectId === projectId);
     return list[0]?.id ?? '';
   }
-  if (field.type === 'status') return field.validValues?.[0] ?? statusValues[0]?.code ?? '';
+  if (field.type === 'status' || field.type === 'list') return fieldChoices(field)[0]?.code ?? '';
   if (field.type === 'number' || field.type === 'currency') return 0;
   if (field.type === 'checkbox') return 'true';
   return '';
@@ -578,8 +579,8 @@ function FilterValue({
     );
   }
 
-  if (field?.type === 'status') {
-    const codes = field.validValues?.length ? field.validValues : statusValues.map((item) => item.code);
+  if (field?.type === 'status' || field?.type === 'list') {
+    const codes = fieldChoices(field).map((item) => item.code);
     if (multi) {
       const selected = new Set(Array.isArray(filter.value) ? filter.value : typeof filter.value === 'string' ? [filter.value] : []);
       return (
@@ -594,7 +595,7 @@ function FilterValue({
         >
           {codes.map((code) => (
             <option key={code} value={code}>
-              {statusValues.find((item) => item.code === code)?.label ?? code}
+              {choiceLabel(field, code)}
             </option>
           ))}
         </select>
@@ -612,7 +613,7 @@ function FilterValue({
       >
         {codes.map((code) => (
           <option key={code} value={code}>
-            {statusValues.find((item) => item.code === code)?.label ?? code}
+            {choiceLabel(field, code)}
           </option>
         ))}
       </select>

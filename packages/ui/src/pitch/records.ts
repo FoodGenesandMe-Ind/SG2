@@ -1,13 +1,11 @@
 import {
   assets,
   bids,
-  departments,
   events,
   issues,
   notes,
   people,
   permissionSets,
-  pipelineSteps,
   projects,
   reels,
   sequences,
@@ -26,8 +24,6 @@ const SOURCES: Record<string, () => unknown[]> = {
   Person: () => people,
   PermissionSet: () => permissionSets,
   Template: () => templates,
-  Department: () => departments,
-  PipelineStep: () => pipelineSteps,
   Table: () => tables.map((table) => ({ ...table, id: table.code, name: table.label })),
   Issue: () => issues,
   Sequence: () => sequences,
@@ -53,13 +49,13 @@ export function recordById(table: string, id: string, overrides?: Partial<Record
 }
 
 export function nameKey(table: string) {
-  return table === 'SubBid' ? 'department' : (tables.find((item) => item.code === table)?.nameField ?? 'name');
+  return table === 'SubBid' ? 'category' : (tables.find((item) => item.code === table)?.nameField ?? 'name');
 }
 
 export function recordName(table: string, record: AnyRecord): string {
   if (table === 'SubBid') {
     const bid = bids.find((item) => item.id === record.bidId);
-    return bid ? `${bid.name}: ${String(record.department)}` : String(record.department);
+    return bid ? `${bid.name}: ${String(record.category)}` : String(record.category);
   }
   const value = record[nameKey(table)] ?? record.code ?? record.title;
   return value == null || value === '' ? record.id : String(value);

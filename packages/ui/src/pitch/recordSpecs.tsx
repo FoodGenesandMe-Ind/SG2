@@ -1,6 +1,5 @@
 import {
   notes,
-  pipelineSteps,
   statusValues,
   tasks as allTasks,
   versions,
@@ -11,7 +10,7 @@ import {
   type Task,
   type Version,
 } from '@sgp/mock-data';
-import { ganttGroupingProps, taskGroupFields, type GroupBucket } from './grouping';
+import { taskGroupFields, type GroupBucket } from './grouping';
 import { placeholderThumb } from './color';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
@@ -47,8 +46,7 @@ function dependencyText(task: Task) {
   return (task.dependencies ?? [])
     .map((d) => {
       const pred = allTasks.find((t) => t.id === d.predecessorId);
-      const step = pipelineSteps.find((s) => s.id === pred?.stepId);
-      return `${step?.code ?? '?'} ${d.type}`;
+      return `${pred?.name ?? '?'} ${d.type}`;
     })
     .join(', ');
 }
@@ -138,16 +136,7 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
       badge: (t) => `${t.bidDays}d`,
     },
     group: {
-      fields: [
-        { code: 'departmentId', label: 'Department' },
-        { code: 'stepId', label: 'Pipeline step' },
-        { code: 'assigneeId', label: 'Assigned to' },
-        { code: 'status', label: 'Status' },
-        { code: 'startDate', label: 'Start' },
-        { code: 'dueDate', label: 'Due' },
-        ...(opts.showLink ? [{ code: 'entityId', label: 'Link' }] : []),
-        { code: 'name', label: 'Task' },
-      ],
+      fields: taskGroupFields('Link', PROJECT_ID).filter((field) => opts.showLink || field.code !== 'entityId'),
       value: (task, field) => taskBucket(task, field, ctx.statusDisplay),
     },
     gantt: {
@@ -158,8 +147,7 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
           statusDisplay={ctx.statusDisplay}
           zoom={zoom}
           taskList={list}
-          grouping={grouping.length ? 'department' : 'none'}
-          levels={grouping.length ? grouping : undefined}
+          levels={grouping}
           onColumnContextMenu={
             onColumnContextMenu
               ? (event, column) => onColumnContextMenu(event, { key: column.code, label: column.label })
@@ -434,14 +422,14 @@ export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
     gantt: {
       separate: true,
       zoom: 30,
-      taskFields: taskGroupFields('Asset'),
+      taskFields: taskGroupFields('Asset', PROJECT_ID),
       render: (zoom, grouping, onColumnContextMenu) => (
         <TasksGantt
           direction={ctx.direction}
           statusDisplay={ctx.statusDisplay}
           zoom={zoom}
           taskList={allTasks.filter((task) => task.entityType === 'Asset' && list.some((asset) => asset.id === task.entityId))}
-          {...ganttGroupingProps(grouping, false)}
+          levels={grouping}
           onColumnContextMenu={
             onColumnContextMenu
               ? (event, column) => onColumnContextMenu(event, { key: column.code, label: column.label })

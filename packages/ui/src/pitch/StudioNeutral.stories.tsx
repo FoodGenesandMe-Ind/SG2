@@ -198,7 +198,7 @@ export const SubTasks: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Sub-tasks"
-      intro="Shot 010_0030's Comp task is split into two sub-tasks, each assigned to a different artist with its own to-do list: Roto Pip's wings (Kwame, done) and Skyline matte integration (Hana, in progress). Animation tasks show Blocking, Spline, and Polish. Switch the Tasks tab between Table, Cards, Thumbnails, and Gantt. Group is on that tab too, the same dialog as on a page."
+      intro="Shot 010_0030's Comp task is split into two sub-tasks, each assigned to a different artist with its own to-do list: Roto Pip's wings (Kwame, done) and Skyline matte integration (Hana, in progress). Switch the Tasks tab between Table, Cards, Thumbnails, and Gantt. Group is on that tab too, the same dialog as on a page."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -272,7 +272,7 @@ export const TasksGanttView: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: Tasks page in gantt view"
-      intro="Tasks grouped by department, then pipeline step (Shot Finaling holds FX, Lighting, and Comp). Animation tasks show their Blocking, Spline, and Polish sub-tasks; the To do column summarizes each task's checklist. Drag the time scale slider from Days to Years; the headings change with it. Cmd+click a department arrow to collapse or expand every department, or a step arrow to collapse or expand every step. Switch to Table for the same tasks with totals at the top."
+      intro="The Tasks page is saved grouped by Stage, a List field on Tasks that each project sets up (here Design, Build, Rigging, Story, Layout, Animation, Finaling). That grouping is the page's configuration, not a default; change it with Group. The To do column summarizes each task's checklist. Drag the time scale slider from Days to Years; the headings change with it. Cmd+click a group arrow to collapse or expand every group at that level. Switch to Table for the same tasks with totals at the top."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -294,7 +294,7 @@ export const ShotsGanttView: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: Shots page in gantt view"
-      intro="Every gantt in SGPipeline is a gantt of Tasks. On the Shots page, the Gantt view is really a page of the shots' Tasks, grouped by Shot, then Step, as the strip above the chart says. Bars carry no text by default; right-click the timeline to show a field to the left or right of the bars. Cmd+click a shot group arrow to collapse or expand every shot group."
+      intro="Every gantt in SGPipeline is a gantt of Tasks. On the Shots page, the Gantt view is really a page of the shots' Tasks, as the strip above the chart says. Nothing is grouped until you choose a grouping in Group. Bars carry no text by default; right-click the timeline to show a field to the left or right of the bars."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -338,6 +338,47 @@ export const StatusColumnMenu: StoryObj = {
     await choose('Long name');
     await expect(canvas.getAllByTitle('In Comp/Light')[0]).toHaveTextContent('In Comp/Light');
   },
+};
+
+export const QueryFields: StoryObj = {
+  name: 'Query fields and summary columns',
+  render: () => (
+    <StoryFrame
+      title="Studio neutral: query fields and summary columns"
+      intro={
+        <>
+          A query field sums up records linked to each record: a count, the share of one value, or a breakdown bar. Asset
+          status is a query field of Shots, so every Shots page can show it. Tasks approved by Stage is a summary column:
+          the same settings, but it belongs to this page only. It is split by Stage, so it shows one column per Stage the
+          shots&apos; tasks use, in the project&apos;s order. Click a value (67%, for example) to list the tasks behind it under
+          the value, in the configured order; the row grows to fit. Add one under Page &gt; Configure &gt; Display &gt; Add
+          summary column, and make it a field of Shots from there.
+        </>
+      }
+    >
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={640} viewerId="p01" />
+    </StoryFrame>
+  ),
+};
+
+export const FieldEditRules: StoryObj = {
+  name: 'Field edit rules',
+  render: () => (
+    <StoryFrame
+      title="Studio neutral: who can change a value"
+      intro={
+        <>
+          A field can say who may change its value. Task Status here: the person in Assigned to, or anyone with Admin,
+          Producer, Manager, or Lead. Lena is an artist, so she can change the Status of her own tasks only. On anyone
+          else&apos;s task, Status reads only, and hovering it says who can change it. Set the rule under Manage fields &gt;
+          Status &gt; Who can change it.
+        </>
+      }
+    >
+      <ThemeLabel>Lena Fischer: Artist</ThemeLabel>
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={640} viewerId="p09" initialPage="tasks" initialView="table" />
+    </StoryFrame>
+  ),
 };
 
 export const QuickFilters: StoryObj = {

@@ -1,4 +1,4 @@
-import { statusValues, type EffectiveField } from '@sgp/mock-data';
+import { choiceOf, choiceOptions as fieldChoices, type EffectiveField } from '@sgp/mock-data';
 import { useEffect, useRef, useState } from 'react';
 import type { ChoiceOption } from './ChoiceEditor';
 import { formatDate, parseDateText } from './dates';
@@ -29,11 +29,7 @@ export function choiceKind(field: EffectiveField): 'single' | 'multi' | null {
 /** The values a pick-list cell can take for this shot, in their natural order. */
 export function choiceOptions(field: EffectiveField, shot: AnyRecord): ChoiceOption[] {
   if (field.type === 'status' || field.type === 'list') {
-    const allowed = field.validValues ?? [];
-    return allowed.map((code) => {
-      const status = statusValues.find((item) => item.code === code);
-      return { id: code, label: status?.label ?? code, keywords: `${code} ${status?.shortLabel ?? ''}` };
-    });
+    return fieldChoices(field).map((value) => ({ id: value.code, label: value.label, keywords: `${value.code} ${value.shortLabel}` }));
   }
   const tables = field.linkTo ?? [];
   const options: ChoiceOption[] = [];
@@ -61,7 +57,7 @@ export function fieldEditText(field: EffectiveField, shot: AnyRecord): string {
   if (field.type === 'date') return typeof raw === 'string' ? formatDate(raw.slice(0, 10)) : '';
   if (field.type === 'status' || field.type === 'list') {
     const code = String(raw ?? '');
-    return statusValues.find((status) => status.code === code)?.label ?? code;
+    return choiceOf(field, code)?.label ?? code;
   }
   if (field.type === 'number' && typeof raw === 'number') return numberEditText(raw, field.display);
   if (raw == null) return '';
@@ -71,14 +67,10 @@ export function fieldEditText(field: EffectiveField, shot: AnyRecord): string {
 function matchChoice(field: EffectiveField, text: string): string | null {
   const needle = text.trim().toLowerCase();
   if (!needle) return null;
-  const allowed = field.validValues ?? [];
-  const status = statusValues.find(
-    (item) =>
-      (allowed.length === 0 || allowed.includes(item.code)) &&
-      (item.code.toLowerCase() === needle || item.label.toLowerCase() === needle || item.shortLabel.toLowerCase() === needle),
+  const match = fieldChoices(field).find(
+    (item) => item.code.toLowerCase() === needle || item.label.toLowerCase() === needle || item.shortLabel.toLowerCase() === needle,
   );
-  if (status) return status.code;
-  return allowed.find((code) => code.toLowerCase() === needle) ?? null;
+  return match?.code ?? null;
 }
 
 export function commitField(

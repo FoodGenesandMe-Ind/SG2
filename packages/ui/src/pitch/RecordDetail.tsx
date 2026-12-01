@@ -1,8 +1,6 @@
 import {
   events,
-  pipelineSteps,
   resolveTableConfig,
-  statusValues,
   tables,
   tasks as allTasks,
   type Asset,
@@ -28,7 +26,8 @@ import { findRecord, idsOfValue, nameKey, recordById, recordName, recordsOf, tab
 import { DetailTabs, HeaderButton } from './detailParts';
 import { MultiLinkCell } from './TableGrid';
 import { linkedNameList, viewsFor } from './tablePage';
-import { StatusPill } from './StatusPill';
+import { ChoicePill, isChoiceField, StatusPill } from './StatusPill';
+import { QueryCell, walkVia } from './queryFields';
 import { tableKind } from './tableKind';
 
 const PROJECT_ID = 'prj01';
@@ -51,12 +50,28 @@ function fieldsOf(table: string, source: RecordSource): EffectiveField[] {
 }
 
 /** One value of any record, read by the field's type. Links are hyperlinks to their records. */
-export function RecordValue({ field, record, fields, ctx, owner }: { field: EffectiveField; record: AnyRecord; fields: EffectiveField[]; ctx: Ctx; owner: string }) {
+export function RecordValue({
+  field,
+  record,
+  fields,
+  ctx,
+  table,
+  owner,
+}: {
+  field: EffectiveField;
+  record: AnyRecord;
+  fields: EffectiveField[];
+  ctx: Ctx;
+  /** The record's table, for query fields. */
+  table?: string;
+  owner: string;
+}) {
   const raw = record[field.code];
   if (field.type === 'calculated') {
     const value = calculateField(field, record, fields);
     return <span className="truncate tabular-nums">{typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? formatDate(value) : formulaText(value)}</span>;
   }
+  if (field.type === 'query') return <QueryCell field={field} record={record} table={table} direction={ctx.direction} statusDisplay={ctx.statusDisplay} />;
   if (field.type === 'media') return <span className="block aspect-video w-16 rounded-sm" style={{ background: placeholderThumb(owner) }} />;
   if (field.type === 'entity' || field.type === 'multi-entity') {
     const ids = idsOfValue(raw);
@@ -65,8 +80,7 @@ export function RecordValue({ field, record, fields, ctx, owner }: { field: Effe
     return <MultiLinkCell field={field} ids={ids} names={linkedNameList(field, ids)} wrap={false} linkDisplay={{ icon: true, hyperlink: true }} owner={owner} />;
   }
   if (raw === undefined || raw === null || raw === '') return <span className="text-fg-subtle">-</span>;
-  if (field.type === 'status') return <StatusPill code={String(raw)} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />;
-  if (field.type === 'list') return <span className="truncate">{statusValues.find((s) => s.code === raw)?.label ?? String(raw)}</span>;
+  if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw)} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />;
   if (field.type === 'user') return <PersonChip personId={String(raw)} />;
   if (field.type === 'date') return <span className="tabular-nums">{formatDate(String(raw).slice(0, 10))}</span>;
   if (field.type === 'checkbox') return <span>{raw ? 'Yes' : 'No'}</span>;
@@ -129,7 +143,7 @@ export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: 
         key: field.code,
         label: field.label,
         width: field.type === 'multi-entity' || field.type === 'entity' || field.type === 'text' ? 'minmax(10rem, 1fr)' : '8.5rem',
-        render: (row: AnyRecord) => <RecordValue field={field} record={row} fields={fields} ctx={ctx} owner={recordName(table, row)} />,
+        render: (row: AnyRecord) => <RecordValue field={field} record={row} fields={fields} ctx={ctx} table={table} owner={recordName(table, row)} />,
         sortValue: (row: AnyRecord) => sortValue(field, row),
       })),
     ],
@@ -137,11 +151,11 @@ export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: 
       columns: 3,
       media: (row) => recordName(table, row),
       title: name,
-      status: status ? (row) => <RecordValue field={status} record={row} fields={fields} ctx={ctx} owner={recordName(table, row)} /> : undefined,
+      status: status ? (row) => <RecordValue field={status} record={row} fields={fields} ctx={ctx} table={table} owner={recordName(table, row)} /> : undefined,
       fields: rest
         .filter((field) => field !== status)
         .slice(0, 4)
-        .map((field) => ({ label: field.label, render: (row: AnyRecord) => <RecordValue field={field} record={row} fields={fields} ctx={ctx} owner={recordName(table, row)} /> })),
+        .map((field) => ({ label: field.label, render: (row: AnyRecord) => <RecordValue field={field} record={row} fields={fields} ctx={ctx} table={table} owner={recordName(table, row)} /> })),
     },
     thumb: { media: (row) => recordName(table, row), caption: (row) => <span className="truncate">{recordName(table, row)}</span> },
     group: {
@@ -185,18 +199,11 @@ interface LinkTab {
 function configuredTabs(table: string, record: AnyRecord, name: string, source: RecordSource): LinkTab[] {
   const config = resolveTableConfig(table, record.projectId ?? PROJECT_ID);
   return (config?.detailTabs ?? []).flatMap((def) => {
-    let current: { table: string; rows: AnyRecord[] } = { table, rows: [record] };
-    for (const step of def.via) {
-      const [stepTable, stepField] = step.includes('.') ? step.split('.') : [undefined, step];
-      if (stepTable && stepField) {
-        const ids = new Set(current.rows.map((row) => row.id));
-        current = { table: stepTable, rows: recordsOf(stepTable, source.overrides).filter((row) => idsOfValue(row[stepField]).some((id) => ids.has(id))) };
-      } else if (stepField) {
-        const field = fieldsOf(current.table, source).find((item) => item.code === stepField);
-        const found = current.rows.flatMap((row) => idsOfValue(row[stepField]).map((id) => findRecord(field?.linkTo ?? [], id, source.overrides)).filter((item) => !!item));
-        current = { table: found[0]?.table ?? field?.linkTo?.[0] ?? '', rows: found.map((item) => item.record) };
-      }
-    }
+    const current = walkVia(table, [record], def.via, {
+      projectId: record.projectId ?? PROJECT_ID,
+      records: (code) => recordsOf(code, source.overrides),
+      fieldsOf: (code) => fieldsOf(code, source),
+    });
     if (!current.table || !tables.some((item) => item.code === current.table)) return [];
     const rows = def.topLevelOnly ? current.rows.filter((row) => !row[def.topLevelOnly!]) : current.rows;
     return [{ id: def.label.toLowerCase(), label: def.label, table: current.table, rows, note: `These are the ${def.label.toLowerCase()} of ${name}.` }];
@@ -237,7 +244,7 @@ function RecordInfo({ table, record, fields, ctx, name }: { table: string; recor
               {f.label}
             </dt>
             <dd className="flex min-w-0 items-center gap-2 border-b border-line py-1.5">
-              {f.code === 'id' ? <span className="font-mono text-xs">{record.id}</span> : <RecordValue field={f} record={record} fields={fields} ctx={ctx} owner={name} />}
+              {f.code === 'id' ? <span className="font-mono text-xs">{record.id}</span> : <RecordValue field={f} record={record} fields={fields} ctx={ctx} table={table} owner={name} />}
               {f.hidden && <span className="rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-subtle">Hidden in this project</span>}
             </dd>
             <dd className="truncate border-b border-line py-1.5 text-right font-mono text-xs text-fg-subtle">
@@ -326,8 +333,6 @@ export function RecordDetail({
   const keyFields = fields
     .filter((f) => !f.hidden && !META.has(f.code) && ['date', 'number', 'currency', 'percent', 'duration', 'summary', 'calculated', 'user', 'list'].includes(f.type) && record[f.code] != null)
     .slice(0, 6);
-  const ownTasks = allTasks.filter((task) => task.entityId === record.id && !task.parentTaskId);
-  const steps = pipelineSteps.filter((step) => step.appliesTo === table);
   const links = configuredTabs(table, record, name, source);
   // The record's own events, plus those of every record its tabs show (a shot's tasks, versions, and notes).
   const recordIds = new Set([record.id, ...allTasks.filter((task) => task.entityId === record.id).map((task) => task.id), ...links.flatMap((link) => link.rows.map((row) => row.id))]);
@@ -380,7 +385,7 @@ export function RecordDetail({
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-muted">
                 {parents.map((f) => (
                   <span key={f.code} className="flex min-w-0 items-center gap-1.5">
-                    {f.label} <RecordValue field={f} record={record} fields={fields} ctx={ctx} owner={name} />
+                    {f.label} <RecordValue field={f} record={record} fields={fields} ctx={ctx} table={table} owner={name} />
                   </span>
                 ))}
               </div>
@@ -390,28 +395,10 @@ export function RecordDetail({
               <dl className="grid grid-cols-6 gap-x-4 gap-y-2">
                 {keyFields.map((f) => (
                   <Field key={f.code} label={f.label}>
-                    <RecordValue field={f} record={record} fields={fields} ctx={ctx} owner={name} />
+                    <RecordValue field={f} record={record} fields={fields} ctx={ctx} table={table} owner={name} />
                   </Field>
                 ))}
               </dl>
-            )}
-            {steps.length > 0 && ownTasks.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5" aria-label="Pipeline">
-                {steps.map((step) => {
-                  const task = ownTasks.find((t) => t.stepId === step.id);
-                  return (
-                    <span
-                      key={step.id}
-                      className="flex items-center gap-1 rounded-md border border-line bg-surface-raised px-1.5 text-xs"
-                      style={{ height: 'var(--sgp-row-compact)' }}
-                      title={task ? `${step.name}: ${personName(task.assigneeId)}` : `${step.name}: no task yet`}
-                    >
-                      <span className="font-medium text-fg-muted">{step.code}</span>
-                      {task && <StatusPill code={task.status} pillStyle={direction.pillStyle} display="icon" />}
-                    </span>
-                  );
-                })}
-              </div>
             )}
           </div>
         </div>

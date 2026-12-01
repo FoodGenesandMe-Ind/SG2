@@ -2,6 +2,8 @@ import {
   company,
   folders,
   people,
+  editRuleAllows,
+  editRuleText,
   permissionsFor,
   type EffectiveField,
   type Filter,
@@ -46,7 +48,9 @@ import { nextSort } from './columns';
 import { notes, tasks as allTasks } from '@sgp/mock-data';
 import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
 import { RecordNavContext, type RecordNav } from './recordNav';
-import { findRecord, recordById, recordName, tableLabel, type AnyRecord } from './records';
+import { findRecord, recordById, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
+import { QuerySourceContext, type QuerySource } from './queryFields';
+import { EditBlockContext, type EditBlock } from './editRules';
 import type { Breadcrumb } from './Breadcrumbs';
 import { noteSubject } from './notes';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
@@ -60,7 +64,7 @@ import {
   shotClip,
   useCopiedShots,
 } from './recordActions';
-import { ganttGroupingProps, groupingLabel, taskGroupFields } from './grouping';
+import { groupingLabel, taskGroupFields } from './grouping';
 import { getTablePage, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, type TablePageModel } from './tablePage';
 import { countLabel, tableKind } from './tableKind';
 import {
@@ -423,6 +427,7 @@ export function Specimen({
   ]
     .map((code) => relatedField(code, patchedFields, projectId))
     .filter((field): field is EffectiveField => !!field);
+  const summaryColumns: EffectiveField[] = (draft.summaryColumns ?? []).map((field) => ({ ...field, hidden: false }));
   const sortFields = [...patchedFields, ...customFields, ...relatedUsed];
   const patchedPage = withRecordPatches(recordsEdited, recordPatches[table] ?? {});
   const queryGroups = draft.queryFilterGroups ?? normalizeFilterGroups(dataPage.query);
@@ -450,7 +455,10 @@ export function Specimen({
     ...patchedPage,
     allRecords: afterQuickFilter,
     fields: patchedFields,
-    fieldByCode: (code: string) => patchedFields.find((field) => field.code === code) ?? relatedUsed.find((field) => field.code === code),
+    fieldByCode: (code: string) =>
+      patchedFields.find((field) => field.code === code) ??
+      relatedUsed.find((field) => field.code === code) ??
+      summaryColumns.find((field) => field.code === code),
   };
   const model = withGrouping(withSort(pageBase, pageSort, sortFields), draft.grouping);
   const filtersAreActive = quickFilterActive(quickFilter);
@@ -531,6 +539,7 @@ export function Specimen({
   const manageFields = [
     ...model.fields.filter((field) => !removedFieldCodes.includes(field.code)),
     ...customFields,
+    ...summaryColumns,
     ...relatedUsed,
     ...(canManageSchema ? [lockedField] : []),
   ];
@@ -609,7 +618,6 @@ export function Specimen({
   /** What a gantt of tasks calls the record each task is linked to: "Shot" on a shots page, "Link" on the Tasks page. */
   const taskLinkLabel = ganttIsTasks ? Noun : 'Link';
   const fieldLabel = (code: string) => {
-    if (code === 'departmentId') return 'Department';
     if (draft.view === 'gantt' && code === 'entityId') return taskLinkLabel;
     return (
       tableConfig?.fields.find((field) => field.code === code)?.label ??
@@ -683,6 +691,18 @@ export function Specimen({
     overrides: { [table]: patchedPage.allRecords },
     fieldsFor: (code) => (code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : undefined),
   };
+  /** Query fields and summary columns read linked records with this session's edits, and open them like any link. */
+  const querySource: QuerySource = {
+    table,
+    projectId,
+    records: (code) =>
+      code === table ? patchedPage.allRecords : recordsOf(code).map((record) => ({ ...record, ...recordPatches[code]?.[record.id] })),
+    fieldsOf: (code) => (code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : undefined),
+    onOpen: recordNav.openRecord,
+  };
+  /** A field with an edit rule is read-only for anyone the rule leaves out, and says who can change it. */
+  const editBlock: EditBlock = (record, field) =>
+    editRuleAllows(field.editRule, record, viewerId) ? null : editRuleText(field.editRule, field, [...manageFields, ...taskFields]);
   const detailLabel = (item: SpecimenDetail | null | undefined): string => {
     if (!item) return current?.name ?? kind.label;
     if (item.kind === 'record') {
@@ -921,10 +941,7 @@ export function Specimen({
               statusDisplay={statusDisplay}
               zoom={draft.zoom}
               taskList={ganttTasks}
-              formats={formatsIn('gantt')}
-              {...(kind.gantt === 'records'
-                ? { grouping: 'department' as const, levels: draft.taskGrouping.length ? draft.taskGrouping : undefined }
-                : ganttGroupingProps(draft.taskGrouping, true))}
+              levels={draft.taskGrouping}
               {...ganttProps}
               onColumnContextMenu={(event, column) => setMenu({ x: event.clientX, y: event.clientY, field: column.code, label: column.label })}
               onAddFields={() => openFields('view')}
@@ -935,7 +952,7 @@ export function Specimen({
     );
   };
 
-  return (
+  const screen = (
     <div
       className={`sgp-dir-${direction.id} sgp-theme-${theme} overflow-hidden rounded-lg border border-line bg-canvas font-sans text-md text-fg`}
       style={{ colorScheme: theme }}
@@ -1176,7 +1193,7 @@ export function Specimen({
           ganttUnavailable={kind.noGanttReason}
           groupFields={groupFields()}
           sortFields={tableSortFields()}
-          ganttGroupFields={taskGroupFields(taskLinkLabel)}
+          ganttGroupFields={taskGroupFields(taskLinkLabel, projectId)}
           ganttSortFields={taskFields.map((field) => ({ code: field.code, label: field.label }))}
           canEditProject={permissionsFor(viewerId).managesSchema}
           projectLabel={`every ${kind.label} page in The Last Lamplighter`}
@@ -1190,7 +1207,7 @@ export function Specimen({
                 ...Object.fromEntries(
                   fields
                     .filter((field) => !field.code.startsWith('cf-') && !field.related)
-                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues }]),
+                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, editRule: field.editRule, query: field.query }]),
                 ),
               },
             }));
@@ -1219,6 +1236,7 @@ export function Specimen({
             const dropped = [
               ...model.fields.filter((field) => !field.system && !fields.some((item) => item.code === field.code)).map((field) => field.code),
               ...customFields.filter((field) => !fields.some((item) => item.code === field.code)).map((field) => field.code),
+              ...summaryColumns.filter((field) => !fields.some((item) => item.code === field.code)).map((field) => field.code),
             ];
             const keep = (list: string[] | undefined) => (list ?? []).filter((code) => !dropped.includes(code));
             // Build the next layout once, then write draft and saved together so Configure Save
@@ -1249,6 +1267,9 @@ export function Specimen({
               view: views && !views.enabledViews.includes(layout.view) ? views.enabledViews[0] ?? layout.view : layout.view,
               viewDisplay: views?.viewDisplay ?? layout.viewDisplay,
               formats: views?.formats ?? layout.formats,
+              summaryColumns: fields
+                .filter((field) => field.pageColumn)
+                .map(({ statusReplacements: _moved, valuesReset: _reset, hidden: _hidden, ...field }) => field),
               grouping: (layout.grouping ?? []).filter((level) => !dropped.includes(level.field)),
               taskGrouping: (views?.taskGrouping ?? layout.taskGrouping ?? []).filter((level) => !dropped.includes(level.field)),
               ...(layout.kanbanField && dropped.includes(layout.kanbanField) ? { kanbanField: kind.statusField ?? 'status' } : {}),
@@ -1275,8 +1296,8 @@ export function Specimen({
                 ...all[table],
                 ...Object.fromEntries(
                   fields
-                    .filter((field) => !field.code.startsWith('cf-') && field.code !== 'locked' && !field.related)
-                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues }]),
+                    .filter((field) => !field.code.startsWith('cf-') && field.code !== 'locked' && !field.related && !field.pageColumn)
+                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, editRule: field.editRule, query: field.query }]),
                 ),
               },
             }));
@@ -1336,6 +1357,11 @@ export function Specimen({
         </div>
       )}
     </div>
+  );
+  return (
+    <QuerySourceContext.Provider value={querySource}>
+      <EditBlockContext.Provider value={editBlock}>{screen}</EditBlockContext.Provider>
+    </QuerySourceContext.Provider>
   );
 
   function fieldIsStatus(code: string) {

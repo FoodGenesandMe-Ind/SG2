@@ -44,7 +44,7 @@ export const permissionSets: PermissionSet[] = [
   { id: 'ps-producer', name: 'Producer', starter: true, canApprove: false, seesFinancials: true, managesSchema: false, createsSharedPages: true, readOnly: false },
   { id: 'ps-manager', name: 'Manager', starter: true, canApprove: false, seesFinancials: false, managesSchema: false, createsSharedPages: true, readOnly: false },
   { id: 'ps-director', name: 'Director', starter: true, canApprove: true, seesFinancials: false, managesSchema: false, createsSharedPages: true, readOnly: false },
-  { id: 'ps-lead', name: 'Department lead', starter: true, canApprove: true, seesFinancials: false, managesSchema: false, createsSharedPages: true, readOnly: false },
+  { id: 'ps-lead', name: 'Lead', starter: true, canApprove: true, seesFinancials: false, managesSchema: false, createsSharedPages: true, readOnly: false },
   { id: 'ps-artist', name: 'Artist', starter: true, canApprove: false, seesFinancials: false, managesSchema: false, createsSharedPages: false, readOnly: false },
   { id: 'ps-accounting', name: 'Accounting', starter: true, canApprove: false, seesFinancials: true, managesSchema: false, createsSharedPages: true, readOnly: false },
   { id: 'ps-executive', name: 'Executive', starter: true, canApprove: false, seesFinancials: true, managesSchema: false, createsSharedPages: false, readOnly: true },
@@ -56,26 +56,26 @@ export const permissionSets: PermissionSet[] = [
 /** Company-wide pool of status values. Colors and icons are client data. */
 export const statusValues: StatusValue[] = [
   // Task, version, and asset workflow
-  { code: 'wtg', label: 'Waiting to start', shortLabel: 'WTG', color: '#6f7378', icon: 'circle-dashed', meaning: 'not-started' },
-  { code: 'rdy', label: 'Ready to start', shortLabel: 'RDY', color: '#a27cf2', icon: 'circle', meaning: 'not-started' },
-  { code: 'ip', label: 'In progress', shortLabel: 'IP', color: '#4f9dff', icon: 'contrast', meaning: 'active' },
-  { code: 'rev', label: 'Pending review', shortLabel: 'REV', color: '#f2b544', icon: 'eye', meaning: 'review' },
-  { code: 'rtk', label: 'Retake', shortLabel: 'RTK', color: '#ef5b5b', icon: 'rotate-ccw', meaning: 'active' },
-  { code: 'apr', label: 'Approved', shortLabel: 'APR', color: '#4cc38a', icon: 'check', meaning: 'approved' },
-  { code: 'omt', label: 'Omitted', shortLabel: 'OMT', color: '#45484d', icon: 'ban', meaning: 'omitted' },
+  { code: 'wtg', label: 'Waiting to start', shortLabel: 'WTG', color: '#6f7378', icon: 'circle-dashed' },
+  { code: 'rdy', label: 'Ready to start', shortLabel: 'RDY', color: '#a27cf2', icon: 'circle' },
+  { code: 'ip', label: 'In progress', shortLabel: 'IP', color: '#4f9dff', icon: 'contrast' },
+  { code: 'rev', label: 'Pending review', shortLabel: 'REV', color: '#f2b544', icon: 'eye' },
+  { code: 'rtk', label: 'Retake', shortLabel: 'RTK', color: '#ef5b5b', icon: 'rotate-ccw' },
+  { code: 'apr', label: 'Approved', shortLabel: 'APR', color: '#4cc38a', icon: 'check' },
+  { code: 'omt', label: 'Omitted', shortLabel: 'OMT', color: '#45484d', icon: 'ban' },
   // Shot stages used by the 3D Animation template (the "Nemo" pattern)
-  { code: 'nrdy', label: 'Not Ready', shortLabel: 'NR', color: '#6f7378', icon: 'circle-dashed', meaning: 'not-started' },
-  { code: 'story', label: 'In Story', shortLabel: 'STY', color: '#6e7cf2', icon: 'book-open', meaning: 'active' },
-  { code: 'previs', label: 'In Previs', shortLabel: 'PVS', color: '#e66fb0', icon: 'clapperboard', meaning: 'active' },
-  { code: 'layout', label: 'In Layout', shortLabel: 'LAY', color: '#3fc1e6', icon: 'frame', meaning: 'active' },
-  { code: 'anim', label: 'In Animation', shortLabel: 'ANM', color: '#4f9dff', icon: 'person-standing', meaning: 'active' },
-  { code: 'complight', label: 'In Comp/Light', shortLabel: 'C/L', color: '#f2864a', icon: 'sun', meaning: 'active' },
-  { code: 'final', label: 'Final', shortLabel: 'FIN', color: '#4cc38a', icon: 'flag', meaning: 'complete' },
+  { code: 'nrdy', label: 'Not Ready', shortLabel: 'NR', color: '#6f7378', icon: 'circle-dashed' },
+  { code: 'story', label: 'In Story', shortLabel: 'STY', color: '#6e7cf2', icon: 'book-open' },
+  { code: 'previs', label: 'In Previs', shortLabel: 'PVS', color: '#e66fb0', icon: 'clapperboard' },
+  { code: 'layout', label: 'In Layout', shortLabel: 'LAY', color: '#3fc1e6', icon: 'frame' },
+  { code: 'anim', label: 'In Animation', shortLabel: 'ANM', color: '#4f9dff', icon: 'person-standing' },
+  { code: 'complight', label: 'In Comp/Light', shortLabel: 'C/L', color: '#f2864a', icon: 'sun' },
+  { code: 'final', label: 'Final', shortLabel: 'FIN', color: '#4cc38a', icon: 'flag' },
   // Shot statuses used by the Live action / VFX template (the "Pirates" pattern)
-  { code: 'frc', label: 'Final Render Complete', shortLabel: 'FRC', color: '#2fb5a8', icon: 'film', meaning: 'complete' },
+  { code: 'frc', label: 'Final Render Complete', shortLabel: 'FRC', color: '#2fb5a8', icon: 'film' },
   // Issues
-  { code: 'open', label: 'Open', shortLabel: 'OPN', color: '#ef5b5b', icon: 'circle-alert', meaning: 'active' },
-  { code: 'closed', label: 'Closed', shortLabel: 'CLS', color: '#6f7378', icon: 'circle-check', meaning: 'complete' },
+  { code: 'open', label: 'Open', shortLabel: 'OPN', color: '#ef5b5b', icon: 'circle-alert' },
+  { code: 'closed', label: 'Closed', shortLabel: 'CLS', color: '#6f7378', icon: 'circle-check' },
 ];
 
 /**
@@ -85,9 +85,9 @@ export const statusValues: StatusValue[] = [
  * changes it accepted (then permissions).
  */
 export const fieldConfigLayers: FieldConfigLayer[] = [
-  // 3D Animation template: Shots and Assets carry tasks, organized by step and department
-  { id: 'cfg-3d-shot-traits', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Shot', traits: { hasTasks: true, hasSteps: true, hasDepartments: true } },
-  { id: 'cfg-3d-asset-traits', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Asset', traits: { hasTasks: true, hasSteps: true, hasDepartments: true } },
+  // 3D Animation template: Shots and Assets carry tasks
+  { id: 'cfg-3d-shot-traits', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Shot', traits: { hasTasks: true } },
+  { id: 'cfg-3d-asset-traits', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Asset', traits: { hasTasks: true } },
   {
     id: 'cfg-3d-shot-status-v1',
     layer: 'template',
@@ -96,6 +96,15 @@ export const fieldConfigLayers: FieldConfigLayer[] = [
     table: 'Shot',
     field: 'status',
     validValues: ['nrdy', 'rdy', 'story', 'layout', 'anim', 'complight', 'final'],
+  },
+  {
+    id: 'cfg-3d-task-stage',
+    layer: 'template',
+    targetId: 'tpl-3d',
+    version: 1,
+    table: 'Task',
+    field: 'stage',
+    validValues: ['design', 'build', 'rigging', 'story', 'layout', 'animation', 'finaling'],
   },
   { id: 'cfg-3d-camera-roll', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Shot', field: 'cameraRoll', hidden: true },
   { id: 'cfg-3d-reels', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Reel', hidden: true },
@@ -121,6 +130,7 @@ export const fieldConfigLayers: FieldConfigLayer[] = [
     validValues: ['rdy', 'ip', 'frc'],
   },
   { id: 'cfg-live-animation-due', layer: 'template', targetId: 'tpl-live', version: 1, table: 'Shot', field: 'animationDue', hidden: true },
+  { id: 'cfg-live-task-stage', layer: 'template', targetId: 'tpl-live', version: 1, table: 'Task', field: 'stage', validValues: ['shoot', 'vfx', 'finaling'] },
   { id: 'cfg-live-tasks', layer: 'template', targetId: 'tpl-live', version: 1, table: 'Task', hidden: true },
   // The Last Lamplighter: local change that conflicts with 3D Animation v2 (both edit the Shot status list)
   {

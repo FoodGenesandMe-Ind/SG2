@@ -70,7 +70,7 @@ function Row({
 
 /** Company tables that map to a left-nav permission. */
 function tableNavId(code: string): string | null {
-  if (code === 'Person' || code === 'PermissionSet' || code === 'Template' || code === 'PipelineStep' || code === 'Department') {
+  if (code === 'Person' || code === 'PermissionSet' || code === 'Template') {
     return code === 'Person' ? 'users' : null;
   }
   if (code === 'Table') return 'tables';

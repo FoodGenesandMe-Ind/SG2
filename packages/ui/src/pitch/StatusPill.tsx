@@ -1,18 +1,42 @@
-import { statusValues, type StatusDisplay } from '@sgp/mock-data';
+import { choiceOf, statusValues, type FieldDef, type ListValue, type StatusDisplay } from '@sgp/mock-data';
 import { readableTextOn } from './color';
 import type { PillStyle } from './directions';
 import { Icon } from './Icon';
 
-export function StatusPill({
+/** Status and List fields both hold one value from a list with its own look. */
+export function isChoiceField(field: Pick<FieldDef, 'type'> | undefined) {
+  return field?.type === 'status' || field?.type === 'list';
+}
+
+/** A Status or List value as a pill, in the value's own icon and color. */
+export function ChoicePill({
+  field,
   code,
   pillStyle,
   display = 'long',
 }: {
+  field: Pick<FieldDef, 'type' | 'options' | 'validValues'>;
   code: string;
   pillStyle: PillStyle;
   display?: StatusDisplay;
 }) {
-  const status = statusValues.find((s) => s.code === code);
+  if (!code) return null;
+  return <StatusPill code={code} value={choiceOf(field, code)} pillStyle={pillStyle} display={display} />;
+}
+
+export function StatusPill({
+  code,
+  value,
+  pillStyle,
+  display = 'long',
+}: {
+  code: string;
+  /** The value's look, for List fields. Absent: looked up in the company's statuses. */
+  value?: ListValue;
+  pillStyle: PillStyle;
+  display?: StatusDisplay;
+}) {
+  const status = value ?? statusValues.find((s) => s.code === code);
   if (!status) return <span className="text-fg-subtle">{code}</span>;
 
   const text = display === 'short' ? status.shortLabel : status.label;

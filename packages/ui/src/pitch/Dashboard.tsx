@@ -1,4 +1,4 @@
-import { departments, pipelineSteps, sequences, shots, statusValues, tasks, versions } from '@sgp/mock-data';
+import { choiceOf, choiceOptions, resolveTableConfig, sequences, shots, statusValues, tasks, versions } from '@sgp/mock-data';
 import type { EChartsCoreOption } from 'echarts/core';
 import { baseOption, Chart, type ChartTheme } from './Chart';
 import { Icon } from './Icon';
@@ -10,7 +10,13 @@ const PROJECT_ID = 'prj01';
 const status = (code: string) => statusValues.find((s) => s.code === code)!;
 const projectShots = shots.filter((s) => s.projectId === PROJECT_ID);
 const topTasks = tasks.filter((t) => t.projectId === PROJECT_ID && !t.parentTaskId);
-const shotSteps = pipelineSteps.filter((s) => s.appliesTo === 'Shot');
+const taskFields = resolveTableConfig('Task', PROJECT_ID)?.fields ?? [];
+const stageField = taskFields.find((f) => f.code === 'stage');
+const taskStatusField = taskFields.find((f) => f.code === 'status');
+/** The project's Stage values that have tasks, in the project's order. */
+const stages = stageField ? choiceOptions(stageField).filter((stage) => topTasks.some((task) => task.stage === stage.code)) : [];
+/** Stages that hold shot tasks. */
+const shotStages = stages.filter((stage) => topTasks.some((task) => task.entityType === 'Shot' && task.stage === stage.code));
 const projectVersions = versions.filter((v) => v.projectId === PROJECT_ID);
 
 const countBy = <T,>(items: T[], key: (item: T) => string) =>
@@ -102,23 +108,20 @@ function todosByArtist(t: ChartTheme): EChartsCoreOption {
   };
 }
 
-/** Stacked bar: task status mix per department. */
-function statusByDepartment(t: ChartTheme): EChartsCoreOption {
-  const codes = ['wtg', 'rdy', 'ip', 'rev', 'rtk', 'apr'];
-  const deps = departments.filter((d) => topTasks.some((task) => pipelineSteps.find((s) => s.id === task.stepId)?.departmentId === d.id));
+/** Stacked bar: task status mix per stage. */
+function statusByStage(t: ChartTheme): EChartsCoreOption {
+  const codes = taskStatusField?.validValues ?? [];
   return {
     ...baseOption(t),
-    xAxis: { ...(baseOption(t).xAxis as object), type: 'category', data: deps.map((d) => d.name) },
+    xAxis: { ...(baseOption(t).xAxis as object), type: 'category', data: stages.map((stage) => stage.label) },
     yAxis: { ...(baseOption(t).yAxis as object), type: 'value' },
     series: codes.map((code) => ({
       type: 'bar',
       stack: 'status',
-      name: status(code).label,
+      name: choiceOf(taskStatusField!, code)!.label,
       barWidth: '50%',
-      itemStyle: { color: status(code).color },
-      data: deps.map(
-        (d) => topTasks.filter((task) => task.status === code && pipelineSteps.find((s) => s.id === task.stepId)?.departmentId === d.id).length,
-      ),
+      itemStyle: { color: choiceOf(taskStatusField!, code)!.color },
+      data: stages.map((stage) => topTasks.filter((task) => task.status === code && task.stage === stage.code).length),
     })),
   };
 }
@@ -157,13 +160,13 @@ function approvedOverTime(t: ChartTheme): EChartsCoreOption {
   };
 }
 
-/** Heat map: share of tasks approved, by pipeline step and sequence. */
+/** Heat map: share of tasks approved, by stage and sequence. */
 function approvalHeatmap(t: ChartTheme): EChartsCoreOption {
   const seqs = sequences.filter((s) => s.projectId === PROJECT_ID);
-  const data = shotSteps.flatMap((step, y) =>
+  const data = shotStages.flatMap((stage, y) =>
     seqs.map((seq, x) => {
       const list = topTasks.filter(
-        (task) => task.stepId === step.id && projectShots.some((sh) => sh.id === task.entityId && sh.sequenceId === seq.id),
+        (task) => task.stage === stage.code && projectShots.some((sh) => sh.id === task.entityId && sh.sequenceId === seq.id),
       );
       return [x, y, list.length ? Math.round((100 * list.filter((task) => task.status === 'apr').length) / list.length) : 0];
     }),
@@ -173,7 +176,7 @@ function approvalHeatmap(t: ChartTheme): EChartsCoreOption {
     grid: { left: 8, right: 12, top: 8, bottom: 36, containLabel: true },
     tooltip: { ...(baseOption(t).tooltip as object), formatter: (p: { value: number[] }) => `${p.value[2]}% approved` },
     xAxis: { ...(baseOption(t).xAxis as object), type: 'category', data: seqs.map((s) => s.code), splitArea: { show: false } },
-    yAxis: { ...(baseOption(t).yAxis as object), type: 'category', data: shotSteps.map((s) => s.name) },
+    yAxis: { ...(baseOption(t).yAxis as object), type: 'category', data: shotStages.map((stage) => stage.label) },
     visualMap: {
       min: 0,
       max: 100,
@@ -190,17 +193,17 @@ function approvalHeatmap(t: ChartTheme): EChartsCoreOption {
   };
 }
 
-/** Combo: logged days as columns, bid days as a line, per pipeline step. */
+/** Combo: logged days as columns, bid days as a line, per stage. */
 function bidVsLogged(t: ChartTheme): EChartsCoreOption {
-  const sum = (stepId: string, key: 'bidDays' | 'loggedDays') =>
-    Math.round(topTasks.filter((task) => task.stepId === stepId).reduce((a, task) => a + task[key], 0) * 10) / 10;
+  const sum = (stage: string, key: 'bidDays' | 'loggedDays') =>
+    Math.round(topTasks.filter((task) => task.stage === stage).reduce((a, task) => a + task[key], 0) * 10) / 10;
   return {
     ...baseOption(t),
-    xAxis: { ...(baseOption(t).xAxis as object), type: 'category', data: shotSteps.map((s) => s.code) },
+    xAxis: { ...(baseOption(t).xAxis as object), type: 'category', data: stages.map((stage) => stage.shortLabel) },
     yAxis: { ...(baseOption(t).yAxis as object), type: 'value', name: 'days', nameTextStyle: { color: t.subtle, fontSize: 11 } },
     series: [
-      { type: 'bar', name: 'Logged', barWidth: '45%', itemStyle: { color: t.palette[0], borderRadius: [3, 3, 0, 0] }, data: shotSteps.map((s) => sum(s.id, 'loggedDays')) },
-      { type: 'line', name: 'Bid', symbolSize: 6, lineStyle: { width: 2, color: t.palette[2] }, itemStyle: { color: t.palette[2] }, data: shotSteps.map((s) => sum(s.id, 'bidDays')) },
+      { type: 'bar', name: 'Logged', barWidth: '45%', itemStyle: { color: t.palette[0], borderRadius: [3, 3, 0, 0] }, data: stages.map((stage) => sum(stage.code, 'loggedDays')) },
+      { type: 'line', name: 'Bid', symbolSize: 6, lineStyle: { width: 2, color: t.palette[2] }, itemStyle: { color: t.palette[2] }, data: stages.map((stage) => sum(stage.code, 'bidDays')) },
     ],
   };
 }
@@ -208,13 +211,13 @@ function bidVsLogged(t: ChartTheme): EChartsCoreOption {
 const WIDGETS: Array<{ title: string; source: string; kind: string; icon: string; build: (t: ChartTheme) => EChartsCoreOption }> = [
   { title: 'Shots by status', source: 'Shots', kind: 'Pie', icon: 'chart-pie', build: shotsByStatus },
   { title: 'Tasks by status', source: 'Tasks', kind: 'Donut', icon: 'chart-pie', build: tasksByStatus },
-  { title: 'Bid vs logged days by step', source: 'Tasks, grouped by step', kind: 'Line + column', icon: 'chart-column', build: bidVsLogged },
+  { title: 'Bid vs logged days by stage', source: 'Tasks, grouped by Stage', kind: 'Line + column', icon: 'chart-column', build: bidVsLogged },
   { title: 'Total frames per sequence', source: 'Shots, sum of Total Frames', kind: 'Vertical bar', icon: 'chart-column', build: framesPerSequence },
   { title: 'Open to-dos by artist', source: 'Tasks and sub-tasks', kind: 'Horizontal bar', icon: 'chart-bar', build: todosByArtist },
-  { title: 'Task status by department', source: 'Tasks, grouped by department', kind: 'Stacked bar', icon: 'chart-column', build: statusByDepartment },
+  { title: 'Task status by stage', source: 'Tasks, grouped by Stage', kind: 'Stacked bar', icon: 'chart-column', build: statusByStage },
   { title: 'Versions submitted per week', source: 'Versions', kind: 'Line', icon: 'chart-line', build: versionsPerWeek },
   { title: 'Approved versions, cumulative', source: 'Versions', kind: 'Area', icon: 'chart-area', build: approvedOverTime },
-  { title: 'Approval by step and sequence', source: 'Tasks, % approved', kind: 'Heat map', icon: 'grid-3x3', build: approvalHeatmap },
+  { title: 'Approval by stage and sequence', source: 'Tasks, % approved', kind: 'Heat map', icon: 'grid-3x3', build: approvalHeatmap },
 ];
 
 export function DashboardPage() {

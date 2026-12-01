@@ -1,4 +1,4 @@
-import { statusValues, type StatusMeaning, type StatusValue } from '@sgp/mock-data';
+import { statusValues, type ListValue, type StatusValue } from '@sgp/mock-data';
 import { lazy, Suspense, useState } from 'react';
 import { Icon } from './Icon';
 import { useReorder } from './reorder';
@@ -10,7 +10,15 @@ const IconPicker = lazy(() => import('./IconPicker').then((module) => ({ default
 const height = { height: 'var(--sgp-row-compact)' };
 const control = 'min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent';
 
-const labelOf = (code: string) => statusValues.find((status) => status.code === code)?.label ?? code;
+/** What the editor calls one value: a Status field's values are statuses; a List field's are values. */
+export interface ValueTerm {
+  one: string;
+  many: string;
+}
+
+const STATUS_TERM: ValueTerm = { one: 'status', many: 'statuses' };
+export const LIST_TERM: ValueTerm = { one: 'value', many: 'values' };
+const cap = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /** Follows hidden-status replacements to the status records finally move to. */
 export function resolveReplacement(code: string, replacements: Record<string, string>) {
@@ -24,8 +32,8 @@ export function resolveReplacement(code: string, replacements: Record<string, st
 }
 
 /**
- * The statuses a status field offers, in order. Order drives sorting, kanban columns, and the pick list.
- * Hiding a status that records use asks for the status those records move to.
+ * The values a Status or List field offers, in order. Order drives sorting, kanban columns, and the pick list, and is
+ * the only workflow meaning a value has. Hiding a value that records use asks for the value those records move to.
  */
 export function StatusOptions({
   values,
@@ -34,6 +42,9 @@ export function StatusOptions({
   canManage,
   noun,
   onChange,
+  pool = statusValues,
+  term = STATUS_TERM,
+  onCreateValue,
 }: {
   values: string[];
   /** Hidden status → the status its records move to, applied when the change is saved. */
@@ -44,7 +55,13 @@ export function StatusOptions({
   /** "shot", "task": for counts. */
   noun: string;
   onChange: (values: string[], replacements: Record<string, string>) => void;
+  /** Every value the company has for this field: the status pool, or a List field's own options. */
+  pool?: ListValue[];
+  term?: ValueTerm;
+  /** A new value someone made here, with the field's values after it. Absent: it joins the pool. */
+  onCreateValue?: (value: ListValue, values: string[]) => void;
 }) {
+  const labelOf = (code: string) => pool.find((value) => value.code === code)?.label ?? code;
   const [hiding, setHiding] = useState<{ code: string; to: string } | null>(null);
   const [creating, setCreating] = useState(false);
   const reorder = useReorder({ ids: values, onReorder: (next) => onChange(next, replacements) });
@@ -84,13 +101,15 @@ export function StatusOptions({
 
   return (
     <fieldset disabled={!canManage} className="flex flex-col gap-2 text-sm">
-      <legend className="mb-1 text-fg-muted">Statuses, in order</legend>
-      <p className="text-xs text-fg-subtle">Drag to reorder. The order sets ascending and descending sorts, kanban columns, and the pick list.</p>
+      <legend className="mb-1 text-fg-muted">{cap(term.many)}, in order</legend>
+      <p className="text-xs text-fg-subtle">
+        Drag to reorder. The order is the order work moves through: it sets ascending and descending sorts, kanban columns, and the pick list.
+      </p>
       <div ref={reorder.listRef} className="relative flex flex-col" data-status-list>
         {reorder.indicator}
         {values.map((code) => {
           const count = usedBy(code);
-          const status = statusValues.find((item) => item.code === code);
+          const status = pool.find((item) => item.code === code);
           return (
             <div key={code} data-status-row className={`flex flex-col rounded-sm transition-opacity ${reorder.dimClass(code)}`}>
               <div {...reorder.itemProps(code)} data-status-head className="flex items-center gap-2 px-1" style={height}>
@@ -104,7 +123,7 @@ export function StatusOptions({
                   <Icon name="grip-vertical" size={14} />
                 </button>
                 <span className="min-w-0 flex-1 truncate">
-                  <StatusPill code={code} pillStyle="tint" display="long" />
+                  <StatusPill code={code} value={status} pillStyle="tint" display="long" />
                 </span>
                 <span className="w-10 shrink-0 font-mono text-xs text-fg-subtle">{status?.shortLabel}</span>
                 <span className="w-20 shrink-0 text-right text-xs text-fg-subtle">{count ? plural(count) : 'Not used'}</span>
@@ -112,7 +131,7 @@ export function StatusOptions({
                   type="button"
                   className="w-14 shrink-0 text-right text-xs text-accent hover:underline disabled:cursor-default disabled:text-fg-subtle disabled:no-underline"
                   aria-label={`Remove ${labelOf(code)}`}
-                  title={values.length <= 1 ? 'A status field needs at least one status' : undefined}
+                  title={values.length <= 1 ? `This field needs at least one ${term.one}, so its last ${term.one} can't be removed.` : `Remove ${labelOf(code)} from this field.`}
                   disabled={values.length <= 1}
                   onClick={() => requestHide(code)}
                 >
@@ -125,7 +144,7 @@ export function StatusOptions({
                     {plural(count)} {count === 1 ? 'uses' : 'use'} {labelOf(code)}. Move {count === 1 ? 'it' : 'them'} to
                   </span>
                   <select
-                    aria-label="Replacement status"
+                    aria-label={`Replacement ${term.one}`}
                     className={control}
                     style={height}
                     value={hiding.to}
@@ -171,69 +190,76 @@ export function StatusOptions({
         aria-expanded={creating}
         onClick={() => setCreating((open) => !open)}
       >
-        <Icon name="plus" size={13} /> Add Status
+        <Icon name="plus" size={13} /> Add {cap(term.one)}
       </button>
       {creating && (
         <CreateStatus
           listed={values}
+          pool={pool}
+          term={term}
           onAddExisting={(code) => {
             show(code);
             setCreating(false);
           }}
           onCreate={(status) => {
-            if (!statusValues.some((item) => item.code === status.code)) statusValues.push(status);
-            onChange([...values, status.code], replacements);
+            if (onCreateValue) onCreateValue(status, [...values, status.code]);
+            else {
+              if (!pool.some((item) => item.code === status.code)) pool.push(status);
+              onChange([...values, status.code], replacements);
+            }
             setCreating(false);
           }}
           onCancel={() => setCreating(false)}
         />
       )}
-      {!canManage && <p className="text-xs text-fg-subtle">Changing statuses needs permission to manage the schema.</p>}
+      {!canManage && <p className="text-xs text-fg-subtle">Changing {term.many} needs permission to manage the schema.</p>}
     </fieldset>
   );
 }
 
 function CreateStatus({
   listed,
+  pool,
+  term,
   onAddExisting,
   onCreate,
   onCancel,
 }: {
-  /** Statuses already on this field. */
+  /** Values already on this field. */
   listed: string[];
+  pool: ListValue[];
+  term: ValueTerm;
   /** Bring back a status the studio already has. */
   onAddExisting: (code: string) => void;
   onCreate: (status: StatusValue) => void;
   onCancel: () => void;
 }) {
-  const swatches = [...new Set(statusValues.map((status) => status.color))];
+  const swatches = [...new Set([...pool, ...statusValues].map((status) => status.color))];
   const [label, setLabel] = useState('');
   const [short, setShort] = useState('');
   const [icon, setIcon] = useState('circle');
   const [color, setColor] = useState(swatches[0] ?? '#6f7378');
-  // The product does not ask for a meaning; new statuses count as in progress where a meaning is needed.
-  const meaning: StatusMeaning = 'active';
   const shortLabel = (short || label.replace(/[^A-Za-z0-9]/g, '').slice(0, 3)).toUpperCase().slice(0, 4);
-  const code = `cs-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
-  const taken = statusValues.some((status) => status.code === code || status.label.toLowerCase() === label.trim().toLowerCase());
+  const code = `${term === STATUS_TERM ? 'cs-' : ''}${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+  const taken = pool.some((status) => status.code === code || status.label.toLowerCase() === label.trim().toLowerCase());
   const ready = label.trim().length > 0 && !taken;
-  const preview: StatusValue = { code: '__preview', label: label || 'New status', shortLabel: shortLabel || 'NEW', color, icon, meaning };
+  const preview: StatusValue = { code: '__preview', label: label || `New ${term.one}`, shortLabel: shortLabel || 'NEW', color, icon };
   const needle = label.trim().toLowerCase();
   const existing = needle
-    ? statusValues.filter(
+    ? pool.filter(
         (status) =>
           !listed.includes(status.code) &&
           (status.label.toLowerCase().split(/\s+/).some((word) => word.startsWith(needle)) || status.label.toLowerCase().startsWith(needle) || status.shortLabel.toLowerCase() === needle),
       )
     : [];
-  const alreadyListed = statusValues.find((status) => listed.includes(status.code) && status.label.toLowerCase() === needle);
+  const alreadyListed = pool.find((status) => listed.includes(status.code) && status.label.toLowerCase() === needle);
 
   return (
     <div className="flex flex-col gap-3 rounded-md border border-line p-3">
       <div className="flex flex-wrap gap-3">
         <label className="flex min-w-40 flex-1 flex-col gap-1">
           <span className="text-fg-muted">Long name</span>
-          <input className={control} style={height} value={label} placeholder="In Lighting" onChange={(event) => setLabel(event.target.value)} />
+          <input className={control} style={height} value={label} placeholder={term === STATUS_TERM ? 'In Lighting' : 'Animation'} onChange={(event) => setLabel(event.target.value)} />
           {existing.length > 0 && (
             <span className="flex flex-wrap items-center gap-1 text-xs text-fg-subtle">
               The studio already has
@@ -245,7 +271,7 @@ function CreateStatus({
                   className="rounded-sm hover:bg-row-hover"
                   onClick={() => onAddExisting(status.code)}
                 >
-                  <StatusPill code={status.code} pillStyle="tint" display="long" />
+                  <StatusPill code={status.code} value={status} pillStyle="tint" display="long" />
                 </button>
               ))}
               <span>Click one to add it.</span>
@@ -260,7 +286,7 @@ function CreateStatus({
             style={height}
             value={short}
             maxLength={4}
-            placeholder={shortLabel || 'LGT'}
+            placeholder={shortLabel || (term === STATUS_TERM ? 'LGT' : 'ANM')}
             onChange={(event) => setShort(event.target.value.toUpperCase())}
           />
         </label>
@@ -296,7 +322,7 @@ function CreateStatus({
         <span className="text-xs text-fg-subtle">Preview</span>
         <PreviewPill status={preview} />
         {taken && label.trim() && !alreadyListed && !existing.some((status) => status.label.toLowerCase() === needle) && (
-          <span className="text-xs text-danger">A status with that name already exists.</span>
+          <span className="text-xs text-danger">A {term.one} with that name already exists.</span>
         )}
         <span className="ml-auto flex gap-2">
           <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onCancel}>
@@ -307,9 +333,9 @@ function CreateStatus({
             className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
             style={height}
             disabled={!ready}
-            onClick={() => onCreate({ code, label: label.trim(), shortLabel: shortLabel || 'NEW', color, icon, meaning })}
+            onClick={() => onCreate({ code, label: label.trim(), shortLabel: shortLabel || 'NEW', color, icon })}
           >
-            Add status
+            Add {term.one}
           </button>
         </span>
       </div>

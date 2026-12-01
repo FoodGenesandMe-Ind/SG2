@@ -10,8 +10,10 @@ export {
   aiProviders,
   renderAdapters,
 } from './company';
+export { choiceLabel, choiceOf, choiceOptions } from './choices';
+export { editRuleAllows, editRuleText } from './editRules';
 export { people } from './people';
-export { projects, pipelineSteps, sequences, departments } from './project';
+export { projects, sequences } from './project';
 export { assets, shots, tasks, versions, notes } from './generate';
 export { issues, issueComments, bids, subBids, reels } from './customTables';
 export { tables } from './schema';

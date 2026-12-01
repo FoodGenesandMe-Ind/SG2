@@ -14,6 +14,7 @@ export type FieldType =
   | 'checkbox'
   | 'list'
   | 'status'
+  | 'query'
   | 'entity'
   | 'multi-entity'
   | 'user'
@@ -54,6 +55,17 @@ export interface FieldDef {
   formula?: Expr;
   /** All possible status or list codes; layers narrow and order them. */
   validValues?: string[];
+  /**
+   * List fields only: every option the field offers across the company, with its look. Each project picks and
+   * orders the ones it uses through `validValues` on its layers. Order carries the only workflow meaning.
+   */
+  options?: ListValue[];
+  /** Who may change this field's value. Absent: anyone who can edit the record. */
+  editRule?: EditRule;
+  /** Query fields only: what the field reads from linked records and how it sums them up. */
+  query?: QueryDef;
+  /** A summary column: computed on one page and saved with it, not part of the table. */
+  pageColumn?: boolean;
   /**
    * Values must be unique among this table's records in the project (or the whole table).
    * A paste that would collide is renamed, for example "020_0010 copy".
@@ -141,15 +153,50 @@ export interface DetailTabDef {
 }
 
 /**
- * Table types (see Expectations_Fundamentals.md, item 15). Tasks is its own type; other tables
- * can carry tasks, organize them by pipeline step, and group steps into departments.
+ * Table types (see Expectations_Fundamentals.md, item 15). Tasks is its own type; other tables can carry tasks.
  */
 export interface TableTraits {
   /** The Tasks table itself: its gantt shows these records, with dependencies and to-do lists. */
   isTasks?: boolean;
   hasTasks?: boolean;
-  hasSteps?: boolean;
-  hasDepartments?: boolean;
+}
+
+/**
+ * A field whose value is read from linked records, like a summary column. `via` walks links the same way a
+ * detail tab does. With `splitBy`, one definition makes a column per value of that list field on the linked
+ * records (one per Stage), and gains a column when the project adds a value.
+ */
+export interface QueryDef {
+  via: string[];
+  /** Linked-table field the summary reads. */
+  field: string;
+  /** How the linked records sum up. Same kinds as column summaries. */
+  summary: 'record_count' | 'percentage' | 'breakdown';
+  /** Percentage only: the value counted, for example "apr". Only records with exactly this value count. */
+  value?: string;
+  /** Linked-table list field: one column per value. */
+  splitBy?: string;
+  /** With `splitBy`: only these values, in this order. Absent: every value the linked records use, in the project's order. */
+  splitValues?: string[];
+  /** Set on each column a split makes: the one value it counts. */
+  splitValue?: string;
+  /** Linked-table fields the expanded list shows for each record, after its name. */
+  detailFields?: string[];
+  /** Order of the expanded list. Absent: the linked table's name. */
+  sort?: GroupLevel[];
+  /** Show the expanded list on every row instead of on click. */
+  expanded?: boolean;
+}
+
+/**
+ * Who may change a field's value, on top of being able to edit the record. Anyone who meets one of the conditions
+ * may; everyone else sees the value read-only, with the reason.
+ */
+export interface EditRule {
+  /** The record's user field that names the person editing, for example "assigneeId" (assigned to me). */
+  assignedField?: string;
+  /** Permission sets whose members may always change the value. */
+  permissionSetIds?: string[];
 }
 
 /** Non-reply entries that appear inline in a thread. */
@@ -165,19 +212,18 @@ export interface StatusChange {
   at: string;
 }
 
-/** Platform meaning lets reports and automations understand client-invented statuses. */
-export type StatusMeaning = 'not-started' | 'active' | 'review' | 'approved' | 'complete' | 'omitted';
-
-export interface StatusValue {
+/** One option of a Status or List field. Its position in the field's list is its only workflow meaning. */
+export interface ListValue {
   code: string;
   label: string;
-  /** Client-defined short name, used when a column displays statuses compactly. */
+  /** Client-defined short name, used when a column displays values compactly. */
   shortLabel: string;
   /** Client data, not a design token. */
   color: string;
   icon: string;
-  meaning: StatusMeaning;
 }
+
+export type StatusValue = ListValue;
 
 export interface FieldConfigLayer {
   id: string;
@@ -285,7 +331,6 @@ export interface Person {
   name: string;
   email: string;
   permissionSetIds: string[];
-  department?: string;
   /** Financial field: hidden from artists by field-level permissions. */
   dayRate?: number;
 }
@@ -341,25 +386,6 @@ export interface IssueComment {
 // ---------------------------------------------------------------------------
 // Project-level records
 // ---------------------------------------------------------------------------
-
-/** Optional second layer of pipeline organization, e.g. "Shot Finaling" holding Lighting, FX, and Comp. */
-export interface Department {
-  id: string;
-  name: string;
-  managerId?: string;
-  coordinatorId?: string;
-}
-
-export interface PipelineStep {
-  id: string;
-  templateId: string;
-  departmentId: string;
-  code: string;
-  name: string;
-  appliesTo: 'Shot' | 'Asset';
-  order: number;
-  bidDays: number;
-}
 
 export interface Sequence {
   id: string;
@@ -437,7 +463,8 @@ export interface Task {
   name: string;
   entityType: 'Shot' | 'Asset';
   entityId: string;
-  stepId: string;
+  /** List field, set per project. */
+  stage?: string;
   assigneeId: string;
   status: string;
   bidDays: number;
@@ -494,7 +521,7 @@ export interface SubBid {
   id: string;
   projectId: string;
   bidId: string;
-  department: string;
+  category: string;
   amount: number;
 }
 
@@ -762,6 +789,8 @@ export interface TablePage extends PageBase {
   wrapFields?: Partial<Record<'table' | 'cardHeader' | 'cardBody' | 'kanbanHeader' | 'kanbanBody' | 'thumbInside' | 'thumbBelow', string[]>>;
   /** Views the page offers in its view switcher. Absent: every view the table supports. */
   enabledViews?: TableView[];
+  /** Summary columns: query fields that belong to this page only. Show them like any field, by code. */
+  summaryColumns?: FieldDef[];
   /** Display settings a view keeps for itself (status display, number and date formats, sort, grouping). */
   viewDisplay?: Partial<Record<'table' | 'card' | 'thumb' | 'kanban', ViewDisplay>>;
   /** Kanban, when this project has enabled it for the page's table. */

@@ -1,12 +1,16 @@
 import {
+  editRuleText,
+  permissionSets,
   tables,
   type ConditionalFormat,
+  type EditRule,
   type EffectiveField,
   type Expr,
   type FieldType,
   type FilterGroup,
   type FilterMatch,
   type GroupLevel,
+  type ListValue,
   type TableView,
 } from '@sgp/mock-data';
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
@@ -23,7 +27,9 @@ import { FieldViewDisplayOptions, type DisplayDefaults, type DisplayDraft } from
 import { fieldSystemName, FormulaEditor } from './formulaEditor';
 import { isNumberField } from './numberDisplay';
 import { linkTarget } from './relatedFields';
-import { StatusOptions } from './StatusConfig';
+import { LIST_TERM, StatusOptions } from './StatusConfig';
+import { defaultQuery, QueryOptions } from './queryFields';
+import { fieldEditable } from './cellEdit';
 import { Icon } from './Icon';
 import { PaneResizeHandle, useThreePaneSplits } from './paneResize';
 import type { WrapByPlace, WrapPlace } from './wrap';
@@ -39,13 +45,17 @@ const TYPES: Array<{ value: FieldType; label: string }> = [
   { value: 'number', label: 'Number' },
   { value: 'date', label: 'Date' },
   { value: 'checkbox', label: 'Checkbox' },
-  { value: 'status', label: 'Status' },
+  { value: 'list', label: 'List' },
   { value: 'calculated', label: 'Calculated' },
+  { value: 'query', label: 'Query' },
   { value: 'entity', label: 'Link' },
   { value: 'multi-entity', label: 'Multiple links' },
 ];
 
 const isLinkType = (type: FieldType) => type === 'entity' || type === 'multi-entity';
+
+/** Types a field can have but nobody picks for a new one: Status is a system field on the tables that have one. */
+const SYSTEM_TYPE_LABELS: Partial<Record<FieldType, string>> = { status: 'Status' };
 
 /** Tables a new link field can point to, by display name. */
 const LINK_TARGETS = tables
@@ -418,6 +428,8 @@ export function ManageFieldsDialog({
       hidden: false,
       ...(type === 'text' && createUnique ? { unique: createUnique } : {}),
       ...(type === 'calculated' ? { formula: binaryFormula('frameOut', 'subtract', 'frameIn', 'field') } : {}),
+      ...(type === 'list' ? { options: [], validValues: [] } : {}),
+      ...(type === 'query' ? { query: defaultQuery(fieldTable() ?? '', null) } : {}),
       ...(isLinkType(type) ? { linkTo: type === 'entity' ? linkTables.slice(0, 1) : linkTables.slice(0, 2) } : {}),
     };
     const table = fieldTable();
@@ -610,6 +622,96 @@ export function ManageFieldsDialog({
     candidates: [...draftFields, ...relatedPool],
   });
 
+  /** A page-only column shaped like a query field, shown in every view of the page like any field. */
+  const addSummaryColumn = (section: FieldsSection) => {
+    const used = new Set(draftFields.map((field) => field.code));
+    let n = 1;
+    while (used.has(`sc-summary-${n}`)) n += 1;
+    const code = `sc-summary-${n}`;
+    const next: EffectiveField = {
+      code,
+      label: n === 1 ? 'Summary' : `Summary ${n}`,
+      type: 'query',
+      pageColumn: true,
+      hidden: false,
+      query: defaultQuery(views?.queryTable ?? '', null),
+    };
+    setDraftFields((all) => [...all, next]);
+    setVisible((current) => [...current, code]);
+    if (section === 'card') setView((current) => ({ cardBody: [...current.cardBody, code] }));
+    if (section === 'kanban') setView((current) => ({ kanbanBody: [...current.kanbanBody, code] }));
+    if (section === 'thumb') setView((current) => ({ thumbBelow: [...current.thumbBelow, code] }));
+    setCreating(null);
+    setSelected(code);
+  };
+  /** A summary column becomes a query field of the table, so every page of it can show it. */
+  const promoteSummaryColumn = (code: string) => {
+    const field = draftFields.find((item) => item.code === code);
+    if (!field) return;
+    const slug = field.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'query';
+    const used = new Set(draftFields.map((item) => item.code));
+    let next = `cf-${slug}`;
+    for (let n = 2; used.has(next); n += 1) next = `cf-${slug}-${n}`;
+    const rename = (list: string[]) => list.map((item) => (item === code ? next : item));
+    setDraftFields((all) => all.map((item) => (item.code === code ? { ...item, code: next, pageColumn: undefined } : item)));
+    setVisible(rename);
+    setView((current) => ({
+      cardHeader: rename(current.cardHeader),
+      cardBody: rename(current.cardBody),
+      thumbInside: rename(current.thumbInside),
+      thumbBelow: rename(current.thumbBelow),
+      kanbanHeader: rename(current.kanbanHeader),
+      kanbanBody: rename(current.kanbanBody),
+    }));
+    if (views?.queryTable) seedAccess(views.queryTable, next);
+    setSelected(next);
+  };
+  const tableNoun = tables.find((item) => item.code === views?.queryTable)?.label ?? noun;
+  const summaryColumnDetail = (section: FieldsSection, field: EffectiveField, zoneId?: string) => (
+    <>
+      <CustomFieldEditor key={field.code} field={field} noun={noun} hasData={false} fixedType="Column" onPatch={(change) => patch(field.code, change)} />
+      {displayDisplay(section, field, zoneId)}
+      <section className="flex flex-col gap-3 border-t border-line pt-4" aria-label="What it shows">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">What it shows</h4>
+        {field.query && views?.queryTable && (
+          <QueryOptions
+            table={views.queryTable}
+            fields={draftFields.filter((item) => !item.pageColumn)}
+            label={field.label}
+            query={field.query}
+            canManage
+            onChange={(query) => patch(field.code, { query })}
+          />
+        )}
+      </section>
+      <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+        <button
+          type="button"
+          className={`rounded-md border border-line-strong px-3 text-sm ${canManage ? 'hover:bg-row-hover' : 'cursor-default opacity-40'}`}
+          style={height}
+          disabled={!canManage}
+          title={
+            canManage
+              ? `Make ${field.label} a query field of ${tableNoun}, so every ${tableNoun} page can show it. It keeps these settings.`
+              : `Making it a field of ${tableNoun} needs permission to manage the schema`
+          }
+          onClick={() => promoteSummaryColumn(field.code)}
+        >
+          Make it a field of {tableNoun}
+        </button>
+        <button
+          type="button"
+          className="rounded-md border border-line-strong px-3 text-sm text-danger hover:bg-row-hover"
+          style={height}
+          title={`Remove ${field.label} from this page. Nothing is stored in it, so no data is lost.`}
+          onClick={() => removeField(field.code)}
+        >
+          Remove column
+        </button>
+      </div>
+    </>
+  );
+
   /** Display options for one field in the open view: wrap, status / number / date display. */
   const displayDisplay = (section: FieldsSection, item: EffectiveField, zoneId?: string) =>
     views && displayDefaults ? (
@@ -726,7 +828,7 @@ export function ManageFieldsDialog({
     const schemaListItems = configuringTasks
       ? schemaFields.filter((item) => !item.related)
       : [...shownFields, ...draftFields.filter((item) => !visible.includes(item.code)).sort((a, b) => a.label.localeCompare(b.label))].filter(
-          (item) => !item.related,
+          (item) => !item.related && !item.pageColumn,
         );
     const schemaFieldList = (
       <div className="h-full overflow-y-auto overscroll-contain p-2" role="list" aria-label="Fields">
@@ -739,6 +841,11 @@ export function ManageFieldsDialog({
             onClick={() => select(`table:${item.code}`)}
           >
             {item.type === 'calculated' && <Icon name="square-function" size={12} className="shrink-0 text-fg-subtle" />}
+            {item.type === 'query' && (
+              <span title="Query field: it sums up linked records" className="flex shrink-0">
+                <Icon name="sigma" size={12} className="text-fg-subtle" />
+              </span>
+            )}
             {item.code === 'locked' && <Icon name="lock" size={12} className="shrink-0 text-fg-subtle" />}
             {item.label}
             <span className="ml-auto pl-3 font-mono text-xs text-fg-subtle">{fieldSystemName(item)}</span>
@@ -813,6 +920,9 @@ export function ManageFieldsDialog({
           />
         )}
         {type === 'calculated' && <p className="text-sm text-fg-muted">A calculated field starts as Cut out − Cut in. You can change that after adding it.</p>}
+        {type === 'query' && (
+          <p className="text-sm text-fg-muted">A query field sums up records linked to each {noun}, for example the share of its tasks that are approved. It starts as a count; you can change that after adding it.</p>
+        )}
         <button
           className={`self-start rounded-md px-3 text-sm font-medium text-fg-inverse ${createReady ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
           style={height}
@@ -838,6 +948,7 @@ export function ManageFieldsDialog({
           <CustomFieldEditor
             key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
             table={configuringTasks ? 'Task' : undefined}
+            ownerTable={configuringTasks ? 'Task' : views?.queryTable}
             field={schemaField}
             noun={configuringTasks ? 'task' : noun}
             hasData={configuringTasks ? (taskHasData?.(schemaField.code) ?? false) : (hasData?.(schemaField.code) ?? false)}
@@ -850,6 +961,7 @@ export function ManageFieldsDialog({
           <FieldConfig
             key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
             heading={false}
+            ownerTable={configuringTasks ? 'Task' : views?.queryTable}
             field={schemaField}
             fields={schemaFields}
             canManage={canManage}
@@ -889,6 +1001,8 @@ export function ManageFieldsDialog({
     // Display mid pane: view formatting only. Field-level config (unique, status list, formula) lives in Data.
     const displayDetail = creating === section ? (
       newFieldForm
+    ) : schemaField?.pageColumn ? (
+      summaryColumnDetail(section, schemaField, zoneId)
     ) : schemaField ? (
       <>
         <FieldHeading field={schemaField} noun={noun} />
@@ -931,6 +1045,18 @@ export function ManageFieldsDialog({
           onClick={() => canManage && (section !== 'gantt' || configuringTasks) && setCreating(section === 'gantt' ? 'table' : section)}
         >
           <Icon name="plus" /> Create custom field
+        </button>
+      </div>
+    );
+    const summaryColumnFooter = section !== 'gantt' && views && (
+      <div className="shrink-0 border-t border-line p-2">
+        <button
+          className="flex w-full items-center gap-1.5 rounded-md px-2 text-sm text-accent hover:bg-row-hover"
+          style={height}
+          title={`Add a column to this page that sums up records linked to each ${noun}. It belongs to this page, not to the table.`}
+          onClick={() => addSummaryColumn(section)}
+        >
+          <Icon name="sigma" /> Add summary column
         </button>
       </div>
     );
@@ -1227,7 +1353,10 @@ export function ManageFieldsDialog({
           style={{ gridTemplateColumns: `minmax(0, ${displaySplits.left}fr) minmax(0, ${displaySplits.mid}fr) minmax(0, ${previewShare}fr)` }}
         >
           <div className="relative min-h-0 border-r border-line" aria-label="Fields in this view">
-            <div className="absolute inset-0">{fieldList}</div>
+            <div className="absolute inset-0 flex flex-col">
+              <div className="min-h-0 flex-1">{fieldList}</div>
+              {summaryColumnFooter}
+            </div>
             <PaneResizeHandle
               label="Resize the field list"
               title="Drag to resize the field list, double-click to reset"
@@ -1335,7 +1464,8 @@ export function ManageFieldsDialog({
                       numberDisplay={own?.numberDisplay}
                       dateFormat={own?.dateFormat}
                       linkDisplay={own?.linkDisplay}
-                      summaries={own?.summaries}                      cardColumns={views.cardColumns ?? 4}
+                      summaries={own?.summaries}
+                      cardColumns={views.cardColumns ?? 4}
                       thumbSize={views.thumbSize ?? 192}
                       kanbanColumns={views.kanbanColumns ?? 4}
                       onCardColumns={(cardColumns) => setView(() => ({ cardColumns }))}
@@ -1837,6 +1967,11 @@ function FieldRow({
             <Icon name="square-function" size={12} className="text-fg-subtle" />
           </span>
         )}
+        {field.type === 'query' && (
+          <span title={field.pageColumn ? 'Summary column: this page sums up linked records here' : 'Query field: it sums up linked records'} className="flex shrink-0">
+            <Icon name="sigma" size={12} className="text-fg-subtle" />
+          </span>
+        )}
         {field.code === 'locked' && (
           <span title="Locked field: whether the record can be edited" className="flex shrink-0">
             <Icon name="lock" size={12} className="text-fg-subtle" />
@@ -1889,7 +2024,7 @@ function UniqueOptions({
   );
 }
 
-const typeLabel = (type: FieldType) => TYPES.find((option) => option.value === type)?.label ?? type;
+const typeLabel = (type: FieldType) => TYPES.find((option) => option.value === type)?.label ?? SYSTEM_TYPE_LABELS[type] ?? type;
 const tableList = (codes: string[]) => codes.map(tableName).join(' and ');
 
 /** The field's type in words, naming the tables a link field points to: "Multiple links to Bids". */
@@ -1916,8 +2051,11 @@ export function fieldDescription(field: EffectiveField, noun = 'record') {
   }
   if (field.type === 'entity' && targets.length) return `${first} Each ${noun} links to at most one record in ${tableList(targets)}.`;
   if (field.type === 'calculated') return `${first} Its value comes from the formula below and cannot be typed in.`;
-  if (field.type === 'status') return `${first} Each ${noun} has one value from the status list below.`;
+  if (field.type === 'status') return `${first} Each ${noun} has one value from the status list below. You can change the list; the field itself is part of the table.`;
+  if (field.type === 'list') return `${first} Each ${noun} has one value from the list below, set for this project.`;
   if (field.type === 'checkbox') return `${first} Each ${noun} is either ticked or not.`;
+  if (field.type === 'query' && field.pageColumn) return `Summary column on this page. It sums up records linked to each ${noun} and cannot be typed in.`;
+  if (field.type === 'query') return `${first} It sums up records linked to each ${noun}, as set below, and cannot be typed in.`;
   return `${first} Each ${noun} holds one ${typeLabel(field.type).toLowerCase()} value.`;
 }
 
@@ -1927,6 +2065,11 @@ function FieldHeading({ table, field, noun, flash = 0, action }: { table?: strin
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
         {field.type === 'calculated' && <Icon name="square-function" className="text-fg-subtle" />}
+        {field.type === 'query' && (
+          <span title={field.pageColumn ? 'Summary column: this page sums up linked records here' : 'Query field: it sums up linked records'} className="flex">
+            <Icon name="sigma" className="text-fg-subtle" />
+          </span>
+        )}
         {field.code === 'locked' && <Icon name="lock" className="text-fg-subtle" />}
         <h3 className="relative text-sm font-semibold">
           {table ? `${table} > ${field.label}` : field.label}
@@ -2074,15 +2217,21 @@ function LinkTablePickers({ type, fieldName, tables: picked, onTables }: { type:
  */
 function CustomFieldEditor({
   table,
+  ownerTable,
   field,
   noun,
   hasData,
+  fixedType,
   onPatch,
 }: {
   table?: string;
+  /** System code of the table the field is on, for a new query field's starting point. */
+  ownerTable?: string;
   field: DraftField;
   noun: string;
   hasData: boolean;
+  /** Only the name can change, as for a summary column. */
+  fixedType?: string;
   onPatch: (change: Partial<DraftField>) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -2113,7 +2262,14 @@ function CustomFieldEditor({
       label: label.trim(),
       type,
       linkTo: isLinkType(type) ? nextLinks : undefined,
-      ...(typeChanged ? { unique: undefined, validValues: undefined, formula: type === 'calculated' ? binaryFormula('frameOut', 'subtract', 'frameIn', 'field') : undefined } : {}),
+      ...(typeChanged
+        ? {
+            unique: undefined,
+            validValues: undefined,
+            formula: type === 'calculated' ? binaryFormula('frameOut', 'subtract', 'frameIn', 'field') : undefined,
+            query: type === 'query' ? defaultQuery(ownerTable ?? table ?? '', null) : undefined,
+          }
+        : {}),
       ...(hasData && typeChanged ? { valuesReset: 'all' as const } : hasData && tablesChanged ? { valuesReset: field.valuesReset ?? ('links' as const) } : {}),
     });
     setEditing(false);
@@ -2159,10 +2315,14 @@ function CustomFieldEditor({
             <button
               type="button"
               className="text-sm text-accent hover:underline"
-              title={`Edit ${field.label}: its name, its type, and the tables it links to.${hasData ? ' It has values, so you are asked before anything changes.' : ''}`}
+              title={
+                fixedType
+                  ? `Edit the name of ${field.label}`
+                  : `Edit ${field.label}: its name, its type, and the tables it links to.${hasData ? ' It has values, so you are asked before anything changes.' : ''}`
+              }
               onClick={open}
             >
-              Edit field
+              {fixedType ? `Edit ${fixedType} name` : 'Edit field'}
             </button>
           )
         }
@@ -2182,29 +2342,36 @@ function CustomFieldEditor({
               onChange={(event) => setLabel(event.target.value)}
             />
           </label>
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-fg-muted">Type</span>
-            <select
-              className={control}
-              style={height}
-              value={type}
-              aria-label="Field type"
-              title={hasData ? `${field.label} has values. Changing its type clears them; you are asked first.` : `The kind of value ${field.label} holds.`}
-              onChange={(event) => {
-                const next = event.target.value as FieldType;
-                setType(next);
-                if (!isLinkType(next)) setLinkTo([]);
-                else if (next === field.type) setLinkTo(field.linkTo ?? []);
-                else if (next === 'entity') setLinkTo((current) => current.slice(0, 1));
-              }}
-            >
-              {TYPES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!fixedType && (
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-fg-muted">Type</span>
+              <select
+                className={control}
+                style={height}
+                value={type}
+                aria-label="Field type"
+                title={hasData ? `${field.label} has values. Changing its type clears them; you are asked first.` : `The kind of value ${field.label} holds.`}
+                onChange={(event) => {
+                  const next = event.target.value as FieldType;
+                  setType(next);
+                  if (!isLinkType(next)) setLinkTo([]);
+                  else if (next === field.type) setLinkTo(field.linkTo ?? []);
+                  else if (next === 'entity') setLinkTo((current) => current.slice(0, 1));
+                }}
+              >
+                {SYSTEM_TYPE_LABELS[field.type] && (
+                  <option value={field.type} disabled>
+                    {SYSTEM_TYPE_LABELS[field.type]} (system only)
+                  </option>
+                )}
+                {TYPES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <LinkTablePickers type={type} fieldName={label.trim() || field.label} tables={linkTo} onTables={setLinkTo} />
           {confirming ? (
             <div className={`flex flex-col gap-2 rounded-md border p-3 ${destructive ? 'border-danger' : 'border-line-strong'}`} role="alert">
@@ -2267,6 +2434,7 @@ function ConfigurationSection({ children }: { children: ReactNode }) {
 function FieldConfig({
   heading = true,
   table,
+  ownerTable,
   field,
   fields,
   canManage,
@@ -2282,6 +2450,8 @@ function FieldConfig({
   heading?: boolean;
   /** Names the table when it is not the page's own, as in the gantt's Task columns: "Task > Assigned to". */
   table?: string;
+  /** System code of the table the field is on, for what a query field can read. */
+  ownerTable?: string;
   field: DraftField;
   fields: EffectiveField[];
   canManage: boolean;
@@ -2316,7 +2486,7 @@ function FieldConfig({
           }}
         />
       )}
-      {field.type === 'status' && (
+      {(field.type === 'status' || field.type === 'list') && (
         <StatusOptions
           values={field.validValues ?? []}
           replacements={field.statusReplacements ?? {}}
@@ -2326,6 +2496,24 @@ function FieldConfig({
           onChange={(validValues, statusReplacements) =>
             onPatch({ validValues, statusReplacements: Object.keys(statusReplacements).length ? statusReplacements : undefined })
           }
+          {...(field.type === 'list'
+            ? {
+                pool: field.options ?? [],
+                term: LIST_TERM,
+                onCreateValue: (value: ListValue, validValues: string[]) => onPatch({ options: [...(field.options ?? []), value], validValues }),
+              }
+            : {})}
+        />
+      )}
+      {field.type === 'query' && field.query && ownerTable && (
+        <QueryOptions
+          table={ownerTable}
+          fields={fields}
+          label={field.label}
+          query={field.query}
+          canManage={canManage}
+          disabledReason="Changing what a query field reads needs permission to manage the schema"
+          onChange={(query) => onPatch({ query })}
         />
       )}
       {field.code === 'locked' && (
@@ -2333,8 +2521,11 @@ function FieldConfig({
           Show this column to lock or unlock a record. A record locked by the system, such as a timecard after payroll, cannot be unlocked.
         </p>
       )}
-      {field.type !== 'text' && field.type !== 'calculated' && field.type !== 'status' && field.code !== 'locked' && !isNumberField(field) && (
+      {field.type !== 'text' && field.type !== 'calculated' && field.type !== 'status' && field.type !== 'list' && field.type !== 'query' && field.code !== 'locked' && !isNumberField(field) && (
         <p className="text-sm text-fg-muted">Nothing else to configure for this type of field.</p>
+      )}
+      {fieldEditable(field) && field.code !== 'locked' && (
+        <EditRuleOptions field={field} fields={fields} canManage={canManage} onChange={(editRule) => onPatch({ editRule })} />
       )}
       {permissions && field.code !== 'locked' ? (
         <FieldPermissions field={field} {...permissions} />
@@ -2343,6 +2534,92 @@ function FieldConfig({
       )}
       {onDelete && <DeleteField label={field.label} hasData={hasData} onDelete={onDelete} />}
     </div>
+  );
+}
+
+/**
+ * Who can change a field's value on a record: the person a user field names (assigned to me), or members of chosen
+ * permissions. Anyone who meets one condition can; everyone else sees it read-only, with the reason.
+ */
+function EditRuleOptions({
+  field,
+  fields,
+  canManage,
+  onChange,
+}: {
+  field: EffectiveField;
+  fields: EffectiveField[];
+  canManage: boolean;
+  onChange: (rule: EditRule | undefined) => void;
+}) {
+  const rule = field.editRule;
+  const people = fields.filter((item) => item.type === 'user' || (item.type === 'entity' && item.linkTo?.includes('Person')));
+  const locked = canManage ? undefined : 'Changing who can change a value needs permission to manage the schema';
+  const set = (change: Partial<EditRule>) => {
+    const next = { ...rule, ...change };
+    onChange(next.assignedField || next.permissionSetIds?.length ? next : undefined);
+  };
+  const chosen = rule?.permissionSetIds ?? [];
+  return (
+    <section className="flex flex-col gap-2" aria-label={`Who can change ${field.label}`}>
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Who can change it</h4>
+      <p className="text-sm text-fg-muted">{editRuleText(rule, field, fields)}</p>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-fg-muted">The person in this field</span>
+        <select
+          className={control}
+          style={height}
+          value={rule?.assignedField ?? ''}
+          disabled={!!locked || people.length === 0}
+          title={locked ?? (people.length === 0 ? 'This table has no field that names a person.' : `The person this field names on a record can change ${field.label} on that record, for example Assigned to.`)}
+          onChange={(event) => set({ assignedField: event.target.value || undefined })}
+        >
+          <option value="">Nobody by this rule</option>
+          {people.map((item) => (
+            <option key={item.code} value={item.code}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <fieldset className="flex flex-col gap-1 text-sm" disabled={!!locked}>
+        <legend className="mb-1 text-fg-muted">Or anyone with</legend>
+        {permissionSets.map((set_) => {
+          const on = chosen.includes(set_.id);
+          return (
+            <label
+              key={set_.id}
+              className="flex items-center gap-2"
+              title={
+                locked ??
+                (on
+                  ? `Anyone with ${set_.name} can change ${field.label} on any record. Click to take that away.`
+                  : `Click so anyone with ${set_.name} can change ${field.label} on any record.`)
+              }
+            >
+              <input
+                type="checkbox"
+                className="accent-accent"
+                checked={on}
+                onChange={() => set({ permissionSetIds: on ? chosen.filter((id) => id !== set_.id) : [...chosen, set_.id] })}
+              />
+              {set_.name}
+            </label>
+          );
+        })}
+      </fieldset>
+      {rule && (
+        <button
+          type="button"
+          className={`self-start text-sm ${locked ? 'cursor-default text-fg-subtle' : 'text-accent hover:underline'}`}
+          disabled={!!locked}
+          title={locked ?? `Remove the rule, so anyone who can edit the record can change ${field.label}`}
+          onClick={() => onChange(undefined)}
+        >
+          Remove rule
+        </button>
+      )}
+    </section>
   );
 }
 

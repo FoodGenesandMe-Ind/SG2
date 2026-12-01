@@ -1,5 +1,5 @@
 import {
-  statusValues,
+  choiceLabel,
   type ConditionalFormat,
   type ConditionOp,
   type ConditionValue,
@@ -231,7 +231,6 @@ export const PALETTE = ['red', 'orange', 'amber', 'lime', 'green', 'teal', 'cyan
   (name) => ({ name, value: `var(--sgp-palette-${name})` }),
 );
 
-const statusLabel = (code: string) => statusValues.find((s) => s.code === code)?.label ?? code;
 
 function describeValue(condition: FormatCondition, fields: EffectiveField[]) {
   const value = condition.value;
@@ -241,8 +240,8 @@ function describeValue(condition: FormatCondition, fields: EffectiveField[]) {
     return n === 0 ? 'Today' : `Today ${n > 0 ? '+' : '−'} ${Math.abs(n)} ${Math.abs(n) === 1 ? 'day' : 'days'}`;
   }
   if (value.kind === 'field') return fields.find((f) => f.code === value.field)?.label ?? value.field;
-  if (value.kind === 'values') return value.values.map(statusLabel).join(' or ') || '(pick a value)';
   const field = fields.find((f) => f.code === condition.field);
+  if (value.kind === 'values') return value.values.map((code) => (field ? choiceLabel(field, code) : code)).join(' or ') || '(pick a value)';
   if (kindOf(field, fields) === 'date' && typeof value.value === 'string' && value.value) return formatDate(value.value);
   return kindOf(field, fields) === 'text' ? `"${value.value}"` : String(value.value);
 }

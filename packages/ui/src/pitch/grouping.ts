@@ -1,4 +1,4 @@
-import type { GroupLevel } from '@sgp/mock-data';
+import { resolveTableConfig, type GroupLevel } from '@sgp/mock-data';
 import { useRef, useState } from 'react';
 
 export interface GroupBucket {
@@ -29,16 +29,6 @@ export function groupingFromQuery(query: { table: string; groupBy?: string; grou
   return query.groupBy ? [{ field: query.groupBy, direction: 'asc' }] : [];
 }
 
-export function isDepartmentThenStep(levels: GroupLevel[]) {
-  return (
-    levels.length === 2 &&
-    levels[0].field === 'departmentId' &&
-    levels[0].direction === 'asc' &&
-    levels[1].field === 'stepId' &&
-    levels[1].direction === 'asc'
-  );
-}
-
 export function groupingLabel(levels: GroupLevel[] | undefined, labelOf: (field: string) => string) {
   return (levels ?? []).map((level) => labelOf(level.field)).join(', ');
 }
@@ -48,31 +38,13 @@ export function groupingResetKey(levels: GroupLevel[] | undefined) {
   return (levels ?? []).map((level) => `${level.field}:${level.direction}`).join('\n') || 'flat';
 }
 
-/** Fields a gantt of tasks can group by. `linkLabel` is Shot or Asset, the record the tasks belong to. */
-export function taskGroupFields(linkLabel: string) {
-  return [
-    { code: 'entityId', label: linkLabel },
-    { code: 'departmentId', label: 'Department' },
-    { code: 'stepId', label: 'Pipeline step' },
-    { code: 'assigneeId', label: 'Assigned to' },
-    { code: 'status', label: 'Status' },
-    { code: 'startDate', label: 'Start' },
-    { code: 'dueDate', label: 'Due' },
-    { code: 'name', label: 'Task' },
-  ];
-}
+const NOT_TASK_GROUPS = new Set(['id', 'projectId', 'parentTaskId', 'createdAt', 'createdById', 'updatedAt', 'updatedById']);
 
-/** The saved gantt default: one ascending group on the record the tasks are linked to. */
-export function isGroupedByLink(levels: GroupLevel[]) {
-  return levels.length === 1 && levels[0].field === 'entityId' && levels[0].direction === 'asc';
-}
-
-/** How a gantt should read a saved task grouping. The shot default keeps the shot group rows. */
-export function ganttGroupingProps(levels: GroupLevel[] | undefined, preferShotGroups: boolean): { grouping: 'shot' | 'none' | 'department'; levels?: GroupLevel[] } {
-  const rows = levels ?? (preferShotGroups ? [{ field: 'entityId', direction: 'asc' as const }] : []);
-  if (rows.length === 0) return { grouping: 'none' };
-  if (preferShotGroups && isGroupedByLink(rows)) return { grouping: 'shot' };
-  return { grouping: 'department', levels: rows };
+/** Fields a gantt of tasks can group by: the Task table's own groupable fields. `linkLabel` names the record the tasks belong to. */
+export function taskGroupFields(linkLabel: string, projectId: string | null) {
+  return (resolveTableConfig('Task', projectId)?.fields ?? [])
+    .filter((field) => !field.hidden && isGroupable(field.type) && !NOT_TASK_GROUPS.has(field.code))
+    .map((field) => ({ code: field.code, label: field.code === 'entityId' ? linkLabel : field.label }));
 }
 
 function compare(a: number | string, b: number | string) {

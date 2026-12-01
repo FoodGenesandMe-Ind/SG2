@@ -23,8 +23,6 @@ export const tablePlacements: TablePlacement[] = [
   { table: 'Person', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'PermissionSet', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'Template', scope: { level: 'company' }, folderId: 'f-studio' },
-  { table: 'PipelineStep', scope: { level: 'company' }, folderId: 'f-studio' },
-  { table: 'Department', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'Table', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'Bid', scope: { level: 'project', projectId: LMP }, folderId: 'f-lmp-budget' },
   { table: 'SubBid', scope: { level: 'project', projectId: LMP }, folderId: 'f-lmp-budget' },
@@ -78,7 +76,7 @@ export const pages: Page[] = [
       table: 'Task',
       filters: [
         { field: 'projectId', op: 'is', value: LMP },
-        { field: 'stepId', op: 'is', value: 'st-anm' },
+        { field: 'stage', op: 'is', value: 'animation' },
       ],
       columns: ['entityId', 'assigneeId', 'status', 'dueDate'],
     },
@@ -169,12 +167,21 @@ export const pages: Page[] = [
       filters: [{ field: 'projectId', op: 'is', value: LMP }],
       groupBy: 'sequenceId',
       sort: [{ field: 'code', direction: 'asc' }],
-      columns: ['image', 'code', 'status', 'description', 'frameIn', 'frameOut', 'totalFrames', 'dueDate', 'animationDue', 'assetIds'],
+      columns: ['image', 'code', 'status', 'description', 'frameIn', 'frameOut', 'totalFrames', 'dueDate', 'animationDue', 'sc-stage-approved', 'assetIds', 'assetStatus'],
     },
     columnSettings: {
       status: { statusDisplay: 'long' },
       totalFrames: { summary: 'sum' },
     },
+    summaryColumns: [
+      {
+        code: 'sc-stage-approved',
+        label: 'Tasks approved by Stage',
+        type: 'query',
+        pageColumn: true,
+        query: { via: ['Task.entityId'], field: 'status', summary: 'percentage', value: 'apr', splitBy: 'stage', detailFields: ['status', 'assigneeId'] },
+      },
+    ],
     cardSettings: {
       titleFields: ['code', 'status'],
       expandedFields: ['description', 'frameIn', 'frameOut', 'totalFrames', 'dueDate', 'assetIds'],
@@ -205,8 +212,8 @@ export const pages: Page[] = [
     query: {
       table: 'Task',
       filters: [{ field: 'projectId', op: 'is', value: LMP }],
-      groupBy: 'stepId',
-      columns: ['name', 'entityId', 'assigneeId', 'status', 'startDate', 'dueDate', 'bidDays', 'loggedDays', 'todos'],
+      groupBy: 'stage',
+      columns: ['name', 'entityId', 'stage', 'assigneeId', 'status', 'startDate', 'dueDate', 'bidDays', 'loggedDays', 'todos'],
     },
     columnSettings: { status: { statusDisplay: 'long' } },
     ganttSettings: { startField: 'startDate', endField: 'dueDate', zoom: 30 },
@@ -248,8 +255,8 @@ export const pages: Page[] = [
     cols: 2,
     widgets: [
       { id: 'w1', kind: 'pie', title: 'Shots by status', query: { table: 'Shot', filters: [{ field: 'projectId', op: 'is', value: LMP }] }, dimension: 'status', row: 1, col: 1 },
-      { id: 'w2', kind: 'heatmap', title: 'Task status by step', query: { table: 'Task', filters: [{ field: 'projectId', op: 'is', value: LMP }], groupBy: 'stepId' }, dimension: 'status', row: 1, col: 2 },
-      { id: 'w3', kind: 'bar', title: 'Bid vs logged days by step', query: { table: 'Task', filters: [{ field: 'projectId', op: 'is', value: LMP }], groupBy: 'stepId' }, dimension: 'loggedDays', row: 2, col: 1 },
+      { id: 'w2', kind: 'heatmap', title: 'Task status by stage', query: { table: 'Task', filters: [{ field: 'projectId', op: 'is', value: LMP }], groupBy: 'stage' }, dimension: 'status', row: 1, col: 2 },
+      { id: 'w3', kind: 'bar', title: 'Bid vs logged days by stage', query: { table: 'Task', filters: [{ field: 'projectId', op: 'is', value: LMP }], groupBy: 'stage' }, dimension: 'loggedDays', row: 2, col: 1 },
       { id: 'w4', kind: 'histogram', title: 'Versions per task', query: { table: 'Version', filters: [{ field: 'projectId', op: 'is', value: LMP }], groupBy: 'taskId' }, row: 2, col: 2 },
     ],
   },
