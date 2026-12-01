@@ -84,16 +84,22 @@ export function CardColumnsPicker({
     'flex h-full w-6 items-center justify-center text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent';
   return (
     <div className="flex items-center overflow-hidden rounded-md border border-line-strong text-sm" style={rowHeight}>
-      <span className="flex items-center gap-1 px-2 text-fg-subtle">
+      <span className="flex items-center gap-1 px-2 text-fg-subtle" title={`${countLabel}: ${columns} across`}>
         <Icon name="columns-3" size={13} /> Columns
       </span>
-      <button className={button} aria-label="Fewer columns" disabled={columns <= min} onClick={() => onStep(-1)}>
+      <button className={button} aria-label="Fewer columns"
+        title={columns <= min ? `Already at the fewest ${countLabel.toLowerCase()} (${min})` : `Show ${columns - 1} ${countLabel.toLowerCase()} across`}
+        disabled={columns <= min}
+        onClick={() => onStep(-1)}>
         <Icon name="minus" size={12} />
       </button>
       <span role="status" aria-label={countLabel} className="w-8 text-center font-medium tabular-nums">
         {columns}
       </span>
-      <button className={button} aria-label="More columns" disabled={columns >= max} onClick={() => onStep(1)}>
+      <button className={button} aria-label="More columns"
+        title={columns >= max ? `Already at the most ${countLabel.toLowerCase()} (${max})` : `Show ${columns + 1} ${countLabel.toLowerCase()} across`}
+        disabled={columns >= max}
+        onClick={() => onStep(1)}>
         <Icon name="plus" size={12} />
       </button>
     </div>

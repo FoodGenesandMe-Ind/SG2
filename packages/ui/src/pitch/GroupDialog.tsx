@@ -139,6 +139,180 @@ function LevelList({
 }
 
 /**
+ * Compact group and sort for Configure's preview header: two columns, each a stack of
+ * "Group by|Sort by [field] [direction] × +" rows. Plus adds another level in that column.
+ */
+export function CompactGroupSort({
+  levels,
+  fields,
+  sort,
+  sortFields,
+  onChange,
+  note,
+}: {
+  levels: GroupLevel[];
+  fields: GroupField[];
+  sort: GroupLevel[];
+  sortFields: GroupField[];
+  onChange: (levels: GroupLevel[], sort: GroupLevel[]) => void;
+  note?: string;
+}) {
+  const [groupDraft, setGroupDraft] = useState<DraftLevel[]>(() => levels.map(keyed));
+  const [sortDraft, setSortDraft] = useState<DraftLevel[]>(() => sort.map(keyed));
+  const levelsKey = orderOf(levels);
+  const sortKey = orderOf(sort);
+  useEffect(() => {
+    setGroupDraft(levels.map(keyed));
+    // Reload when the open view's saved grouping changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [levelsKey]);
+  useEffect(() => {
+    setSortDraft(sort.map(keyed));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sortKey]);
+
+  return (
+    <div className="flex flex-col gap-2 border-b border-line px-3 py-2">
+      {note && <p className="text-xs text-fg-subtle">{note}</p>}
+      <div className="grid grid-cols-2 gap-3">
+        <CompactLevelColumn
+          name="group"
+          label="Group by"
+          nextLabel="Then by"
+          rows={groupDraft}
+          fields={fields}
+          max={MAX_LEVELS}
+          onRows={(rows) => {
+            setGroupDraft(rows);
+            onChange(plain(rows), plain(sortDraft));
+          }}
+        />
+        <CompactLevelColumn
+          name="sort"
+          label="Sort by"
+          nextLabel="Then by"
+          rows={sortDraft}
+          fields={sortFields}
+          onRows={(rows) => {
+            setSortDraft(rows);
+            onChange(plain(groupDraft), plain(rows));
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function CompactLevelColumn({
+  name,
+  label,
+  nextLabel,
+  rows,
+  fields,
+  max,
+  onRows,
+}: {
+  name: string;
+  label: string;
+  nextLabel: string;
+  rows: DraftLevel[];
+  fields: GroupField[];
+  max?: number;
+  onRows: (rows: DraftLevel[]) => void;
+}) {
+  const used = new Set(rows.map((level) => level.field));
+  const unused = fields.filter((field) => !used.has(field.code));
+  const full = max !== undefined && rows.length >= max;
+  const canAdd = unused.length > 0 && !full;
+  const update = (key: string, change: Partial<GroupLevel>) => onRows(rows.map((row) => (row.key === key ? { ...row, ...change } : row)));
+  const add = () => {
+    if (!canAdd) return;
+    const next = unused[0];
+    if (next) onRows([...rows, keyed({ field: next.code, direction: 'asc' })]);
+  };
+  const addTitle = full ? 'Ten levels is the most' : unused.length === 0 ? 'Every field is already used' : `Add another ${name === 'group' ? 'grouping' : 'sort'} level`;
+
+  if (rows.length === 0) {
+    return (
+      <div className="flex min-w-0 items-center gap-1.5" data-level-list={name} aria-label={label}>
+        <span className="shrink-0 text-sm text-fg-muted">{label}</span>
+        <button
+          type="button"
+          className={`flex size-7 items-center justify-center rounded-sm ${canAdd ? 'text-accent hover:bg-row-hover' : 'cursor-default text-fg-subtle opacity-40'}`}
+          aria-label={addTitle}
+          title={addTitle}
+          disabled={!canAdd}
+          onClick={add}
+        >
+          <Icon name="plus" size={14} />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5" data-level-list={name} aria-label={label}>
+      {rows.map((level, index) => {
+        const options = fields.filter((field) => field.code === level.field || !used.has(field.code));
+        const last = index === rows.length - 1;
+        const fieldLabel = fields.find((field) => field.code === level.field)?.label ?? 'level';
+        return (
+          <div key={level.key} className="flex min-w-0 items-center gap-1.5">
+            <span className="w-16 shrink-0 text-sm text-fg-muted">{index === 0 ? label : nextLabel}</span>
+            <select
+              aria-label={index === 0 ? label : `${nextLabel} ${index}`}
+              className={`${control} min-w-0 flex-1`}
+              style={height}
+              value={level.field}
+              onChange={(event) => update(level.key, { field: event.target.value })}
+            >
+              {options.map((field) => (
+                <option key={field.code} value={field.code}>
+                  {field.label}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={`${fieldLabel} direction`}
+              className={`${control} w-28 shrink-0`}
+              style={height}
+              value={level.direction}
+              onChange={(event) => update(level.key, { direction: event.target.value as GroupLevel['direction'] })}
+            >
+              <option value="asc">Ascending</option>
+              <option value="desc">Descending</option>
+            </select>
+            <button
+              type="button"
+              className="flex size-7 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-danger"
+              aria-label={`Remove ${fieldLabel}`}
+              title={`Remove ${fieldLabel}`}
+              onClick={() => onRows(rows.filter((row) => row.key !== level.key))}
+            >
+              <Icon name="x" size={14} />
+            </button>
+            {last ? (
+              <button
+                type="button"
+                className={`flex size-7 shrink-0 items-center justify-center rounded-sm ${canAdd ? 'text-accent hover:bg-row-hover' : 'cursor-default text-fg-subtle opacity-40'}`}
+                aria-label={addTitle}
+                title={addTitle}
+                disabled={!canAdd}
+                onClick={add}
+              >
+                <Icon name="plus" size={14} />
+              </button>
+            ) : (
+              <span className="size-7 shrink-0" aria-hidden />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
  * The Group and sort editor without its dialog: grouping levels (up to ten) and, when sort fields are given, the sort
  * inside each group. Every change is reported at once.
  */

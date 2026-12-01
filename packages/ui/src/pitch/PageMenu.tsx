@@ -67,7 +67,7 @@ function SavePageDialog({
           <span className="w-16 text-fg-subtle">Folder</span>
           {personal ? (
             <span className="flex items-center gap-1.5 text-fg">
-              <Icon name="user" className="text-fg-subtle" /> Personal, in {levelLabel}
+              <Icon name="user" className="text-fg-subtle" /> My Pages, in {levelLabel}
             </span>
           ) : (
             <select aria-label="Folder" value={folderId} onChange={(e) => setFolderId(e.target.value)} className={input} style={height}>
@@ -98,7 +98,8 @@ function SavePageDialog({
 }
 
 /**
- * The View menu at the top right of a page. It turns dirty as soon as the user changes the layout
+ * The Page menu at the top right of a page. A page is a left-nav destination; its views (table, cards, and so on) are
+ * switched beside it. It turns dirty as soon as the user changes the layout
  * (columns, widths, view, sizes, display options); Configure opens every display option, and the save actions follow
  * the viewer's permissions.
  */
@@ -180,10 +181,14 @@ export function PageMenu({
         </span>
       )}
       <button
-        aria-label={dirty ? 'View has unsaved changes' : 'View saved'}
+        aria-label={dirty ? 'Page has unsaved changes' : 'Page saved'}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={dirty ? 'Unsaved changes. Click for options.' : 'No unsaved changes'}
+        title={
+          dirty
+            ? 'Page has unsaved changes. Click to configure, save, or revert this page and its views.'
+            : 'Page is saved. Click to configure this page and its views, or save a copy.'
+        }
         onClick={() => setOpen(!open)}
         className={`relative flex items-center gap-1.5 rounded-md border px-2 text-sm ${
           dirty ? 'border-warning text-fg' : 'border-line-strong text-fg-muted hover:text-fg'
@@ -191,14 +196,14 @@ export function PageMenu({
         style={height}
       >
         <Icon name={dirty ? 'file-pen-line' : 'file-check'} className={dirty ? 'text-warning' : ''} />
-        View
+        Page
         {dirty && <span className="size-1.5 rounded-full bg-warning" aria-hidden />}
       </button>
 
       {open && (
         <div
           role="menu"
-          aria-label="View options"
+          aria-label="Page options"
           className="absolute top-full right-0 z-40 mt-1 flex w-72 flex-col rounded-md border border-line-strong bg-surface-raised p-1 text-fg"
           style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
         >

@@ -1,86 +1,176 @@
-1. The UI is organized around this fundamental heirarchy, with some 'system' Tables, notes below (Company, Projects, Users, etc) and with client-created [custom tables], and in most cases we will have some system tables the live on the same heirarchical level (e.g. Company>Projects>Shots)
+# Expectations — Fundamentals
 
-- Company is at the top level example "Disney", etc., e.g. there is one company per URL / client and it is the one table that clients don't/can't customize
-- Company>Events
-  Company>Projects (e.g. "Toy Story 9", "Monsters, Inc. 11", "Finding Nemo, Jr.")
-- Company>Assets
-- Company>Users
-- Company>Templates
-- Company>Permissions (we start with some template permissions but these can be customized by clients, and/or they can create their own permissions)
-- Company>[Custom Tables] (e.g. "Issues", "Documentation", etc.)
-- Company>Projects>Shots, Assets, Departments, Steps, Phases, Versions, Tasks, Notes
-- Company>Projects>[Custom Tables] (e.g. "Experimental Table", or "Quarks", or "Marketing Campaign", or "Reels")
+Stream-of-thought requirements for the platform. Organized for reading, not rewritten into a different product. Build order lives in [roadmap.md](roadmap.md); architecture decisions in [architecture.md](architecture.md).
 
-2. The Projects level is where clients can create projects, each with distinct pipeline _types_, e.g. film, animation, manga, design, video games, etc. We have several pipleline-type templates that they can use to start with, or they can create their own, new, pipeline types. Important note: some templates will use a common table, like Shots, in different ways per project, for example in project "Nemo" the Shots table utilized a system drop-down selection field called 'Status' (even though it is a system field, it can be customized) with valid values of "Not Ready", "Ready to Start", "In Story", "In Layout", "In Animation", "In Comp/Light", and "Final"; while in project "Pirates" they only want "Ready to Start", "In Progress", and "Final Render Complete". In each, the statuses represent progress in each respective pipeline.
+---
 
-3. Related to above, there is a robust ability for the app to hide and show database fields and their nuances based on the project, template, and permissions. So we need a robust platform that tracks a lot of 'meta' data about the tables/fields/data.
+## 1. Hierarchy: Company → Projects → everything else
 
-4. The primary Navigation uses a Left Navigation tree structure based on heirarchy described here. Fundamental to this is the client's ability to create as many new Navigation destinations, or 'Saved Pages' as they like, and so the Nav needs a little intelligence: e.g. I create a new Saved Page where I specify I want to see all Shots across all projects, grouped by project -- upon creation, this should show up at the Company (above Project) level since it contains information about multiple, or all, projects. Later on, I can go into the Page Settings and adjust my query/filter settings, and If I narrow it to one project, that Page moves inside the Project
+The UI is organized around this hierarchy. Some tables are **system** (Company, Projects, Users, etc.); clients can also create **custom tables**. System tables often live at the same level as custom ones (e.g. Company > Projects > Shots).
 
-5. Continuation of 4 above: Clients can create 'folders' in the Nav that help them organize all the Pages that get built up -- a folder can only accept Pages in the same heirarchy: no breaking rules and putting one Project page inside a folder of a different project!
+- **Company** is the top level (e.g. "Disney"). One company per URL / client. It is the one table clients don't / can't customize.
+- Company > Events
+- Company > Projects (e.g. "Toy Story 9", "Monsters, Inc. 11", "Finding Nemo, Jr.")
+- Company > Assets
+- Company > Users
+- Company > Templates
+- Company > Permissions (we ship template permission sets; clients customize them and/or create their own)
+- Company > [Custom Tables] (e.g. Issues, Documentation)
+- Company > Projects > Shots, Assets, Departments, Steps, Phases, Versions, Tasks, Notes
+- Company > Projects > [Custom Tables] (e.g. Experimental Table, Quarks, Marketing Campaign, Reels)
 
-6. We embrace that clients want customizable colors and status names and icons, conditional colors (turn the bg of the shot row red if the due date is in the past), calculated columns, (the animation due date is the shot due date minus 4 weeks; or the 'total budget' field = the sum of three other fields; or the 'total bid' field = (the sum of all sub-bids) \* markup). We also have columns that can be configured to show summary data like 'sum', and 'avg' on numberic fields.
+---
 
-7. We embrace that pipleines are deeply integrated with other business logic and so our API is extremely robust, and key to that is our Event table, that tracks _every single thing_ that happens in the pipeline, knowing that clients rely on that to trigger other processes.
+## 2. Projects, pipeline types, and layered configuration
 
-8. We embrace that production management (accountants, producers, 3rd party funders, studio executives, etc.) is going to need robust tools of their own to produce budgets, bids, progress reports, etc. We need to be really really sophisticated in how we allow the pipelines to be artist-centric, but at the same time give production management the numbers, stats, and scheduling/reporting/budgeting tools that they need.
+Projects are where clients create work, each with a distinct pipeline **type**—film, animation, manga, design, video games, etc. We ship several pipeline-type templates to start from, and clients can create their own.
 
-9. We have some basic staples in our UI that the app uses:
+Same system table, different meaning per project: in "Nemo" the Shots Status field (system, but customizable) might be Not Ready → Ready to Start → In Story → In Layout → In Animation → In Comp/Light → Final; in "Pirates" they only want Ready to Start, In Progress, and Final Render Complete. Statuses represent progress in *that* pipeline.
 
-- a 'table' Page view, which is data dense and pretty much a table view, and limited to one table
-- a 'card' page view that can be flipped to from any table view, and it will display the data inside a collapsible widget, with more UI customizations available like which fields show in the title when collapsed, and what shows up with uncollapsed
-- a 'dashboard' page that is configured to have x number of rows and columns and inside each users can select from the widget library which types of widgets to configure and display (e.g. pie charts, heat maps, histograms, bar charts, etc.)
+Related: the app must hide/show fields and their nuances based on project, template, and permissions. That means a robust platform that tracks a lot of **meta** about tables, fields, and data—not hard-coded screens.
 
-10. We have all the usual field types, common in postgres, _and_ some specialized field types: query fields, calculated fields, Status fields (long display: "In Progress", a short display: "IP", and an icon that can be customized) and we have the concept of a "pipeline" which is stages/phases/steps/Departments that Shots or Assets (or other) go through. Different companies will want to use familiar names, we don't care... At the core a "pipeline" is just a series of Tasks organized in 'Steps' or 'Pipeline Steps', and sometimes they have two layers of organization, e.g. the "Shot Finaling" is a Department, around which an animation studio is organized (Shot Finaling has Manager, a Coordinator, etc.) but within this Department is where the pipeline steps of 'Sandbox', Lighting, Compositing, VFX, and Simulation all get scheduled, tracked, and completed. Sometimes a depart has only one step, for example 'Animation' department, may only schedule and track the step of 'Animation'. We accomodate this.
+---
 
-11. Specialized "Notes" tables. We have a system table called Notes, that is just what is sounds like: an email-like note (that users can subscribe to and get them also sent to their email). All users have an inbox with notes
+## 3. Navigation, Saved Pages, and folders
 
-12. Notifications: users have a robust notification where they can manage notification subscriptions to certain key things. At the most basic level, a note addressed to a person always shows up in their inbox, where it is just like an email, it is read or unread, we have basic meta data: who is is from, when it was timestamped, and if it was regarding something in production (e.g. a director note on an asset) we see a link to that thing. Notes also have their own set of statuses and when I get a note it is by default open and does not get closed until I close it manually. Notes are threaded just like emails and go back and forth. my inbox supports a gmail-like ability, so it is familiar (e.g. I can create smart folders to store different types of notes, e.g. by status, or by label, or by type )
+Primary nav is a **left navigation tree** from the hierarchy above. Clients create as many destinations—"Saved Pages"—as they like, and the nav needs a little intelligence:
 
-13. More about Tasks: Tasks can be displayed as a gantt chart, Tasks can have Sub-Tasks, and both Tasks and Sub-Tasks can have 'To Do' lists. The data model allows Tasks and Sub Tasks to be assigned to individuals, but a 'To Do' list is more freeform with a simple binary checkbox to indicate if it is done or not, but with a Task-level summary of open 'To Do' items.
+- I create a Saved Page of all Shots across all projects, grouped by project → it lands at the **Company** level (above Project), because it spans multiple/all projects.
+- Later I narrow the query to one project in Page Settings → that page **moves inside** that Project.
 
-14. Themes. We will have several themes out of the box, knowing that artists prefer a very different, usually dark view, where management, producers, etc. prefer a light theme. Rule: each user can toggle their theme at will, and each theme has a light/dark toggle. BUT - we want the app to offer a 'theme designer' that allows companies to create their own themes/pick their own color scheme. Our themes ship and don't get changed, but companies can add to this (either starting from a copy of one of our themes, or start with a blank slate and pick each color one by one).
+Clients can also create **folders** to organize pages. A folder only accepts pages in the same hierarchy—no putting one project's page inside another project's folder.
 
-15. More about Table types and options:
+Every user gets a default company permission that enables **Inbox**, **Tasks**, **Timecards**, and **My Pages** in the left nav.
 
-- Tasks (including Sub tasks, which are also task, but the have a link in a field called 'Parent Task')
-- Tables where has_tasks = true (Shots, Assets, determined per project)
-- Tables where has_tasks = true and has_steps = true (Shots and Assets in some projects)
-- Tables where has_tasks = true and has_steps = true and has_departments = true (Shots and Assets in some projects)
-- Tables that are threaded (Issues, Notes)
-- Tables where has_timecards = true (Timecard time can be logged agains these Tables, and they show up as 'Time Logged', in total hours, and if you click into the hyperlinked number you get a modal popup with a table view of the timecard records)
+---
 
-16. Detail Pages. A 'Detail Page' is an entire page dedicated to one record. These detail pages come templated in different flavors:
+## 4. Fields, statuses, formulas, queries, and formatting
 
-- the detail page of a record from a Threaded Table (Notes. Issues. looks like gmail, a conversation)
-- the detail page of a record from a Table where has_tasks = true (Shots. Assets. has a gantt tab)
-- Even though we present a template, users can adjust: add or remove tabs, right+click in the header to hide/show fields
+We embrace that clients want customizable colors, status names, and icons; conditional colors (shot row bg red if due date is past); calculated columns (animation due = shot due minus 4 weeks; total budget = sum of three fields; total bid = sum of sub-bids × markup); and summary columns (sum, avg on numeric fields).
 
-17. Traversing links in the UI. An important power-feature is the ability to display fields, related to the current record/table by tracing through relationships.
+**Field types:** all the usual Postgres-ish types, **plus** specialized ones—query fields, calculated fields, Status fields (long: "In Progress", short: "IP", plus a customizable icon).
 
-18. Issues and Notes can be linked to many different entities. This is configurable by project. For example in my animation project, I want the note's 'link' field to be able to link to Tasks, Versions, Shots, Assets, People, Sequences and Departments. In another Teaser/Trailer project, I just want Notes to be able to link to Tasks. So this 'Link' field is very special, _and_ it can have many links. I also may have a Dev project where I want Issues to only be linked to Features or Bugs. You get the idea...
+**Query fields:** e.g. on Shot, "Finished Props" = linked Assets of type Prop with status Finished; or "Latest Version" = latest linked Version (or a hyperlinked count). Scope can be per-page (saved with the view), per-project, or per-company. Placeholder: computed on the fly (not stored rows), but **exportable and available via the API**—the API runs the same query-on-the-fly rather than making scripts rebuild it.
 
-19. Admins can allow users to "Follow" things. Our Animation default will allow users to "Follow" Shots and Assets.
+**Conditional formatting:** users with permission add ordered rules (order wins when rules overlap). Pick a field → operator → value (or another field). Example: Due Date ≤ Today → font red; also bg / border. After you pick the field, options narrow sensibly—dates get Today / Today + 7; statuses offer only that field's values (Status = Final).
 
-20. Conditional formatting of displayed records allows users with permissions to create formats based on conditions. Multiple conditions can be added; where the conditions are not mutually exclusive the order of condition decides the format. In the condition form, I pick a field, then a relational operator, and then define a value, or pick another value. For example, I define a condition: "Due Date", "<=" "Today"; and for the formatting I pick "font" becomes "red".  
-    I can also make bg or border formats. After I select the first field, my options are smartly narrowed to what makes sense -- e.g. If I select a date field I need date options and tokens like "Today" or "Today + 7", or If I select a 'status' field, I then can pick from that fields list of values only so I can do things like "Status" = "Final".
+**Tokens** are everywhere in queries, filters, and permissions: e.g. `assigned_to` is `current_user`, or `link` is `current_shot`, …
 
-21. Template Builder: Company admins have a special top-level module called 'Template Builder' -- used to build different workflows for all types of teams / indies everywhere. Need to organize yourself? Need to build a cabin? To organize a charity drive? To collect stamps? Need to shoot an indie live action film? Need to track budgets? Need to track outsourced contractors? Need to build a tract of homes? At the Template Builder level AI agents, in a side panel, Cursor-style, will help you by asking you a series of questions: "Give me a summary of what you are building, and a high level description of your workflow" The agent then dives deeper with the interview, knowing that some first timers will be describing things in their terms, while other advanced users will be very specific about the tables and relationships they want. The Agent then builds a flow chart (optional, advanced users can skip) and then a full-blow template project with some dummy-data, and continues to iterate with the user until the tempate is right, and all the while the template can be saved as a 'draft', it can be deleted, etc. When the user approves, it gets promoted into the official Templates section of the left nav.
+**Relationships are two-way.** If a Task links to a Shot, Shot automatically gets a Tasks field with hyperlinked tasks. Any relationship (one-to-one, one-to-many, many-to-many) shows up on both sides.
 
-or a thing that we have descriptions of in the absract: a agent (who is an expert in all things, and knows every last tool and piece of tech/code we have) interviews me and then asks me some key questions, and then pitches a workflow, when we accept, the agent creates the template inside the app, and we use it.. and then we can give the agent feedback on what is working / not working. Every template has to have dummy data so that is seems real and gives me something to really work with to pressure test how it holds up. If I describe a workflow that can't be accomodated, the Agent can submit feature requests.
+**Traversing links in the UI** is a power feature: display fields related to the current record by walking relationships.
 
-22. Kanban view. The Kanban view will display records in columns, the default will be to display by status, but this can be configured to be any other field that is eligble: exclude plain text, id fields, but allow linked fields (e.g. sort Tasks by Sequence, or sort Shots by department, or sort Tasks by assignee, or sort Issues by Type). The records will by default be displayed in configurable cards, just like card view, and will also feature the same card component: "columns - 4 + " in the header which will determine the number of columns visible, and if the number of columns is more (e.g. there are 10 status and by default it sorts by status) then we have left and right indicators "<" and ">" (but icons, not the text chars - those are just for descriptive purposes in this doc) so that users can still move left and right in the kanban view.
+**UUIDs** are used strategically.
 
-23. Timecards. This app will offer a robust and top-of-class time card module. It is customizeable and will allow company admins to create time card rules based on unions, contracts, multiple unions on the same project (E.G. editors, voice actors, actors, stage crew, etc. all have different rules) and the company employees can log time towards assigned tasks and other approved activities (sick, vacation, etc.). Time card sophitication includes turnaround time, breaks, total hours per week, special rules for when overtime kicks in, 1.5x OT or 2x OT, holdiday OT, violation flagging, etc. etc., and artists will have an intelligent time card that is almost pre-filled for them, waiting for their approval, based on knowing where they were working in the app. Managers or salaried employees will also have a smart time card that intelligently infers their timecard (they get a salary, but most companies still want to know where to allocate their costs)... Placeholder (TBD) is that timecard data is a table of its own, becuase most companies will want an easy way to export all timecards for a period. We will have a robust tool for payroll departments to manage each payroll period: who has not completed their timecard? How much time before payroll gets processed and who needs to get a critical alerts? We will build / make possible integrations with intuit, adp, etc., all major payrol processing companies, and we will also build our own payroll processing module for companies who want to process their own (this will not be a service like ADP, but rather the tools that allow companies to 'roll their own' payroll, but we make it just as easy as paying ADP). Our timecard UI is highly interactive, visually pleasing, and graphical rather than the normal table of times and numbers.. of course you can flip the view to that if you like (which managers will want to do). After a timecard is approved, it is locked and cannot be edited unless first unlocked; and once payroll is processed it cannot be unlocked -- any mistakes that were made must be made up for in future payroll periods.
+---
 
-24. Budgets and Actuals. Managers and Producers can budget in fields that are hidden from non-management, they can budget in dollars, hours, weeks, or all of the above. They get 'actuals', or costs to date from timecards.
+## 5. Pipelines, table traits, and Tasks
 
-25. Ability to 'lock' records. Users with appropriate permission can 'lock' any row: every table has a lock as a default field, and those with permissions can 'lock' records, and they can only be 'unlocked' by someone with permissions. A timecard that gets processed through a payroll cannot be unlocked, this is a 'system lock', or 'locked by sytem'.
+Different companies will use familiar names for stages / phases / steps / departments—we don't care. At the core a **pipeline** is a series of Tasks organized in Steps (Pipeline Steps), sometimes with a second layer of Departments. Example: "Shot Finaling" is a Department (manager, coordinator, …) that contains steps Sandbox, Lighting, Compositing, VFX, Simulation. Sometimes a department has only one step (Animation department → Animation step). We accommodate both.
 
-26. Two way street visibility of relationships: if a relationship, or 'link' exists, e.g. a Task is linked to a Shot, we automagically see a field on Shot called 'Tasks' that has a list of hyperlinked shots. General rule: any relationship field of any type (one to one, one to many, many to many) shows up in both places.
+**Table traits** (can differ per project):
 
-27. Modules. We have a FINANCE module that can be enabled by a company admin. This module allows the finance team to access a separate module with its own left NAV -- same UI and same functionality, but the workflow is very different and organized for a different team. Note: users can have permissions to both the regular left nav, or 'Production' view, and also access to the 'Finance' view. User toggle by clicking on their user icon in the upper right and switching views. The Finance module will have access to the Production tables, and can bring those Tables into their view, but no Finance tables can be seen from Production. Finance can create new fields on Production tables, but those but Finace tables -- like the general ledger -- will be firewalled in a top-of-class way, such that even big companies will have confidence that no confidential data will leak into the Production view. From the finance module the finance team: manages payroll, manages timecards (making rules for the different unions and classes of employees) manages the books, processes timecards, keeps track of HR confidential things like benefits, pay rates, etc.
+- **Tasks** — including sub-tasks (also tasks, with a Parent Task link)
+- `has_tasks = true` — e.g. Shots, Assets
+- `has_tasks` + `has_steps` — Shots/Assets in some projects
+- `has_tasks` + `has_steps` + `has_departments` — larger productions
+- **Threaded** — Issues, Notes
+- `has_timecards = true` — time can be logged against these; show Time Logged as hyperlinked total hours → modal of timecard rows
 
-28. Migration Assistant. Many potential clients will be overwhelmed by the real anxiety of switching so we will have an AI agent-assisted migration that is very well thought out: the agent will ask for the existing schema, or access to an api to thoroughly map a plan for migration, then the agent will migrate data and QA check for control numbers that match, and then suggest a QA process for new studios, and then run both systems in parallel, making our software a slave that gets updates in real time, and then once comfortable, clients can 'switch over' and make the new system the master, with the option of keeping the old system as the slave if they like.
+**Tasks:** Gantt display; sub-tasks; both can have freeform To Do checklists (binary done/not) with a task-level summary of open items. Tasks and sub-tasks assign to people; to-dos are lighter-weight.
 
-29. QUERY FIELDS. Users can create new fields on any visible table, including a 'query' field, where they can do things like: create a new field on a Shot called "Finished Props" that is a query-field that shows all linked Assets of type 'Prop' that have a status of 'Finished'. These fields can be per-page, and saved with the view, or can be per project, or per company. Placeholder: these are calculated on the fly, so they are not realy data in the database, however we do want those values to be exportable, and accessible via the API, so we want the API to be sophisticated enough to do the same query-on-the-fly and return results, rather than demanding the script to reproduce the same query.
+---
+
+## 6. Page views and Detail Pages
+
+**Staple page views:**
+
+- **Table** — dense, one table
+- **Card** — flip from table; collapsible widgets; configure which fields show collapsed vs expanded
+- **Kanban** — columns default by status, or any eligible field (not plain text / ids; linked fields ok—Tasks by Sequence, Shots by department, Tasks by assignee, Issues by Type). Cards like card view; column-count control in the header; if there are more columns than fit, left/right scroll affordances (icons)
+- **Dashboard** — configured rows × columns; each cell picks a widget (pie, heat map, histogram, bar, …)
+
+**Detail Page** = whole page for one record. Flavors:
+
+- Threaded table (Notes, Issues) → Gmail-like conversation
+- `has_tasks` table (Shots, Assets) → includes a Gantt tab
+
+Templates are starting points: users add/remove tabs, right-click header to hide/show fields.
+
+**Follow:** admins can allow users to Follow things. Animation default: Follow Shots and Assets.
+
+---
+
+## 7. Notes, inbox, and notifications
+
+**Notes** are a system table—email-like notes users can subscribe to (and get by email). Everyone has an inbox.
+
+Notes addressed to you always land in the inbox: read/unread, from, timestamp, and if it's about production (director note on an asset) a link to that thing. Notes have their own statuses; a new note starts open and stays open until you close it. Threaded like email. Inbox is Gmail-familiar—smart folders by status, label, type, etc.
+
+**Link field on Notes / Issues** is special: multi-link, and which entity types are allowed is **configurable per project**. Animation project: Tasks, Versions, Shots, Assets, People, Sequences, Departments. Teaser/Trailer: just Tasks. Dev project: Issues only to Features or Bugs. You get the idea.
+
+**Notifications:** robust subscription management for key events, on top of the always-on "addressed to me → inbox" rule.
+
+---
+
+## 8. API and the Event table
+
+We embrace that pipelines are deeply wired into other business logic, so the **API is extremely robust**. Key to that is the **Event table**: it tracks *every single thing* that happens in the pipeline, because clients rely on it to trigger their own processes.
+
+---
+
+## 9. Production management, budgets, and scheduling
+
+Production management (accountants, producers, third-party funders, studio executives, …) needs real tools—budgets, bids, progress reports, scheduling. We have to be really sophisticated about keeping pipelines **artist-centric** while still giving production the numbers, stats, and scheduling / reporting / budgeting they need.
+
+**Budgets and actuals:** managers and producers budget in fields hidden from non-management—dollars, hours, weeks, or all of the above. Actuals / costs to date come from timecards.
+
+**Scheduling (core):** Gantt, task dependencies, basic resource views—already in the staples above.
+
+**Scheduling (enhanced) — Footage Charts:** like Disney / Pixar footage charts (Nephi pioneered sophisticated ones at Pixar/Disney; still used there and at places like Illumination). A detailed plan where each step depends on both **staffing** and **output from previous steps**. **Inventory** is key—no inventory to work on is bad; people sit idle. Inputs are staffing assumptions and that staff's productivity. A series assumes faster output; a big-budget feature assumes lower productivity and higher quality. Full build breakdown: [roadmap.md](roadmap.md) §5.1.1.
+
+---
+
+## 10. Timecards, locks, and the Finance module
+
+**Timecards** — robust, top-of-class, customizable. Company admins define rules from unions / contracts; multiple unions on one project (editors, voice actors, actors, stage crew, …) with different rules. Employees log time to assigned tasks and approved activities (sick, vacation, …). Sophistication: turnaround, breaks, weekly totals, OT kick-in (1.5× / 2×), holiday OT, violation flagging, etc.
+
+Artists get an intelligent timecard almost pre-filled from where they were working in the app, waiting for approval. Managers / salaried folks get a smart card that infers allocation (salary, but companies still want cost allocation). TBD: timecards as their own table for easy period export. Payroll-period console: who hasn't finished? how close to process? who needs a critical alert? Integrations with Intuit, ADP, and other major processors; also tools for studios that want to **roll their own** payroll (not an ADP service—just make rolling your own as easy). UI is highly interactive and graphical; flip to classic table when managers want it.
+
+**Locks:** every table has a lock field. Permissioned users lock/unlock rows. After approval a timecard locks; after payroll it gets a **system lock** and cannot be unlocked—fixes go into future periods.
+
+**Finance module** (optional, company admin enables): separate left nav / workflow for finance—same UI primitives, different job. Users with both Production and Finance access toggle from the user menu (upper right). Finance can see and pull in Production tables; **no Finance tables appear in Production**. Finance can add fields onto Production tables, but Finance-only data (general ledger, benefits, pay rates, …) is firewalled top-of-class so big companies trust that nothing confidential leaks into Production. From Finance: payroll, timecard rules, books, processing, HR-sensitive stuff.
+
+---
+
+## 11. Themes
+
+Several themes out of the box—artists usually want dark; management / producers usually want light. Each user toggles theme at will; each theme has a light/dark toggle. Plus a **theme designer**: companies create their own (fork a shipped theme, or blank slate color-by-color). Shipped themes don't get overwritten; companies add to the set.
+
+---
+
+## 12. Template Builder (AI)
+
+Company admins get a top-level **Template Builder** for workflows of every kind—organize yourself, build a cabin, charity drive, stamp collection, indie live-action, budgets, outsourced contractors, tract of homes, you name it.
+
+Cursor-style agent in a side panel interviews you: "Give me a summary of what you're building and a high-level description of your workflow." It goes deeper—first-timers speak in their terms; advanced users name tables and relationships. Then: optional flowchart (advanced users can skip) → full template project with **dummy data** → iterate until it's right. Drafts, delete, promote into official Templates in the left nav when approved.
+
+Same idea in the abstract: an agent who knows every tool we have interviews you, pitches a workflow, builds it in-app, you use it and give feedback. Dummy data is mandatory so it feels real and you can pressure-test it. If the workflow can't be accommodated yet, the agent can submit feature requests.
+
+---
+
+## 13. Migration Assistant (AI)
+
+Switching tools is scary. AI-assisted migration: ask for existing schema or API access → map a plan → migrate → QA control numbers → suggest a studio QA process → run both systems in parallel with us as **slave** receiving live updates → when comfortable, cut over to us as **master**, optionally keeping the old system as slave.
+
+---
+
+## 14. Wikis and Agents
+
+**Company and project wikis** (.md? TBD): admins spell out rules and protocols. Each company (and each project) does things differently. The in-app Agent is context-sensitive—if I ask for timecard help, it steers me in ways that match the relevant wiki. Yay.
+
+**Local / air-gapped installs** should still get an Agent panel—TBD how. Ship local agents that get smarter from local data, with VPN-style updates?
+
+**Bring your own agent:** clients use preferred agents and existing subscriptions; we also offer in-app agents with Auto mode or pick-a-major-provider, all with transparent pricing. Shared brain / free agent / BYOA / MCP plan: [App_Brains_and_Agents_plan.md](App_Brains_and_Agents_plan.md) (roadmap Phase 7).
+
+**Voice:** help studios with quick voice-over / voices (connected tech or in-app). Integral: employees use their own voice (or voice models), and agents create / manipulate lines with that voice—"that line is perfect but needs to be half a second faster," or "almost perfect, just a little more raspiness for this character."

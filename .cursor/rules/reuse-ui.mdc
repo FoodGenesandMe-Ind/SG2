@@ -1,0 +1,13 @@
+---
+description: Reuse established UI/UX; green flash on save; list anything new
+alwaysApply: true
+---
+
+# Reuse established UI
+
+Full detail: [AGENTS.md](../../AGENTS.md).
+
+- Prefer existing patterns in `packages/ui` and Approved `design/registry.md` entries. Do not invent a second way to do something we already do.
+- Successful inline saves use the green flash (`.sgp-cell-flash` + `--sgp-color-success`), same as Configure page rename and cell edit.
+- Renames in modals (page, table, permission, and similar): plain text until an explicit Edit link (“Edit Page name”, “Edit Table name”, …); Keep / Enter / blur to keep; Escape cancel; green flash on keep. Never show an editable field until Edit is clicked.
+- If you must guess a new pattern, tell Nephi and list what is new.

@@ -49,6 +49,11 @@ export function groupingLabel(levels: GroupLevel[] | undefined, labelOf: (field:
   return (levels ?? []).map((level) => labelOf(level.field)).join(', ');
 }
 
+/** Stable key for expand/collapse state: grouping fields only, not which groups currently have rows. */
+export function groupingResetKey(levels: GroupLevel[] | undefined) {
+  return (levels ?? []).map((level) => `${level.field}:${level.direction}`).join('\n') || 'flat';
+}
+
 /** Fields a gantt of tasks can group by. `linkLabel` is Shot or Asset, the record the tasks belong to. */
 export function taskGroupFields(linkLabel: string) {
   return [
@@ -81,7 +86,14 @@ function compare(a: number | string, b: number | string) {
   return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
-/** Stack records by each level in order. Empty levels mean no groups. A blank value is its own group, named None, and sorts last when ascending. */
+/** Drop groups (and nested children) that have no records. Empty groups are never shown. */
+export function omitEmptyGroups<T>(groups: DataGroup<T>[]): DataGroup<T>[] {
+  return groups
+    .map((group) => ({ ...group, children: omitEmptyGroups(group.children) }))
+    .filter((group) => group.rows.length > 0);
+}
+
+/** Stack records by each level in order. Empty levels mean no groups. A blank value is its own group, named None, and sorts last when ascending. Groups with no records are omitted. */
 export function groupByLevels<T>(
   items: T[],
   levels: GroupLevel[],
@@ -100,17 +112,19 @@ export function groupByLevels<T>(
   }
   const sorted = [...map.values()].sort((a, b) => compare(a.bucket.sort, b.bucket.sort) || a.bucket.label.localeCompare(b.bucket.label));
   if (level.direction === 'desc') sorted.reverse();
-  return sorted.map(({ bucket, items: rows }) => {
-    const id = `${parentId}${level.field}:${bucket.key}`;
-    return {
-      id,
-      label: bucket.label,
-      detail: bucket.detail,
-      depth,
-      rows,
-      children: groupByLevels(rows, rest, valueOf, `${id}/`, depth + 1),
-    };
-  });
+  return omitEmptyGroups(
+    sorted.map(({ bucket, items: rows }) => {
+      const id = `${parentId}${level.field}:${bucket.key}`;
+      return {
+        id,
+        label: bucket.label,
+        detail: bucket.detail,
+        depth,
+        rows,
+        children: groupByLevels(rows, rest, valueOf, `${id}/`, depth + 1),
+      };
+    }),
+  );
 }
 
 export function allGroupIds<T>(groups: DataGroup<T>[]): string[] {
@@ -130,13 +144,29 @@ export function idsAtDepth<T>(groups: DataGroup<T>[], depth: number): string[] {
   return ids;
 }
 
-/** Open ids. Resets when resetKey changes, so a new grouping starts expanded. */
-export function useOpenSet(ids: string[], resetKey: string) {
-  const [open, setOpen] = useState(() => new Set(ids));
-  const prev = useRef(resetKey);
-  if (prev.current !== resetKey) {
-    prev.current = resetKey;
-    setOpen(new Set(ids));
+/**
+ * Open ids for groups or cards. Resets only when resetKey changes (e.g. grouping fields),
+ * so filtering the page does not wipe expand/collapse. Newly seen default-open ids are adopted
+ * without clearing ids the user already toggled.
+ */
+export function useOpenSet(defaultOpenIds: string[], resetKey: string) {
+  const [open, setOpen] = useState(() => new Set(defaultOpenIds));
+  const prevKey = useRef(resetKey);
+  const seenDefaults = useRef(new Set(defaultOpenIds));
+  if (prevKey.current !== resetKey) {
+    prevKey.current = resetKey;
+    seenDefaults.current = new Set(defaultOpenIds);
+    setOpen(new Set(defaultOpenIds));
+  } else {
+    const fresh = defaultOpenIds.filter((id) => !seenDefaults.current.has(id));
+    if (fresh.length > 0) {
+      for (const id of fresh) seenDefaults.current.add(id);
+      setOpen((current) => {
+        const next = new Set(current);
+        for (const id of fresh) next.add(id);
+        return next;
+      });
+    }
   }
   const toggle = (id: string, event?: { metaKey: boolean; ctrlKey: boolean }, allIds?: string[]) => {
     if (event && (event.metaKey || event.ctrlKey) && allIds) {

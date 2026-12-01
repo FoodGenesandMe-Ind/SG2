@@ -4,10 +4,14 @@ const LMP = 'prj01';
 const TSR = 'prj02';
 
 /**
- * User-created folders. The Personal folder (every level) and the Multi-project pages folder
+ * User-created folders. My Pages (every level) and Multi-project pages
  * (Company level) are system folders built by the navigation, so they are not listed here.
+ * Inbox, Tasks, and Timecards are system destinations, also built by the navigation.
  */
 export const folders: Folder[] = [
+  { id: 'f-wiki', name: 'Company Wiki', scope: { level: 'company' } },
+  { id: 'f-assets', name: 'Asset Library', scope: { level: 'company' } },
+  { id: 'f-company-pages', name: 'Company Pages', scope: { level: 'company' } },
   { id: 'f-studio', name: 'Studio admin', scope: { level: 'company' } },
   { id: 'f-lmp-production', name: 'Production', scope: { level: 'project', projectId: LMP } },
   { id: 'f-lmp-review', name: 'Review', scope: { level: 'project', projectId: LMP } },
@@ -16,9 +20,12 @@ export const folders: Folder[] = [
 
 /** Tables appear directly in the navigation; clients may file them into folders like pages. */
 export const tablePlacements: TablePlacement[] = [
+  { table: 'Person', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'PermissionSet', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'Template', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'PipelineStep', scope: { level: 'company' }, folderId: 'f-studio' },
+  { table: 'Department', scope: { level: 'company' }, folderId: 'f-studio' },
+  { table: 'Table', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'Bid', scope: { level: 'project', projectId: LMP }, folderId: 'f-lmp-budget' },
   { table: 'SubBid', scope: { level: 'project', projectId: LMP }, folderId: 'f-lmp-budget' },
 ];
@@ -83,7 +90,6 @@ export const pages: Page[] = [
     view: 'table',
     ownerId: 'p04',
     shared: true,
-    folderId: 'f-studio',
     query: { table: 'Issue', filters: [{ field: 'status', op: 'is_not', value: 'closed' }] },
   },
   {
@@ -93,6 +99,7 @@ export const pages: Page[] = [
     view: 'thumb',
     ownerId: 'p02',
     shared: true,
+    folderId: 'f-assets',
     query: {
       table: 'Asset',
       filters: [
@@ -103,14 +110,27 @@ export const pages: Page[] = [
     cardSettings: { titleFields: ['name', 'status'], expandedFields: ['code', 'description'] },
   },
   {
-    id: 'pg-people',
-    name: 'People',
+    id: 'pg-wiki-home',
+    name: 'Wiki home',
+    type: 'dashboard',
+    ownerId: 'p01',
+    shared: true,
+    folderId: 'f-wiki',
+    rows: 1,
+    cols: 1,
+    widgets: [
+      { id: 'w1', kind: 'number', title: 'Open issues', query: { table: 'Issue', filters: [{ field: 'status', op: 'is', value: 'open' }] }, row: 1, col: 1 },
+    ],
+  },
+  {
+    id: 'pg-company-handbook',
+    name: 'Studio handbook',
     type: 'table',
     view: 'table',
     ownerId: 'p01',
     shared: true,
-    folderId: 'f-studio',
-    query: { table: 'Person', filters: [], groupBy: 'department' },
+    folderId: 'f-company-pages',
+    query: { table: 'Issue', filters: [{ field: 'status', op: 'is', value: 'closed' }], columns: ['title', 'status'] },
   },
   {
     id: 'pg-events',

@@ -1,0 +1,9 @@
+# Section expand and collapse
+
+Collapsible section headers in lists (Access pods, Configure panels, and similar) follow one interaction:
+
+- **Click** the header chevron or title to expand or collapse that section.
+- **⌘-click** (Mac) or **Ctrl-click** (Windows/Linux) expands all sections if any are closed, or collapses all if all are open.
+- The header tooltip mentions ⌘-click (or Ctrl-click) to expand or collapse all.
+
+Do not invent a separate “Expand all” control when this pattern is in use.

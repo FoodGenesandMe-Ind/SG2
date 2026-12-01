@@ -77,6 +77,7 @@ export function planPaste(records: Shot[], existing: Shot[], page: ShotsPage, vi
     const shot: Shot = {
       ...source,
       id: `sh-paste-${now.slice(11, 19).replace(/:/g, '')}-${i}`,
+      taskIds: [],
       createdAt: now,
       createdById: viewerId,
       updatedAt: now,

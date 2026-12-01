@@ -1,0 +1,16 @@
+# Resizable panes
+
+Side-by-side panes in dialogs and admin screens are always resizable left and right.
+
+## Pattern
+
+- Use `PaneResizeHandle` and, for three columns, `useThreePaneSplits` from `packages/ui/src/pitch/paneResize.tsx`.
+- Put the handle on the **right edge** of each pane that can grow or shrink (not on the last pane).
+- Drag changes width; **double-click** resets that pane to its default share.
+- Every handle has an `aria-label` and a tooltip that says drag to resize and double-click to reset.
+- Keep minimum widths so panes stay usable (about 160px for side lists, more for the main pane).
+
+## Do not
+
+- Hard-code fixed `grid-cols-[13rem_…]` for multi-pane product layouts when those panes should be adjustable.
+- Invent a second resize interaction; reuse the shared handle.

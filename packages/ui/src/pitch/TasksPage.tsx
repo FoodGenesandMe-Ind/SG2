@@ -1,6 +1,7 @@
 import {
   assets,
   departments,
+  flattenFilters,
   pages,
   pipelineSteps,
   projects,
@@ -17,7 +18,7 @@ import {
 import { useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { formatClass, formatsFor, styleCss } from './conditionalFormat';
 import { groupByLevels, idsAtDepth, isDepartmentThenStep, type DataGroup, type GroupBucket } from './grouping';
-import { nextSort, SortArrow, trackWidth, useColumnLayout } from './columns';
+import { AddFieldsButton, nextSort, SortArrow, trackWidth, useColumnLayout } from './columns';
 import type { Direction } from './directions';
 import { Gantt, type GanttColumn, type GanttLabelOption, type GanttLayout, type GanttRow } from './Gantt';
 import { Icon } from './Icon';
@@ -30,7 +31,7 @@ export const TASKS_PAGE_ID = 'pg-lmp-tasks';
 
 export function getTasksPage() {
   const page = pages.find((p): p is TablePage => p.id === TASKS_PAGE_ID && p.type === 'table')!;
-  const projectId = page.query.filters.find((f) => f.field === 'projectId')!.value as string;
+  const projectId = flattenFilters(page.query).find((f) => f.field === 'projectId')!.value as string;
   return { page, projectTasks: tasks.filter((t) => t.projectId === projectId) };
 }
 
@@ -271,6 +272,7 @@ export function TasksGantt({
   onLayout,
   formats = [],
   onColumnContextMenu,
+  onAddFields,
 }: {
   direction: Direction;
   statusDisplay: StatusDisplay;
@@ -284,6 +286,8 @@ export function TasksGantt({
   /** Shot-page conditional formats, applied to shot group rows (the fields that row shows). */
   formats?: ConditionalFormat[];
   onColumnContextMenu?: (event: MouseEvent, column: { code: string; label: string }) => void;
+  /** The eye after the last task column: opens Page > Configure > Display for the Gantt view. */
+  onAddFields?: () => void;
 }) {
   const source = taskList ?? getTasksPage().projectTasks;
   const [collapsed, toggle] = useCollapsed(grouping === 'department' ? ['dep-assets'] : []);
@@ -437,6 +441,7 @@ export function TasksGantt({
       onLayout={onLayout}
       sort={layout?.sort}
       onSortColumn={onLayout ? (code) => onLayout({ ...layout, sort: nextSort(layout?.sort, code) }) : undefined}
+      onAddFields={onAddFields}
       onColumnContextMenu={
         onColumnContextMenu
           ? (event, column) => onColumnContextMenu(event, { code: column.key, label: column.label })
@@ -529,6 +534,7 @@ export function TasksTable({
   onColumnContextMenu,
   sort = [],
   onSortColumn,
+  onAddFields,
 }: {
   direction: Direction;
   statusDisplay: StatusDisplay;
@@ -536,11 +542,13 @@ export function TasksTable({
   columnOrder?: string[];
   columnWidths?: Record<string, number>;
   onColumnOrder?: (order: string[]) => void;
-  onColumnWidth?: (code: string, width: number) => void;
+  onColumnWidth?: (code: string, width: number, pinned: Record<string, number>) => void;
   onColumnContextMenu?: (event: MouseEvent, column: { code: string; label: string }) => void;
   /** The page sort, and a click on a column header to sort by it or reverse it. */
   sort?: GroupLevel[];
   onSortColumn?: (code: string) => void;
+  /** The eye after the last header: opens Page > Configure > Display for the Table view. */
+  onAddFields?: () => void;
 }) {
   const { projectTasks } = getTasksPage();
   const [collapsed, toggle] = useCollapsed(['dep-assets']);
@@ -557,7 +565,7 @@ export function TasksTable({
           },
       )
     : all;
-  const template = `1.75rem ${columns.map((c) => trackWidth(columnWidths, c.code, c.width)).join(' ')}`;
+  const template = `1.75rem ${columns.map((c) => trackWidth(columnWidths, c.code, c.width)).join(' ')}${onAddFields ? ' 2rem' : ''}`;
   const selection = useRowSelection(ordered(projectTasks).map((t) => t.id));
   const rowHeight = { height: 'var(--sgp-row-compact)' };
   const topLevel = projectTasks.filter((t) => !t.parentTaskId);
@@ -623,6 +631,11 @@ export function TasksTable({
               {layout.handle(c.code, c.label)}
             </span>
           ))}
+          {onAddFields && (
+            <span className="flex h-full items-center justify-center">
+              <AddFieldsButton onClick={onAddFields} />
+            </span>
+          )}
         </div>
         <div
           className="sticky z-10 grid items-center border-b border-line-strong bg-surface-sunken text-sm"

@@ -48,6 +48,8 @@ export interface FieldDef {
   /** Shipped with the product; can be relabeled and hidden, not deleted. */
   system?: boolean;
   linkTo?: string[];
+  /** The other side of a link kept on another table ("Task.entityId"). Read-only here; edit it on that table. */
+  reverseOf?: string;
   /** Calculated and summary fields only. */
   formula?: Expr;
   /** All possible status or list codes; layers narrow and order them. */
@@ -66,6 +68,16 @@ export interface FieldDef {
 /** Ways a date can read. DD-Mon-YYYY (12-Dec-2026) is the default everywhere. */
 export type DateFormat = 'DD-Mon-YYYY' | 'YYYY-MM-DD' | 'MM/DD/YYYY' | 'DD/MM/YYYY' | 'Mon D, YYYY';
 
+/** How a multi-entity field shows each linked record in a view. */
+export interface EntityLinkDisplay {
+  /** Show the linked table's icon before each name. */
+  icon?: boolean;
+  /** Show each name as a hyperlink to the linked record. */
+  hyperlink?: boolean;
+  /** Multiple links only: show just how many records are linked, as one hyperlink ("6 Tasks"). Overrides icon and hyperlink. */
+  countOnly?: boolean;
+}
+
 /** Display settings one view keeps for itself. Anything absent follows the page. */
 export interface ViewDisplay {
   statusDisplay?: StatusDisplay;
@@ -73,8 +85,12 @@ export interface ViewDisplay {
   numberDisplay?: Record<string, NumberDisplay>;
   /** Date format per field code. */
   dateFormat?: Record<string, DateFormat>;
+  /** Icon / hyperlink options per multi-entity field code. */
+  linkDisplay?: Record<string, EntityLinkDisplay>;
   sort?: GroupLevel[];
   grouping?: GroupLevel[];
+  /** Summary per field code; overrides the page's column summaries. Kind "none" turns one off in this view. */
+  summaries?: Record<string, SummarySetting>;
 }
 
 /**
@@ -267,6 +283,10 @@ export interface Project {
   resolution: { width: number; height: number };
   startDate: string;
   targetDate: string;
+  createdAt?: string;
+  createdById?: string;
+  updatedAt?: string;
+  updatedById?: string;
 }
 
 export interface Issue {
@@ -324,6 +344,10 @@ export interface Sequence {
   code: string;
   name: string;
   description: string;
+  createdAt?: string;
+  createdById?: string;
+  updatedAt?: string;
+  updatedById?: string;
 }
 
 export interface Shot {
@@ -341,6 +365,8 @@ export interface Shot {
   /** Calculated: due_date - 4 weeks. */
   animationDue: string;
   assetIds: string[];
+  /** Reverse of Task.entityId (top-level tasks only); maintained by the platform. */
+  taskIds?: string[];
   cameraRoll?: string;
   createdAt: string;
   createdById: string;
@@ -469,6 +495,20 @@ export interface Filter {
   value?: string | number | null | string[];
 }
 
+/** Whether every filter in a group must match, or any one of them. */
+export type FilterMatch = 'all' | 'any';
+
+/**
+ * One filter group in a page query.
+ * Inside a group, `match` chooses all (AND) or any (OR) of its filters. Default is `all`.
+ * How groups combine with each other is `PageQuery.groupMatch` (default `all`).
+ */
+export interface FilterGroup {
+  id: string;
+  match: FilterMatch;
+  filters: Filter[];
+}
+
 /** One level of page grouping. Ascending follows the field's own order. */
 export interface GroupLevel {
   field: string;
@@ -477,7 +517,18 @@ export interface GroupLevel {
 
 export interface PageQuery {
   table: string;
-  filters: Filter[];
+  /**
+   * Flat filters, treated as one group with match `all`.
+   * Prefer `filterGroups` when the query has more than one group or an `any` match.
+   */
+  filters?: Filter[];
+  /** Filter groups. When present, used instead of flat `filters`. */
+  filterGroups?: FilterGroup[];
+  /**
+   * How filter groups combine: every group (`all`) or any group (`any`). Default `all`.
+   * Project-binding filters are always required (AND'd) regardless of this setting.
+   */
+  groupMatch?: FilterMatch;
   /** First grouping field, kept for queries that store a single field. */
   groupBy?: string;
   /** Ordered grouping. When absent, the page uses groupBy, ascending. */
@@ -507,7 +558,44 @@ export interface Widget {
 
 export type StatusDisplay = 'long' | 'short' | 'icon';
 
-export type SummaryKind = 'sum' | 'average' | 'min' | 'max' | 'count';
+/**
+ * How a column sums up its records in the Total row, group headers, and kanban column headers. Which kinds a field
+ * offers follows the kind of value it holds; see `summaryOptions` in the UI package.
+ */
+export type SummaryKind =
+  | 'none'
+  | 'record_count'
+  | 'count'
+  | 'empty'
+  | 'unique'
+  | 'sum'
+  | 'average'
+  | 'median'
+  | 'min'
+  | 'max'
+  | 'range'
+  | 'earliest'
+  | 'latest'
+  | 'date_range'
+  | 'checked'
+  | 'unchecked'
+  | 'percentage'
+  | 'breakdown';
+
+export interface SummarySetting {
+  kind: SummaryKind;
+  /** Percentage: the status or list value counted, for example "fin". */
+  value?: string;
+  /** Where this field's summary shows in the view. */
+  places?: SummaryPlaces;
+}
+
+/** Where one field's summary shows. Absent: Total row and group headers on, kanban column headers off. */
+export interface SummaryPlaces {
+  total?: boolean;
+  groups?: boolean;
+  columns?: boolean;
+}
 
 /** Per-column settings saved with a table page. */
 export interface ColumnSettings {
@@ -531,8 +619,10 @@ export interface CardSettings {
   expandedFields: string[];
   /** Cards per row, 1-10. */
   columns?: number;
-  /** The thumbnail at the left of the card header. Absent: shown. */
+  /** The thumbnail on the card. Absent: shown. */
   showThumbnail?: boolean;
+  /** Where the thumbnail sits when shown: header (default) or body. */
+  thumbnailPlace?: 'header' | 'body';
 }
 
 export interface ThumbSettings {
@@ -571,7 +661,7 @@ interface PageBase {
   id: string;
   name: string;
   ownerId: string;
-  /** false = personal page, in the owner's Personal folder at the page's level. */
+  /** false = personal page, in the owner's My Pages folder at the page's level. */
   shared: boolean;
   /** User-chosen folder at the page's level; absent = level root (or the Multi-project pages folder). */
   folderId?: string;
@@ -652,7 +742,16 @@ export interface TablePage extends PageBase {
   /** Display settings a view keeps for itself (status display, number and date formats, sort, grouping). */
   viewDisplay?: Partial<Record<'table' | 'card' | 'thumb' | 'kanban', ViewDisplay>>;
   /** Kanban, when this project has enabled it for the page's table. */
-  kanban?: { field?: string; columns?: number; fields?: string[]; headerFields?: string[]; order?: string[]; showThumbnail?: boolean };
+  kanban?: {
+    field?: string;
+    columns?: number;
+    fields?: string[];
+    headerFields?: string[];
+    order?: string[];
+    showThumbnail?: boolean;
+    /** Where the thumbnail sits when shown: header (default) or body. */
+    thumbnailPlace?: 'header' | 'body';
+  };
 }
 
 export interface DashboardPage extends PageBase {

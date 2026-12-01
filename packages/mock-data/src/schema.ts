@@ -126,6 +126,19 @@ const catalog: TableDef[] = [
       { code: 'description', label: 'Description', type: 'text', system: true },
     ],
   },
+  {
+    code: 'Table',
+    label: 'Tables',
+    scope: 'company',
+    system: true,
+      icon: 'layout-list',
+    fields: [
+      { code: 'code', label: 'Code', type: 'text', system: true },
+      { code: 'name', label: 'Table', type: 'text', system: true },
+      { code: 'level', label: 'Level', type: 'list', system: true, validValues: ['company', 'project'] },
+      { code: 'system', label: 'System', type: 'checkbox', system: true },
+    ],
+  },
   // Company level: custom tables
   {
     code: 'Issue',
@@ -194,6 +207,8 @@ const catalog: TableDef[] = [
         formula: { op: 'subtract', args: [{ field: 'dueDate' }, { duration: { weeks: 4 } }] },
       },
       { code: 'assetIds', label: 'Assets', type: 'multi-entity', linkTo: ['Asset'], system: true },
+      /** Reverse of Task.entityId: UI/API expose Shot.tasks like Shot.assets; gantt shows full Task records. */
+      { code: 'taskIds', label: 'Tasks', type: 'multi-entity', linkTo: ['Task'], system: true, reverseOf: 'Task.entityId' },
       { code: 'cameraRoll', label: 'Camera roll', type: 'text' },
     ],
   },

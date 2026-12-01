@@ -4,9 +4,15 @@ import {
   people,
   permissionsFor,
   type EffectiveField,
+  type Filter,
+  type FilterGroup,
+  type FilterMatch,
+  normalizeFilterGroups,
+  normalizeGroupMatch,
   projectConditionalFormats,
   resolveTableConfig,
   sameScope,
+  tables,
   type ConditionalFormat,
   type Shot,
   type StatusDisplay,
@@ -14,7 +20,8 @@ import {
   type TableView,
   type ViewDisplay,
 } from '@sgp/mock-data';
-import { useCallback, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { relatedField, relatedFields, withRelatedValues } from './relatedFields';
 import { ColumnMenu } from './ColumnMenu';
 import { ManageFieldsDialog, type DraftField } from './ManageFieldsDialog';
 import { resolveReplacement } from './StatusConfig';
@@ -27,7 +34,7 @@ import { NavTreeSpecimen, type NavMode } from './NavTreeSpecimen';
 import { NoteDetail } from './NoteDetail';
 import { PageMenu } from './PageMenu';
 import { completeLayout, layoutChanges, layoutFromPage, pageWithLayout, type PageLayout } from './pageLayout';
-import { RecordCards, RecordThumbs } from './RecordPage';
+import { defaultKanbanField, KanbanFieldSelect, RecordCards, RecordKanban, RecordThumbs } from './RecordPage';
 import { taskSpec } from './recordSpecs';
 import { ShotDetail, type ShotTab } from './ShotDetail';
 import { DashboardPage } from './Dashboard';
@@ -38,7 +45,12 @@ import { DEFAULT_GANTT_COLUMNS, getTasksPage, TASKS_PAGE_ID, TasksGantt, TasksTa
 import { canWrap, toggleWrap, type WrapPlace } from './wrap';
 import { isShotView, VIEW_NAME, withViewDisplay, type ShotView } from './viewDisplay';
 import { nextSort } from './columns';
-import { tasks as allTasks } from '@sgp/mock-data';
+import { notes, shots, tasks as allTasks } from '@sgp/mock-data';
+import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
+import { RecordNavContext, type RecordNav } from './recordNav';
+import { findRecord, recordById, recordName, tableLabel, type AnyRecord } from './records';
+import type { Breadcrumb } from './Breadcrumbs';
+import { noteSubject } from './notes';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
 import {
   copyShots,
@@ -53,6 +65,14 @@ import {
 import { ganttGroupingProps, isGroupable, groupingLabel, taskGroupFields } from './grouping';
 import { GroupDialog } from './GroupDialog';
 import { getShotsPage, viewsFor, withGrouping, withShotEdits, withShotPatches, withSort } from './shotsPage';
+import {
+  analyzeQuickFilters,
+  applyQuickFilter,
+  emptyQuickFilter,
+  QuickFilterPanel,
+  quickFilterActive,
+  type QuickFilterState,
+} from './QuickFilterPanel';
 
 const SHOTS_PAGE_ID = 'pg-lmp-shots';
 const DASHBOARD_PAGE_ID = 'pg-lmp-producer-dashboard';
@@ -62,10 +82,18 @@ const PROJECT_ID = 'prj01';
 
 export type SpecimenPage = 'shots' | 'tasks' | 'dashboard';
 
+/** A link value after its field's tables changed: only ids still found in those tables stay. */
+function fitLinks(value: unknown, field: EffectiveField) {
+  const ids = (Array.isArray(value) ? value : value == null || value === '' ? [] : [value]).map(String).filter((id) => findRecord(field.linkTo ?? [], id));
+  return field.type === 'entity' ? ids[0] : ids;
+}
+
 export type SpecimenDetail =
   | { kind: 'shot'; id: string; tab?: ShotTab }
   | { kind: 'note'; id: string }
-  | { kind: 'issue'; id: string };
+  | { kind: 'issue'; id: string }
+  | { kind: 'record'; table: string; id: string; tab?: string }
+  | { kind: 'linked'; field: EffectiveField; ids: string[]; owner: string };
 
 function TopBar({ viewerId }: { viewerId: string }) {
   const viewer = people.find((p) => p.id === viewerId);
@@ -113,7 +141,9 @@ function PageHeader({
   controls,
   groupingLabel,
   onGroup,
-  onManageFields,
+  filtersOpen,
+  filtersActive,
+  onFilters,
 }: {
   title: string;
   folder: string;
@@ -127,46 +157,71 @@ function PageHeader({
   controls?: ReactNode;
   /** Fields the page is grouped by, in order. Absent when it is not grouped. */
   groupingLabel?: string;
-  onGroup: () => void;
-  /** Opens Manage fields at the section for the current view. */
-  onManageFields: () => void;
+  /** Absent where grouping lives in Page > Configure instead (Shots page). */
+  onGroup?: () => void;
+  /** Quick filters panel (Shots page). */
+  filtersOpen?: boolean;
+  filtersActive?: boolean;
+  onFilters?: () => void;
 }) {
   const height = { height: 'var(--sgp-row-compact)' };
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-b border-line bg-surface px-4 py-3">
-      <div className="flex items-center gap-1 text-xs text-fg-subtle">
-        <span>The Last Lamplighter</span>
-        <Icon name="chevron-right" size={12} />
-        <span>{folder}</span>
-        <Icon name="chevron-right" size={12} />
-        <span className="text-fg-muted">{title}</span>
-        <span className="ml-auto">{pageMenu}</span>
-      </div>
-      <div className="flex items-center gap-2">
-        <h1 className="mr-2 text-xl font-semibold">{title}</h1>
-        <span className="text-sm text-fg-subtle">{summary}</span>
-        <span className="ml-auto flex items-center">{controls}</span>
+    <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-line bg-surface px-4 py-2.5">
+      <nav className="flex min-w-0 items-center gap-1 text-xs text-fg-subtle" aria-label="Breadcrumb">
+        <span className="shrink-0">The Last Lamplighter</span>
+        <Icon name="chevron-right" size={12} className="shrink-0" />
+        <span className="shrink-0">{folder}</span>
+        <Icon name="chevron-right" size={12} className="shrink-0" />
+        <h1 className="shrink-0 text-xl font-semibold text-fg">{title}</h1>
+        <span className="min-w-0 truncate pl-1 text-sm" title={summary}>
+          — {summary}
+        </span>
+      </nav>
+      <div className="ml-auto flex items-center gap-2">
+        <span className="flex items-center">{controls}</span>
         <SearchField label={searchLabel} />
-        <button
-          className="flex size-7 items-center justify-center rounded-md border border-line-strong text-fg-muted enabled:hover:bg-row-hover enabled:hover:text-fg disabled:cursor-default disabled:opacity-40"
-          style={height}
-          aria-label="Manage fields"
-          title="Manage fields"
-          onClick={onManageFields}
-        >
-          <Icon name="settings" size={14} />
-        </button>
-        <button
-          className="inline-flex items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-sm text-fg-muted hover:bg-row-hover hover:text-fg"
-          style={height}
-          aria-haspopup="dialog"
-          onClick={onGroup}
-        >
-          <Icon name="sliders-horizontal" /> Group
-          {groupingLabel && <span className="font-medium text-fg">{groupingLabel}</span>}
-        </button>
+        {onFilters && (
+          <button
+            type="button"
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 text-sm ${
+              filtersOpen || filtersActive
+                ? 'border-accent bg-accent-subtle text-fg'
+                : 'border-line-strong text-fg-muted hover:bg-row-hover hover:text-fg'
+            }`}
+            style={height}
+            aria-pressed={!!filtersOpen}
+            aria-haspopup="dialog"
+            title={
+              filtersOpen
+                ? 'Filters panel is open. Click to close it.'
+                : filtersActive
+                  ? 'Filters are on. Click to open the filters panel.'
+                  : 'Open filters: quick ticks and search on the fields shown on this page.'
+            }
+            onClick={onFilters}
+          >
+            <Icon name="list-filter" size={14} />
+            Filters
+            {filtersActive && !filtersOpen && (
+              <span className="size-1.5 rounded-full bg-accent" aria-hidden title="Filters are active" />
+            )}
+          </button>
+        )}
+        {onGroup && (
+          <button
+            className="inline-flex items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-sm text-fg-muted hover:bg-row-hover hover:text-fg"
+            style={height}
+            aria-haspopup="dialog"
+            title={groupingLabel ? `Grouped by ${groupingLabel}. Click to change the grouping.` : 'Not grouped. Click to group this page.'}
+            onClick={onGroup}
+          >
+            <Icon name="sliders-horizontal" /> Group
+            {groupingLabel && <span className="font-medium text-fg">{groupingLabel}</span>}
+          </button>
+        )}
         <ViewSwitcher views={views} view={view} onView={onView} />
         <AddButton label={addLabel} />
+        {pageMenu}
       </div>
     </div>
   );
@@ -202,8 +257,12 @@ export interface SpecimenProps {
   initialFormatColumn?: string;
   /** Project-wide formats for Shots in this project. */
   initialProjectFormats?: ConditionalFormat[];
-  /** Opens Manage fields on load. */
+  /** Opens Manage fields or Configure views on load. */
   initialFieldsOpen?: boolean;
+  /** Which dialog opens with initialFieldsOpen: Manage fields or Configure views. */
+  initialFieldsMode?: 'fields' | 'view';
+  /** Configure tab to open: Data, Display (default), or Conditional formatting. `group` opens Display (group/sort sits above the preview). */
+  initialFieldsSection?: 'fields' | 'formats' | 'group' | 'data' | 'summary';
 }
 
 export function Specimen({
@@ -222,6 +281,8 @@ export function Specimen({
   initialFormatColumn,
   initialProjectFormats,
   initialFieldsOpen = false,
+  initialFieldsMode = 'view',
+  initialFieldsSection = 'fields',
 }: SpecimenProps) {
   const baseShotsPage = getShotsPage();
   const [shotPatches, setShotPatches] = useState<Record<string, Partial<Shot>>>({});
@@ -229,15 +290,18 @@ export function Specimen({
   const [removedShotIds, setRemovedShotIds] = useState<string[]>([]);
   const shotsEdited = withShotEdits(baseShotsPage, addedShots, removedShotIds);
   const [groupOpen, setGroupOpen] = useState(false);
+  const [quickFilterOpen, setQuickFilterOpen] = useState(false);
+  const [quickFilter, setQuickFilter] = useState<QuickFilterState>(() => emptyQuickFilter());
   const [fieldsOpen, setFieldsOpen] = useState(initialFieldsOpen);
   const [customFields, setCustomFields] = useState<EffectiveField[]>([]);
+  const [taskCustomFields, setTaskCustomFields] = useState<EffectiveField[]>([]);
   const [removedFieldCodes, setRemovedFieldCodes] = useState<string[]>([]);
   const [fieldPatches, setFieldPatches] = useState<Record<string, Partial<EffectiveField>>>({});
   const [fieldsStart, setFieldsStart] = useState<string | undefined>(undefined);
-  // The same dialog, two ways in: Manage fields (configuration) and View > Configure (display options).
-  const [fieldsMode, setFieldsMode] = useState<'fields' | 'view'>('fields');
-  const [fieldsSection, setFieldsSection] = useState<'fields' | 'formats' | 'group'>('fields');
-  const openFields = (mode: 'fields' | 'view', field?: string, section: 'fields' | 'formats' | 'group' = 'fields') => {
+  // The same dialog, two ways in: Manage fields (configuration) and Page > Configure (display options).
+  const [fieldsMode, setFieldsMode] = useState<'fields' | 'view'>(initialFieldsMode);
+  const [fieldsSection, setFieldsSection] = useState<'fields' | 'formats' | 'group' | 'data' | 'summary'>(initialFieldsSection);
+  const openFields = (mode: 'fields' | 'view', field?: string, section: 'fields' | 'formats' | 'group' | 'data' | 'summary' = 'fields') => {
     setFieldsMode(mode);
     setFieldsStart(field);
     setFieldsSection(section);
@@ -257,7 +321,34 @@ export function Specimen({
   };
   const tasksPage = getTasksPage();
   const [detail, setDetail] = useState<SpecimenDetail | null>(initialDetail ?? null);
-  const openShot = (id: string) => setDetail({ kind: 'shot', id });
+  /** Pages opened from links, so Back returns to the page the link was on. */
+  const [trail, setTrail] = useState<Array<SpecimenDetail | null>>([]);
+  const goTo = (next: SpecimenDetail) => {
+    setTrail((all) => [...all, detail]);
+    setDetail(next);
+  };
+  const goBack = () => {
+    setDetail(trail[trail.length - 1] ?? null);
+    setTrail(trail.slice(0, -1));
+  };
+  const closeDetail = () => {
+    setTrail([]);
+    setDetail(null);
+  };
+  const openShot = (id: string) => goTo({ kind: 'shot', id });
+  const recordNav: RecordNav = {
+    openRecord: (table, id) =>
+      goTo(
+        table === 'Shot'
+          ? { kind: 'shot', id }
+          : table === 'Note'
+            ? { kind: 'note', id }
+            : table === 'Issue'
+              ? { kind: 'issue', id }
+              : { kind: 'record', table, id },
+      ),
+    openLinked: ({ field, ids, owner }) => goTo({ kind: 'linked', field, ids, owner }),
+  };
   const [navMode, setNavModeState] = useState<NavMode>(
     () => initialNavMode ?? ((typeof localStorage !== 'undefined' && (localStorage.getItem(NAV_MODE_KEY) as NavMode)) || 'docked'),
   );
@@ -266,6 +357,7 @@ export function Specimen({
     if (typeof localStorage !== 'undefined') localStorage.setItem(NAV_MODE_KEY, mode);
   };
   const [navOpen, setNavOpen] = useState(initialNavOpen);
+  const [navOverlayHost, setNavOverlayHost] = useState<HTMLDivElement | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; field: string; label: string } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [formatColumn, setFormatColumn] = useState<string | null>(initialFormatColumn ?? null);
@@ -278,6 +370,9 @@ export function Specimen({
 
   // Each table page has the layout it was saved with and the layout on screen; they differ when the page is dirty.
   const [extraPages, setExtraPages] = useState<TablePage[]>([]);
+  const [pageNames, setPageNames] = useState<Record<string, string>>({});
+  /** Schema display names for tables, edited in Configure > Data. System codes do not change. */
+  const [tableLabels, setTableLabels] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<Record<string, PageLayout>>(() => {
     const story = (forPage: SpecimenPage): Partial<PageLayout> => ({
       ...(initialPage === forPage && initialView ? { view: initialView } : {}),
@@ -295,16 +390,60 @@ export function Specimen({
   const shotsSort = drafts[SHOTS_PAGE_ID].sort ?? baseShotsPage.page.query.sort ?? [];
   // Field edits (status order, formulas) apply before sorting and grouping, so both follow them.
   const patchedFields = shotsEdited.fields.map((field) => ({ ...field, ...fieldPatches[field.code] }));
-  const sortFields = [...patchedFields, ...customFields];
+  // Fields of linked records the shots page shows (Project > Created by), each read through its link.
+  const shotsLayout = drafts[SHOTS_PAGE_ID];
+  const relatedUsed = [
+    ...new Set(
+      [shotsLayout.columns, shotsLayout.cardHeader, shotsLayout.cardBody, shotsLayout.thumbInside, shotsLayout.thumbBelow, shotsLayout.kanbanHeader, shotsLayout.kanbanBody].flatMap(
+        (codes) => codes ?? [],
+      ),
+    ),
+  ]
+    .map((code) => relatedField(code, patchedFields, PROJECT_ID))
+    .filter((field): field is EffectiveField => !!field);
+  const sortFields = [...patchedFields, ...customFields, ...relatedUsed];
+  const patchedShots = withShotPatches(shotsEdited, shotPatches);
+  const shotQueryGroups = shotsLayout.queryFilterGroups ?? normalizeFilterGroups(baseShotsPage.page.query);
+  const shotGroupMatch = shotsLayout.queryGroupMatch ?? normalizeGroupMatch(baseShotsPage.page.query);
+  const shotsQueried = patchedShots.allShots
+    .filter((shot) => shotMatchesFilterGroups(shot, shotQueryGroups, shotGroupMatch))
+    .map((shot) => withRelatedValues(shot, relatedUsed));
+  const quickFilterColumns = useMemo(() => {
+    const codes = shotsLayout.columns ?? baseShotsPage.page.query.columns ?? [];
+    return codes
+      .map(
+        (code) =>
+          patchedFields.find((field) => field.code === code) ??
+          customFields.find((field) => field.code === code) ??
+          relatedUsed.find((field) => field.code === code),
+      )
+      .filter((field): field is EffectiveField => !!field);
+  }, [shotsLayout.columns, patchedFields, customFields, relatedUsed, baseShotsPage.page.query.columns]);
+  const quickFilterSections = useMemo(
+    () => analyzeQuickFilters(shotsQueried, quickFilterColumns, sortFields),
+    [shotsQueried, quickFilterColumns, sortFields],
+  );
+  const shotsAfterQuickFilter = useMemo(
+    () => applyQuickFilter(shotsQueried, quickFilterSections, quickFilter, sortFields),
+    [shotsQueried, quickFilterSections, quickFilter, sortFields],
+  );
   const shotsBase = {
-    ...withShotPatches(shotsEdited, shotPatches),
+    ...patchedShots,
+    allShots: shotsAfterQuickFilter,
     fields: patchedFields,
-    fieldByCode: (code: string) => patchedFields.find((field) => field.code === code),
+    fieldByCode: (code: string) => patchedFields.find((field) => field.code === code) ?? relatedUsed.find((field) => field.code === code),
   };
   const shotsPage = withGrouping(withSort(shotsBase, shotsSort, sortFields), drafts[SHOTS_PAGE_ID].grouping);
+  const filtersAreActive = quickFilterActive(quickFilter);
   const tablePage = (id: string) =>
     id === SHOTS_PAGE_ID ? shotsPage.page : id === TASKS_PAGE_ID ? tasksPage.page : extraPages.find((p) => p.id === id);
-  const current = tablePage(pageId);
+  const namedPage = (id: string) => {
+    const base = tablePage(id);
+    if (!base) return base;
+    const name = pageNames[id];
+    return name && name !== base.name ? { ...base, name } : base;
+  };
+  const current = namedPage(pageId);
   const page: SpecimenPage = !current ? 'dashboard' : current.query.table === 'Task' ? 'tasks' : 'shots';
   const draft = completeLayout(drafts[pageId] ?? drafts[SHOTS_PAGE_ID], current);
   const update = (change: (layout: PageLayout) => Partial<PageLayout>) =>
@@ -375,7 +514,8 @@ export function Specimen({
     columnOrder: draft.columns,
     columnWidths: draft.widths,
     onColumnOrder: (columns: string[]) => update(() => ({ columns })),
-    onColumnWidth: (code: string, width: number) => update((l) => ({ widths: { ...l.widths, [code]: width } })),
+    onColumnWidth: (code: string, width: number, pinned: Record<string, number> = {}) =>
+      update((l) => ({ widths: { ...l.widths, ...pinned, [code]: width } })),
   };
 
   const ganttProps = { layout: draft.gantt, onLayout: (gantt: GanttLayout) => update(() => ({ gantt })) };
@@ -388,14 +528,18 @@ export function Specimen({
       .filter((field) => !removedFieldCodes.includes(field.code))
       .map((field) => ({ ...field, ...fieldPatches[field.code] })),
     ...customFields,
+    ...relatedUsed,
     ...(canManageSchema ? [lockedField] : []),
   ];
   const wrapColumn = !!menu && page === 'shots' && draft.view === 'table' && canWrap(manageFields.find((field) => field.code === menu.field));
-  const taskFields = (resolveTableConfig('Task', PROJECT_ID)?.fields ?? []).map((field) => ({
-    ...field,
-    hidden: false,
-    ...fieldPatches[field.code],
-  }));
+  const taskFields = [
+    ...(resolveTableConfig('Task', PROJECT_ID)?.fields ?? []).map((field) => ({
+      ...field,
+      hidden: false,
+      ...fieldPatches[field.code],
+    })),
+    ...taskCustomFields,
+  ];
   const fieldHasValue = (records: ReadonlyArray<object>, code: string) =>
     records.some((record) => {
       const value = (record as Record<string, unknown>)[code];
@@ -439,15 +583,20 @@ export function Specimen({
     });
     const ordered = own?.sort || own?.grouping ? withGrouping(withSort(shotsBase, sortFor(view), sortFields), groupingFor(view)) : shotsPage;
     const fields = manageFields.map(shaped);
-    return { ...ordered, fields, fieldByCode: (code: string) => fields.find((field) => field.code === code) };
+    return {
+      ...ordered,
+      fields,
+      fieldByCode: (code: string) => fields.find((field) => field.code === code),
+      summaries: own?.summaries,
+    };
   };
   const currentGrouping = page === 'shots' && shotView ? groupingFor(shotView) : draft.grouping;
-  /** The views the page offers in its switcher: those enabled in View > Configure, or every one the table has. */
+  /** The views the page offers in its switcher: those enabled in Page > Configure, or every one the table has. */
   const enabledOf = (all: TableView[]) => (draft.enabledViews ? all.filter((item) => draft.enabledViews!.includes(item)) : all);
   const projectScope = { level: 'project' as const, projectId: PROJECT_ID };
   const projectFolders = folders.filter((f) => sameScope(f.scope, projectScope));
   const folderLabel = (p: TablePage) =>
-    !p.shared ? 'Personal' : projectFolders.find((f) => f.id === p.folderId)?.name ?? 'The Last Lamplighter';
+    !p.shared ? 'My Pages' : projectFolders.find((f) => f.id === p.folderId)?.name ?? 'The Last Lamplighter';
   const tableConfig = resolveTableConfig(current?.query.table ?? 'Shot', PROJECT_ID);
   const ganttIsTasks = draft.view === 'gantt' && current?.query.table !== 'Task' && !!tableConfig?.traits.hasTasks;
   const fieldLabel = (code: string) => {
@@ -462,23 +611,39 @@ export function Specimen({
     };
     return taskLabels[code] ?? tableConfig?.fields.find((field) => field.code === code)?.label ?? code;
   };
-  const groupFields = () => {
-    const config = resolveTableConfig(current?.query.table ?? 'Shot', PROJECT_ID);
-    const reserved = new Set(['id', 'createdAt', 'createdById', 'updatedAt', 'updatedById']);
-    const groupable = (config?.fields ?? []).filter((field) => !field.hidden && isGroupable(field.type) && !reserved.has(field.code));
-    const inColumns = draft.columns.map((code) => groupable.find((field) => field.code === code)).filter((field): field is NonNullable<typeof field> => !!field);
-    const rest = groupable.filter((field) => !draft.columns.includes(field.code)).sort((a, b) => a.label.localeCompare(b.label));
-    const fields = [...inColumns, ...rest].map((field) => ({ code: field.code, label: field.label }));
-    return current?.query.table === 'Task' ? [{ code: 'departmentId', label: 'Department' }, ...fields] : fields;
+  /**
+   * Page columns first, then every other field by name, then fields this project hides, marked "(hidden)". Grouping and
+   * sorting can use any field, shown or not.
+   */
+  const orderedForPicking = (pool: EffectiveField[]) => {
+    const inColumns = draft.columns.map((code) => pool.find((field) => field.code === code)).filter((field): field is EffectiveField => !!field);
+    const byName = (a: EffectiveField, b: EffectiveField) => a.label.localeCompare(b.label);
+    const rest = pool.filter((field) => !draft.columns.includes(field.code));
+    return [...inColumns, ...rest.filter((field) => !field.hidden).sort(byName), ...rest.filter((field) => field.hidden).sort(byName)].map((field) => ({
+      code: field.code,
+      label: field.hidden ? `${field.label} (hidden)` : field.label,
+    }));
+  };
+  /** With the fields this project hides, and session custom fields and edits. */
+  const allShotFields = () => {
+    const known = new Set(manageFields.map((field) => field.code));
+    const hidden = (resolveTableConfig('Shot', PROJECT_ID)?.fields ?? []).filter((field) => field.hidden && !known.has(field.code));
+    return [...manageFields, ...hidden];
   };
 
-  /** Any shot field except the thumbnail and the lock: page columns first, then the rest by name. */
-  const shotSortFields = () => {
-    const sortable = manageFields.filter((field) => field.type !== 'media' && field.code !== 'locked');
-    const inColumns = draft.columns.map((code) => sortable.find((field) => field.code === code)).filter((field): field is NonNullable<typeof field> => !!field);
-    const rest = sortable.filter((field) => !draft.columns.includes(field.code)).sort((a, b) => a.label.localeCompare(b.label));
-    return [...inColumns, ...rest].map((field) => ({ code: field.code, label: field.label }));
+  const groupFields = () => {
+    if (current?.query.table === 'Task') {
+      const config = resolveTableConfig('Task', PROJECT_ID);
+      const reserved = new Set(['id', 'createdAt', 'createdById', 'updatedAt', 'updatedById']);
+      const groupable = (config?.fields ?? []).filter((field) => isGroupable(field.type) && !reserved.has(field.code));
+      return [{ code: 'departmentId', label: 'Department' }, ...orderedForPicking(groupable)];
+    }
+    // A record with several links groups under that set of links, for example "Ezra, Pip".
+    return orderedForPicking(allShotFields().filter((field) => field.type !== 'media' && field.code !== 'id'));
   };
+
+  /** Any shot field except the thumbnail and the lock, hidden ones included. */
+  const shotSortFields = () => orderedForPicking(allShotFields().filter((field) => field.type !== 'media' && field.code !== 'locked'));
 
   const saveCopy = (name: string, where: Pick<TablePage, 'shared' | 'folderId'>) => {
     if (!current) return;
@@ -511,12 +676,91 @@ export function Specimen({
   const openPage = (id: string) => {
     if (id !== DASHBOARD_PAGE_ID && !tablePage(id)) return;
     setPageId(id);
-    setDetail(null);
+    closeDetail();
   };
+  const recordSource: RecordSource = {
+    overrides: { Shot: patchedShots.allShots as unknown as AnyRecord[] },
+    fieldsFor: (table) => (table === 'Shot' ? manageFields.filter((field) => !field.related) : table === 'Task' ? taskFields : undefined),
+  };
+  const detailLabel = (item: SpecimenDetail | null | undefined): string => {
+    if (!item) return current?.name ?? 'Shots';
+    if (item.kind === 'shot') return shots.find((shot) => shot.id === item.id)?.code ?? 'the shot';
+    if (item.kind === 'record') {
+      const record = recordById(item.table, item.id);
+      return record ? recordName(item.table, record) : tableLabel(item.table);
+    }
+    if (item.kind === 'linked') return `${item.owner} ${item.field.label}`;
+    return item.kind === 'note' ? 'the note' : 'the issue';
+  };
+  const backLabel = detailLabel(trail[trail.length - 1]);
+  /** Name of one step in the path. A linked list sits right after its owner, so it reads as just the field. */
+  const crumbLabel = (item: SpecimenDetail): string => {
+    if (item.kind === 'linked') return item.field.label;
+    if (item.kind === 'note') {
+      const note = notes.find((n) => n.id === item.id);
+      return note ? noteSubject(note) : 'Note';
+    }
+    if (item.kind === 'issue') return `#${item.id.replace('iss', '')}`;
+    return detailLabel(item);
+  };
+  /** Steps back along the trail to an earlier page, dropping everything after it. */
+  const backTo = (index: number) => {
+    setDetail(trail[index] ?? null);
+    setTrail(trail.slice(0, index));
+  };
+  /** Breadcrumbs as the path taken: the page you started on, every record you passed through, then this one. */
+  const pathCrumbs = (): Breadcrumb[] => {
+    const pageName = current?.name ?? 'Shots';
+    return [
+      { label: 'The Last Lamplighter' },
+      { label: current ? folderLabel(current) : 'Production' },
+      { label: pageName, onClick: closeDetail, title: `Go back to ${pageName}` },
+      ...trail.flatMap((item, index) =>
+        item ? [{ label: crumbLabel(item), onClick: () => backTo(index), title: `Go back to ${detailLabel(item)}` }] : [],
+      ),
+      ...(detail ? [{ label: crumbLabel(detail) }] : []),
+    ];
+  };
+  const rememberTab = (tab: string) =>
+    setDetail((now) => (now?.kind === 'shot' ? { ...now, tab: tab as ShotTab } : now?.kind === 'record' ? { ...now, tab } : now));
 
   const shotsContent = () => {
+    if (detail?.kind === 'record') {
+      return (
+        <RecordDetail
+          key={`${detail.table}-${detail.id}`}
+          table={detail.table}
+          id={detail.id}
+          direction={direction}
+          statusDisplay={statusDisplay}
+          source={recordSource}
+          onBack={goBack}
+          backLabel={backLabel}
+          onNavigate={(id) => setDetail({ kind: 'record', table: detail.table, id })}
+          breadcrumbs={pathCrumbs()}
+          initialTab={detail.tab}
+          onTab={rememberTab}
+        />
+      );
+    }
+    if (detail?.kind === 'linked') {
+      return (
+        <LinkedRecordsPage
+          key={`${detail.owner}-${detail.field.code}`}
+          field={detail.field}
+          ids={detail.ids}
+          owner={detail.owner}
+          direction={direction}
+          statusDisplay={statusDisplay}
+          source={recordSource}
+          onBack={goBack}
+          backLabel={backLabel}
+          breadcrumbs={pathCrumbs()}
+        />
+      );
+    }
     if (detail?.kind === 'issue') {
-      return <IssueDetail key={detail.id} issueId={detail.id} direction={direction} />;
+      return <IssueDetail key={detail.id} issueId={detail.id} direction={direction} breadcrumbs={trail.length ? pathCrumbs() : undefined} />;
     }
     if (detail?.kind === 'note') {
       return (
@@ -526,22 +770,25 @@ export function Specimen({
           direction={direction}
           statusDisplay={statusDisplay}
           onBackToShot={(id) => setDetail({ kind: 'shot', id, tab: 'notes' })}
-          onBackToShots={() => setDetail(null)}
+          onBackToShots={closeDetail}
+          breadcrumbs={trail.length ? pathCrumbs() : undefined}
         />
       );
     }
     if (detail?.kind === 'shot') {
       return (
         <ShotDetail
-          key={`${detail.id}-${detail.tab ?? ''}`}
+          key={detail.id}
           shotId={detail.id}
           direction={direction}
           statusDisplay={statusDisplay}
           initialTab={detail.tab}
-          onBack={() => setDetail(null)}
-          onNavigate={openShot}
-          onOpenNote={(id) => setDetail({ kind: 'note', id })}
+          onBack={closeDetail}
+          onNavigate={(id) => setDetail({ kind: 'shot', id })}
+          onOpenNote={(id) => goTo({ kind: 'note', id })}
           schemaFields={manageFields}
+          breadcrumbs={pathCrumbs()}
+          onTab={rememberTab}
         />
       );
     }
@@ -552,19 +799,11 @@ export function Specimen({
         <CardColumnsPicker columns={draft.cardColumns} onStep={stepCardColumns} />
       ) : draft.view === 'kanban' ? (
         <>
-          <select
-            aria-label="Kanban field"
-            className="rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none"
-            style={{ height: 'var(--sgp-row-compact)' }}
+          <KanbanFieldSelect
+            fields={kanbanFields(shotsPage.fields)}
             value={draft.kanbanField}
-            onChange={(event) => update(() => ({ kanbanField: event.target.value }))}
-          >
-            {kanbanFields(shotsPage.fields).map((field) => (
-              <option key={field.code} value={field.code}>
-                {field.label}
-              </option>
-            ))}
-          </select>
+            onChange={(kanbanField) => update(() => ({ kanbanField }))}
+          />
           <CardColumnsPicker
             columns={draft.kanbanColumns}
             min={KANBAN_COLUMNS.min}
@@ -584,8 +823,12 @@ export function Specimen({
           pageMenu={pageMenu}
           summary={
             currentGrouping.length
-              ? `${shotsPage.allShots.length} shots grouped by ${groupingLabel(currentGrouping, fieldLabel)}`
-              : `${shotsPage.allShots.length} shots, not grouped`
+              ? filtersAreActive
+                ? `${shotsPage.allShots.length} of ${shotsQueried.length} shots, grouped by ${groupingLabel(currentGrouping, fieldLabel)}`
+                : `${shotsPage.allShots.length} shots, grouped by ${groupingLabel(currentGrouping, fieldLabel)}`
+              : filtersAreActive
+                ? `${shotsPage.allShots.length} of ${shotsQueried.length} shots`
+                : `${shotsPage.allShots.length} shots, not grouped`
           }
           searchLabel="Search shots"
           addLabel="Shot"
@@ -593,9 +836,9 @@ export function Specimen({
           view={draft.view}
           onView={setView}
           controls={controls}
-          groupingLabel={groupingLabel(ganttIsTasks ? draft.taskGrouping : currentGrouping, fieldLabel) || undefined}
-          onGroup={() => setGroupOpen(true)}
-          onManageFields={() => openFields('fields')}
+          filtersOpen={quickFilterOpen}
+          filtersActive={filtersAreActive}
+          onFilters={() => setQuickFilterOpen((open) => !open)}
         />
         {draft.view === 'table' && (
           <ShotGridSpecimen
@@ -605,6 +848,7 @@ export function Specimen({
             sort={sortFor('table')}
             onSortColumn={(code) => setViewDisplay('table', (own) => ({ ...own, sort: nextSort(sortFor('table'), code) }))}
             wrapFields={draft.wrap.table}
+            linkDisplay={draft.viewDisplay?.table?.linkDisplay}
             lockOf={(id) => locks[id] ?? 'open'}
             onToggleLock={recordEditProps.onToggleLock}
             {...columnProps}
@@ -617,6 +861,7 @@ export function Specimen({
             onColumnContextMenu={(event, field) =>
               setMenu({ x: event.clientX, y: event.clientY, field: field.code, label: field.label })
             }
+            onAddFields={() => openFields('view')}
           />
         )}
         {draft.view === 'card' && (
@@ -627,6 +872,7 @@ export function Specimen({
             onOpenShot={openShot}
             shotsPage={viewPage('card')}
             showThumb={draft.cardThumb ?? true}
+            thumbPlace={draft.cardThumbPlace ?? 'header'}
             recordActions={recordActions}
             formats={formatsIn('card')}
             bodyFields={draft.cardBody}
@@ -635,6 +881,8 @@ export function Specimen({
             onToggleHeader={toggleCardHeader}
             wrap={draft.wrap}
             onToggleWrap={toggleWrapIn}
+            linkDisplay={draft.viewDisplay?.card?.linkDisplay}
+            onAddFields={() => openFields('view')}
             {...recordEditProps}
             onCommand={onShotCommand}
           />
@@ -653,6 +901,8 @@ export function Specimen({
             onPlace={placeThumbField}
             wrap={draft.wrap}
             onToggleWrap={toggleWrapIn}
+            linkDisplay={draft.viewDisplay?.thumb?.linkDisplay}
+            onAddFields={() => openFields('view')}
             {...recordEditProps}
             onCommand={onShotCommand}
           />
@@ -666,6 +916,7 @@ export function Specimen({
             onOpenShot={openShot}
             shotsPage={viewPage('kanban')}
             showThumb={draft.kanbanThumb ?? true}
+            thumbPlace={draft.kanbanThumbPlace ?? 'header'}
             recordActions={recordActions}
             formats={formatsIn('kanban')}
             bodyFields={draft.kanbanBody}
@@ -676,6 +927,8 @@ export function Specimen({
             onCardOrder={(kanbanOrder) => update(() => ({ kanbanOrder }))}
             wrap={draft.wrap}
             onToggleWrap={toggleWrapIn}
+            linkDisplay={draft.viewDisplay?.kanban?.linkDisplay}
+            onAddFields={() => openFields('view')}
             {...recordEditProps}
             onCommand={onShotCommand}
           />
@@ -698,6 +951,7 @@ export function Specimen({
               {...ganttGroupingProps(draft.taskGrouping, true)}
               {...ganttProps}
               onColumnContextMenu={(event, column) => setMenu({ x: event.clientX, y: event.clientY, field: column.code, label: column.label })}
+              onAddFields={() => openFields('view')}
             />
           </>
         )}
@@ -708,6 +962,7 @@ export function Specimen({
   const tasksContent = () => {
     const topLevel = tasksPage.projectTasks.filter((t) => !t.parentTaskId).length;
     const subTasks = tasksPage.projectTasks.length - topLevel;
+    const tasksSpec = taskSpec(tasksPage.projectTasks, { direction, statusDisplay }, { showLink: true });
     return (
       <>
         <PageHeader
@@ -726,7 +981,6 @@ export function Specimen({
           onView={setView}
           groupingLabel={groupingLabel(draft.grouping, fieldLabel) || undefined}
           onGroup={() => setGroupOpen(true)}
-          onManageFields={() => openFields('fields')}
           controls={
             draft.view === 'gantt' ? (
               <GanttZoomSlider zoom={draft.zoom} onZoom={setZoom} />
@@ -734,6 +988,21 @@ export function Specimen({
               <CardColumnsPicker columns={draft.cardColumns} onStep={stepCardColumns} />
             ) : draft.view === 'thumb' ? (
               <ThumbSizeSlider size={draft.thumbSize} onSize={setThumbSize} />
+            ) : draft.view === 'kanban' ? (
+              <>
+                <KanbanFieldSelect
+                  fields={tasksSpec.group?.fields ?? []}
+                  value={defaultKanbanField(tasksSpec, draft.kanbanField)}
+                  onChange={(kanbanField) => update(() => ({ kanbanField }))}
+                />
+                <CardColumnsPicker
+                  columns={draft.kanbanColumns}
+                  min={KANBAN_COLUMNS.min}
+                  max={KANBAN_COLUMNS.max}
+                  countLabel="Kanban columns"
+                  onStep={(delta) => update((layout) => ({ kanbanColumns: clampKanbanColumns((layout.kanbanColumns ?? 4) + delta) }))}
+                />
+              </>
             ) : null
           }
         />
@@ -746,6 +1015,7 @@ export function Specimen({
             onSortColumn={(code) => update((layout) => ({ sort: nextSort(layout.sort ?? draft.sort, code) }))}
             onColumnContextMenu={(event, column) => setMenu({ x: event.clientX, y: event.clientY, field: column.code, label: column.label })}
             {...columnProps}
+            onAddFields={() => openFields('view')}
           />
         )}
         {draft.view === 'gantt' && (
@@ -764,14 +1034,20 @@ export function Specimen({
               levels={draft.grouping}
               {...ganttProps}
               onColumnContextMenu={(event, column) => setMenu({ x: event.clientX, y: event.clientY, field: column.code, label: column.label })}
+              onAddFields={() => openFields('view')}
             />
           </>
         )}
-        {draft.view === 'card' && (
-          <RecordCards spec={taskSpec(tasksPage.projectTasks, { direction, statusDisplay }, { showLink: true })} columns={draft.cardColumns} grouping={draft.grouping} />
-        )}
-        {draft.view === 'thumb' && (
-          <RecordThumbs spec={taskSpec(tasksPage.projectTasks, { direction, statusDisplay }, { showLink: true })} size={draft.thumbSize} grouping={draft.grouping} />
+        {draft.view === 'card' && <RecordCards spec={tasksSpec} columns={draft.cardColumns} grouping={draft.grouping} />}
+        {draft.view === 'thumb' && <RecordThumbs spec={tasksSpec} size={draft.thumbSize} grouping={draft.grouping} />}
+        {draft.view === 'kanban' && (
+          <RecordKanban
+            spec={tasksSpec}
+            field={defaultKanbanField(tasksSpec, draft.kanbanField)}
+            visibleColumns={draft.kanbanColumns}
+            direction={direction}
+            grouping={draft.grouping}
+          />
         )}
       </>
     );
@@ -783,14 +1059,16 @@ export function Specimen({
       style={{ colorScheme: theme }}
     >
       <TopBar viewerId={viewerId} />
-      <div className="relative flex" style={{ height }}>
+      <div className="relative isolate flex" style={{ height }}>
         <NavTreeSpecimen
           activePageId={activePageId}
           onOpenPage={openPage}
           viewerId={viewerId}
           extraPages={extraPages}
+          pageNames={pageNames}
           mode={navMode}
           overlayOpen={navOpen}
+          overlayHost={navOverlayHost}
           onToggleDock={() => {
             setNavMode(navMode === 'docked' ? 'undocked' : 'docked');
             setNavOpen(false);
@@ -798,7 +1076,8 @@ export function Specimen({
           onToggleOverlay={() => setNavOpen(!navOpen)}
         />
         <main
-          className="flex min-w-0 flex-1 flex-col"
+          className="relative z-0 isolate flex min-w-0 flex-1"
+          style={{ transform: 'translateZ(0)' }}
           onMouseDown={() => navMode === 'undocked' && setNavOpen(false)}
           onContextMenu={(event) => {
             const target = event.target as HTMLElement;
@@ -808,12 +1087,31 @@ export function Specimen({
             setShotMenu({ kind: 'paste', x: event.clientX, y: event.clientY });
           }}
         >
-          {detail?.kind === 'issue' || page === 'shots'
-            ? shotsContent()
-            : page === 'tasks'
-              ? tasksContent()
-              : <DashboardPage />}
+          <RecordNavContext.Provider value={recordNav}>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {detail || page === 'shots'
+                ? shotsContent()
+                : page === 'tasks'
+                  ? tasksContent()
+                  : <DashboardPage />}
+            </div>
+          </RecordNavContext.Provider>
+          {page === 'shots' && !detail && (
+            <QuickFilterPanel
+              open={quickFilterOpen}
+              onClose={() => setQuickFilterOpen(false)}
+              shots={shotsQueried}
+              columns={quickFilterColumns}
+              fields={sortFields}
+              state={quickFilter}
+              onChange={setQuickFilter}
+              pillStyle={direction.pillStyle}
+              matchedCount={shotsAfterQuickFilter.length}
+            />
+          )}
         </main>
+        {/* Full-shell layer after main so sticky gantt headers cannot composite above the undocked nav. */}
+        <div ref={setNavOverlayHost} className="pointer-events-none absolute inset-0 z-50 isolate" />
       </div>
       {showComponents && <ComponentStrip direction={direction} />}
       {menu && (
@@ -842,14 +1140,32 @@ export function Specimen({
                 ? () => setViewDisplay(shotView, (own) => ({ ...own, grouping: [{ field: menu.field, direction: 'asc' }] }))
                 : undefined
             }
+            onSummary={page === 'shots' && shotView ? () => openFields('view', menu.field, 'summary') : undefined}
+            {...(() => {
+              const nameColumn = draft.view === 'gantt' || page === 'tasks' ? 'name' : 'code';
+              if (menu.field === nameColumn) {
+                return { hideBlocked: `${menu.label} names each row, so it always shows. Hide other columns instead.` };
+              }
+              if (draft.view === 'gantt') {
+                return {
+                  onHide: () =>
+                    update((layout) => ({
+                      gantt: { ...layout.gantt, shown: (layout.gantt?.shown ?? DEFAULT_GANTT_COLUMNS).filter((code) => code !== menu.field) },
+                    })),
+                };
+              }
+              return {
+                onHide: () => update((layout) => ({ columns: (layout.columns ?? draft.columns).filter((code) => code !== menu.field) })),
+              };
+            })()}
             onConditionalFormat={canFormat ? () => openFields('view', menu.field, 'formats') : undefined}
             conditionalFormatBlocked={
               canFormat ? undefined : 'Your permissions don\'t allow formats on this shared page. Save into My Pages to format your own copy.'
             }
-            onManageFields={() => openFields('fields', menu.field)}
+            onManageFields={() => openFields('view', menu.field, 'data')}
+            manageFieldsTitle={`Open Page > Configure > Data with ${menu.label} selected`}
             wrap={wrapColumn ? (draft.wrap.table ?? []).includes(menu.field) : undefined}
             onWrap={wrapColumn ? () => toggleWrapIn('table', menu.field) : undefined}
-            onConfigureField={() => openFields('fields', menu.field)}
             onClose={closeMenu}
           />
         </div>
@@ -924,9 +1240,12 @@ export function Specimen({
           tableLabel={current.name}
           fields={page === 'shots' ? manageFields : taskFields}
           shown={draft.columns}
+          savedShown={saved[pageId]?.columns}
           canManage={canManageSchema}
-          hasData={(code) => fieldHasValue(page === 'shots' ? shotsPage.allShots : tasksPage.projectTasks, code)}
+          hasData={(code) => fieldHasValue(page === 'shots' ? patchedShots.allShots : tasksPage.projectTasks, code)}
+          taskHasData={(code) => fieldHasValue(tasksPage.projectTasks, code)}
           usage={(code, value) => valueCount(page === 'shots' ? shotsPage.allShots : tasksPage.projectTasks, code, value)}
+          taskUsage={(code, value) => valueCount(tasksPage.projectTasks, code, value)}
           noun={page === 'shots' ? 'shot' : 'task'}
           view={draft.view}
           sections={page === 'shots' ? viewsFor('Shot', PROJECT_ID) : viewsFor('Task', PROJECT_ID).filter((item) => item === 'table' || item === 'gantt')}
@@ -943,17 +1262,41 @@ export function Specimen({
             ganttSort: draft.gantt.sort ?? [],
             cardThumb: draft.cardThumb ?? true,
             kanbanThumb: draft.kanbanThumb ?? true,
+            cardThumbPlace: draft.cardThumbPlace ?? 'header',
+            kanbanThumbPlace: draft.kanbanThumbPlace ?? 'header',
             ganttShown: (() => {
               // In the order the gantt shows them, including any column moved on the gantt itself.
               const shown = draft.gantt.shown ?? DEFAULT_GANTT_COLUMNS;
               const order = draft.gantt.order ?? [];
               return [...shown].sort((a, b) => (order.includes(a) ? order.indexOf(a) : 999 + shown.indexOf(a)) - (order.includes(b) ? order.indexOf(b) : 999 + shown.indexOf(b)));
             })(),
+            cardColumns: draft.cardColumns ?? 4,
+            thumbSize: draft.thumbSize ?? 192,
+            kanbanColumns: draft.kanbanColumns ?? 4,
             viewDisplay: draft.viewDisplay,
             formats: draft.formats,
             taskGrouping: draft.taskGrouping,
+            queryTable: draft.queryTable ?? current.query.table,
+            queryGroupMatch: draft.queryGroupMatch ?? normalizeGroupMatch(current.query),
+            queryFilterGroups: draft.queryFilterGroups ?? normalizeFilterGroups(current.query),
+            queryTableLabel: (() => {
+              const code = draft.queryTable ?? current.query.table;
+              return tableLabels[code] ?? tables.find((item) => item.code === code)?.label ?? code;
+            })(),
+            pageName: current.name,
           }}
-          displayDefaults={page === 'shots' ? { sort: shotsSort, grouping: draft.grouping, statusDisplay } : undefined}
+          displayDefaults={
+            page === 'shots'
+              ? {
+                  sort: shotsSort,
+                  grouping: draft.grouping,
+                  statusDisplay,
+                  summaries: Object.fromEntries(
+                    Object.entries(shotsPage.settings).flatMap(([code, setting]) => (setting.summary ? [[code, { kind: setting.summary }]] : [])),
+                  ),
+                }
+              : undefined
+          }
           initialField={fieldsStart}
           mode={fieldsMode}
           initialSection={fieldsSection}
@@ -966,6 +1309,33 @@ export function Specimen({
           projectLabel="every Shots page in The Last Lamplighter"
           records={(page === 'shots' ? shotsPage.allShots : tasksPage.projectTasks) as unknown as Array<Record<string, unknown>>}
           taskFields={taskFields}
+          onSaveTaskFields={(fields) => {
+            setFieldPatches((prev) => ({
+              ...prev,
+              ...Object.fromEntries(
+                fields
+                  .filter((field) => !field.code.startsWith('cf-') && !field.related)
+                  .map((field) => [
+                    field.code,
+                    { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues },
+                  ]),
+              ),
+            }));
+            setTaskCustomFields(fields.filter((field) => field.code.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field));
+          }}
+          relatedOf={page === 'shots' ? (link) => relatedFields(link, PROJECT_ID) : undefined}
+          viewPreview={
+            page === 'shots'
+              ? {
+                  direction,
+                  shotsPage: shotsBase,
+                  kanbanField: draft.kanbanField,
+                  kanbanOrder: draft.kanbanOrder,
+                  taskList: allTasks.filter((t) => t.entityType === 'Shot' && shotsBase.allShots.some((s) => s.id === t.entityId)),
+                  zoom: draft.zoom,
+                }
+              : undefined
+          }
           onFormula={(code, formula) => {
             if (code.startsWith('cf-')) {
               setCustomFields((list) => list.map((item) => (item.code === code ? { ...item, formula } : item)));
@@ -982,7 +1352,11 @@ export function Specimen({
                   ]
                 : [];
             const keep = (list: string[] | undefined) => (list ?? []).filter((code) => !dropped.includes(code));
-            update((layout) => ({
+            // Build the next layout once, then write draft and saved together so Configure Save
+            // commits the page (Page menu goes clean) the same way the Page menu Save does.
+            const layout = drafts[pageId];
+            const next: PageLayout = {
+              ...layout,
               columns: shown,
               cardHeader: keep(views?.cardHeader ?? layout.cardHeader),
               cardBody: keep(views?.cardBody ?? layout.cardBody),
@@ -997,6 +1371,11 @@ export function Specimen({
               enabledViews: views ? views.enabledViews : layout.enabledViews,
               cardThumb: views ? views.cardThumb : layout.cardThumb,
               kanbanThumb: views ? views.kanbanThumb : layout.kanbanThumb,
+              cardThumbPlace: views ? views.cardThumbPlace : layout.cardThumbPlace,
+              kanbanThumbPlace: views ? views.kanbanThumbPlace : layout.kanbanThumbPlace,
+              cardColumns: views?.cardColumns ?? layout.cardColumns,
+              thumbSize: views?.thumbSize ?? layout.thumbSize,
+              kanbanColumns: views?.kanbanColumns ?? layout.kanbanColumns,
               // A view turned off moves the page to the first view still on.
               view: views && !views.enabledViews.includes(layout.view) ? views.enabledViews[0] ?? layout.view : layout.view,
               viewDisplay: views?.viewDisplay ?? layout.viewDisplay,
@@ -1004,12 +1383,28 @@ export function Specimen({
               grouping: (layout.grouping ?? []).filter((level) => !dropped.includes(level.field)),
               taskGrouping: (views?.taskGrouping ?? layout.taskGrouping ?? []).filter((level) => !dropped.includes(level.field)),
               ...(layout.kanbanField && dropped.includes(layout.kanbanField) ? { kanbanField: 'status' } : {}),
-            }));
+              ...(views
+                ? {
+                    queryTable: views.queryTable,
+                    queryGroupMatch: views.queryGroupMatch,
+                    queryFilterGroups: views.queryFilterGroups,
+                  }
+                : {}),
+            };
+            const committed = completeLayout(next, current);
+            setDrafts((all) => ({ ...all, [pageId]: committed }));
+            setSaved((all) => ({ ...all, [pageId]: committed }));
+            if (views?.pageName && views.pageName !== current.name) {
+              setPageNames((all) => ({ ...all, [pageId]: views.pageName! }));
+            }
+            if (views?.queryTable && views.queryTableLabel) {
+              setTableLabels((all) => ({ ...all, [views.queryTable]: views.queryTableLabel! }));
+            }
             setFieldPatches((prev) => ({
               ...prev,
               ...Object.fromEntries(
                 fields
-                  .filter((field) => !field.code.startsWith('cf-') && field.code !== 'locked')
+                  .filter((field) => !field.code.startsWith('cf-') && field.code !== 'locked' && !field.related)
                   .map((field) => [
                     field.code,
                     { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues },
@@ -1019,7 +1414,24 @@ export function Specimen({
             if (page === 'shots' && views) setProjectFormats(views.projectFormats);
             if (page === 'shots') fields.forEach(moveHiddenStatuses);
             if (page === 'shots') {
-              setCustomFields(fields.filter((field) => field.code.startsWith('cf-')).map(({ statusReplacements: _moved, ...field }) => field));
+              const resets = fields.filter((field) => field.valuesReset);
+              const cleared = dropped.filter((code) => code.startsWith('cf-'));
+              if (resets.length || cleared.length) {
+                setShotPatches((all) =>
+                  Object.fromEntries(
+                    Object.entries(all).map(([id, shotPatch]) => {
+                      const next: Record<string, unknown> = { ...shotPatch };
+                      for (const code of cleared) delete next[code];
+                      for (const field of resets) {
+                        if (field.valuesReset === 'all') delete next[field.code];
+                        else next[field.code] = fitLinks(next[field.code], field);
+                      }
+                      return [id, next as Partial<Shot>];
+                    }),
+                  ),
+                );
+              }
+              setCustomFields(fields.filter((field) => field.code.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field));
               setRemovedFieldCodes(dropped.filter((code) => shotsPage.fields.some((field) => field.code === code)));
             }
           }}
@@ -1041,7 +1453,7 @@ export function Specimen({
             ganttIsTasks
               ? 'This gantt is the tasks of these records. Its grouping stays with the gantt and does not change how the table, cards, or thumbnails are grouped.'
               : page === 'shots'
-                ? `This grouping and sort are for the ${VIEW_NAME[shotView ?? 'table']} view. Each view keeps its own; give several views the same one from Manage fields. They do not change the gantt.`
+                ? `This grouping and sort are for the ${VIEW_NAME[shotView ?? 'table']} view. Each view keeps its own. They do not change the gantt.`
                 : 'This grouping is for these tasks. It stays when you switch between table, cards, thumbnails, and gantt.'
           }
           onApply={(levels, sort) => {
@@ -1077,4 +1489,41 @@ export function Specimen({
       )}
     </div>
   );
+}
+
+/** Prototype filter match for one filter against a shot. */
+function shotMatchesFilter(shot: Shot, filter: Filter): boolean {
+  const raw = shot[filter.field as keyof Shot];
+  if (filter.op === 'is_null') return raw == null || raw === '';
+  if (filter.op === 'is') return raw === filter.value;
+  if (filter.op === 'is_not') return raw !== filter.value;
+  if (filter.op === 'in') return Array.isArray(filter.value) && filter.value.includes(String(raw));
+  if (filter.op === 'not_in') return Array.isArray(filter.value) && !filter.value.includes(String(raw));
+  if (filter.op === 'lt') return typeof raw === 'number' && typeof filter.value === 'number' && raw < filter.value;
+  if (filter.op === 'gt') return typeof raw === 'number' && typeof filter.value === 'number' && raw > filter.value;
+  return true;
+}
+
+/**
+ * Groups combine with groupMatch (all/any). Within a group, match is all or any.
+ * Project-binding filters are always required, outside the group boolean.
+ */
+function shotMatchesFilterGroups(shot: Shot, groups: FilterGroup[], groupMatch: FilterMatch = 'all'): boolean {
+  const bindings = groups.flatMap((group) => group.filters.filter(isProjectBinding));
+  if (!bindings.every((filter) => shotMatchesFilter(shot, filter))) return false;
+  const stripped = groups
+    .map((group) => ({ ...group, filters: group.filters.filter((filter) => !isProjectBinding(filter)) }))
+    .filter((group) => group.filters.length);
+  if (!stripped.length) return true;
+  const groupOk = (group: FilterGroup) =>
+    group.match === 'any'
+      ? group.filters.some((filter) => shotMatchesFilter(shot, filter))
+      : group.filters.every((filter) => shotMatchesFilter(shot, filter));
+  return groupMatch === 'any' ? stripped.some(groupOk) : stripped.every(groupOk);
+}
+
+function isProjectBinding(filter: Filter): boolean {
+  if (filter.field !== 'projectId') return false;
+  if (filter.op === 'is' && typeof filter.value === 'string') return true;
+  return filter.op === 'in' && Array.isArray(filter.value) && filter.value.length === 1;
 }

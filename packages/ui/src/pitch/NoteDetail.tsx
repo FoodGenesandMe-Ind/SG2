@@ -1,4 +1,5 @@
 import { notes, shots, statusValues, tasks, versions, type StatusDisplay } from '@sgp/mock-data';
+import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { FrameGrab, formatDateTime, noteSubject } from './notes';
@@ -19,7 +20,10 @@ export function NoteDetail({
   statusDisplay,
   onBackToShot,
   onBackToShots,
+  breadcrumbs,
 }: {
+  /** The path taken to this note. Absent: where the note lives (its shot's Notes). */
+  breadcrumbs?: Breadcrumb[];
   noteId: string;
   direction: Direction;
   statusDisplay: StatusDisplay;
@@ -55,7 +59,9 @@ export function NoteDetail({
     subject: noteSubject(note),
     status: note.status,
     replyToId: note.authorId,
-    breadcrumb: (
+    breadcrumb: breadcrumbs ? (
+      <Breadcrumbs crumbs={breadcrumbs} />
+    ) : (
       <>
         <span>The Last Lamplighter</span>
         <Icon name="chevron-right" size={12} />

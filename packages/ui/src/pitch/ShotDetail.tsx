@@ -21,11 +21,11 @@ import { Icon } from './Icon';
 import { formatDateTime } from './notes';
 import { Avatar, PersonChip, personName } from './people';
 import { RecordPage } from './RecordPage';
+import { useRecordNav } from './recordNav';
+import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { activitySpec, assetSpec, noteSpec, publishSpec, taskSpec, versionSpec } from './recordSpecs';
 import { ShotCell } from './ShotGridSpecimen';
 import { StatusPill } from './StatusPill';
-import { assetNames } from './shotsPage';
-
 export type ShotTab = 'activity' | 'info' | 'tasks' | 'versions' | 'notes' | 'publishes' | 'assets';
 
 export function shotData(shot: Shot) {
@@ -184,7 +184,9 @@ function ShotInfo({ shot, direction, schemaFields }: { shot: Shot; direction: Di
     const raw = shot[f.code as keyof Shot];
     if (f.code === 'projectId') return project?.name ?? '-';
     if (f.code === 'sequenceId') return `${sequence.code} ${sequence.name}`;
-    if (f.code === 'assetIds') return assetNames(shot.assetIds, 10);
+    if (f.type === 'multi-entity' || f.type === 'entity') {
+      return <ShotCell field={f} shot={shot} direction={direction} statusDisplay="long" fields={schemaFields} linkDisplay={{ icon: true, hyperlink: true }} />;
+    }
     if (f.type === 'media') return <span className="block aspect-video w-16 rounded-sm" style={{ background: placeholderThumb(shot.code) }} />;
     if (raw === undefined || raw === null || raw === '') return <span className="text-fg-subtle">-</span>;
     if (f.type === 'user') return <PersonChip personId={String(raw)} />;
@@ -235,7 +237,13 @@ export function ShotDetail({
   onNavigate,
   onOpenNote,
   schemaFields,
+  breadcrumbs,
+  onTab,
 }: {
+  /** The path taken to this shot. Absent: the Shots page it lives on. */
+  breadcrumbs?: Breadcrumb[];
+  /** Reports the open tab, so going back to this shot returns to it. */
+  onTab?: (tab: ShotTab) => void;
   shotId: string;
   direction: Direction;
   statusDisplay: StatusDisplay;
@@ -261,6 +269,7 @@ export function ShotDetail({
   const topTasks = data.shotTasks.filter((t) => !t.parentTaskId);
   const openNotes = data.threads.filter((n) => n.status === 'open').length;
   const ctx = { direction, statusDisplay };
+  const nav = useRecordNav();
 
   const tabs: Array<{ id: ShotTab; label: string; count?: number }> = [
     { id: 'activity', label: 'Activity', count: data.activity.length },
@@ -275,17 +284,16 @@ export function ShotDetail({
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
       <div className="flex shrink-0 flex-col gap-3 border-b border-line px-4 pt-3">
-        <div className="flex items-center gap-1 text-xs text-fg-subtle">
-          <span>The Last Lamplighter</span>
-          <Icon name="chevron-right" size={12} />
-          <span>Production</span>
-          <Icon name="chevron-right" size={12} />
-          <button className="hover:text-fg hover:underline" onClick={onBack}>
-            Shots
-          </button>
-          <Icon name="chevron-right" size={12} />
-          <span className="text-fg-muted">{shot.code}</span>
-        </div>
+        <Breadcrumbs
+          crumbs={
+            breadcrumbs ?? [
+              { label: 'The Last Lamplighter' },
+              { label: 'Production' },
+              { label: 'Shots', onClick: onBack, title: 'Go back to Shots' },
+              { label: shot.code },
+            ]
+          }
+        />
 
         <div className="flex gap-4">
           <div
@@ -359,7 +367,14 @@ export function ShotDetail({
           </div>
         </div>
 
-        <DetailTabs tabs={tabs} tab={tab} onTab={setTab} />
+        <DetailTabs
+          tabs={tabs}
+          tab={tab}
+          onTab={(next) => {
+            setTab(next);
+            onTab?.(next);
+          }}
+        />
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
@@ -377,7 +392,7 @@ export function ShotDetail({
 
         {tab === 'tasks' && (
           <RecordPage
-            spec={{ ...taskSpec(data.shotTasks, ctx), defaultView: 'gantt' }}
+            spec={{ ...taskSpec(data.shotTasks, ctx), defaultView: 'gantt', onOpen: nav ? (task) => nav.openRecord('Task', task.id) : undefined }}
             direction={direction}
             grouping={groupingFor('tasks')}
             onGrouping={setGroupingFor('tasks')}
@@ -386,7 +401,7 @@ export function ShotDetail({
         )}
         {tab === 'versions' && (
           <RecordPage
-            spec={versionSpec(data.shotVersions, ctx)}
+            spec={{ ...versionSpec(data.shotVersions, ctx), onOpen: nav ? (version) => nav.openRecord('Version', version.id) : undefined }}
             direction={direction}
             grouping={groupingFor('versions')}
             onGrouping={setGroupingFor('versions')}
@@ -413,7 +428,7 @@ export function ShotDetail({
         )}
         {tab === 'assets' && (
           <RecordPage
-            spec={assetSpec(data.linkedAssets, ctx)}
+            spec={{ ...assetSpec(data.linkedAssets, ctx), onOpen: nav ? (asset) => nav.openRecord('Asset', asset.id) : undefined }}
             direction={direction}
             grouping={groupingFor('assets')}
             onGrouping={setGroupingFor('assets')}

@@ -413,6 +413,9 @@ for (const note of notes) {
   }
 }
 
-export const shots: Shot[] = [...animationShots, ...teaserShots];
+export const shots: Shot[] = [...animationShots, ...teaserShots].map((shot) => ({
+  ...shot,
+  taskIds: tasks.filter((task) => task.entityId === shot.id && !task.parentTaskId).map((task) => task.id),
+}));
 
 export { tasks, versions, notes };

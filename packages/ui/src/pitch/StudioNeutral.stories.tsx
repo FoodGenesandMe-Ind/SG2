@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
 import { directions, type PillStyle } from './directions';
 import { Specimen } from './Specimen';
+import { RoleEditor } from './RoleEditor';
 import { DarkAndLight, StatusMatrix, StoryFrame, ThemeLabel } from './StoryFrame';
 
 const studioNeutral = directions[1];
@@ -32,7 +33,7 @@ export const TableView: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: table view"
-      intro="The Shots page with totals at the top, grouped by sequence. Group opens a dialog on every view, including a Tasks tab: up to ten fields. Drag a grip to reorder them; each field is ascending or descending. Grouping changes what you see right away. Saving the page so everyone else opens it that way stays with someone who can edit the page. Click a group arrow to collapse or expand it; Cmd+click collapses or expands every group at that level. Each row starts with the record's type icon (a shot). Click a row to select it and the icon becomes a tick; click it again to deselect it. Shift+click selects a range, Cmd+click adds or removes one. Press on a row and drag up or down to select every row you pass over. Click empty space or press Escape to clear the selection. Right-click a selection to copy, export a CSV, or delete (linked records are kept). After a copy, right-click empty space to paste; unique fields such as Shot are renamed, for example 020_0010 copy. Once anything is selected the header shows a tick box: faded for some, solid for all; click it to select all. Click a shot code to open its detail page."
+      intro="The Shots page with totals at the top, grouped by sequence. Group each view under Page > Configure > Display, or right-click a column and choose Group by: up to ten fields. Drag a grip to reorder them; each field is ascending or descending. Grouping changes what you see right away. Saving the page so everyone else opens it that way stays with someone who can edit the page. Click a group arrow to collapse or expand it; Cmd+click collapses or expands every group at that level. Each row starts with the record's type icon (a shot). Click a row to select it and the icon becomes a tick; click it again to deselect it. Shift+click selects a range, Cmd+click adds or removes one. Press on a row and drag up or down to select every row you pass over. Click empty space or press Escape to clear the selection. Right-click a selection to copy, export a CSV, or delete (linked records are kept). After a copy, right-click empty space to paste; unique fields such as Shot are renamed, for example 020_0010 copy. Once anything is selected the header shows a tick box: faded for some, solid for all; click it to select all. Click a shot code to open its detail page."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -123,6 +124,44 @@ export const ShotDetailPage: StoryObj<Args> = {
         showComponents={false}
         height={820}
       />
+    </StoryFrame>
+  ),
+};
+
+export const RecordDetailPage: StoryObj<Args> = {
+  name: 'Record detail page',
+  args: { pillStyle: 'icon', statusDisplay: 'long' },
+  argTypes: controls,
+  render: (args) => (
+    <StoryFrame
+      title="Studio neutral: record detail page (any table)"
+      intro="What opens when you click a linked record (an asset, a task, a bid) anywhere a link shows as a hyperlink. Laid out like the Shot detail page: media, name, status, key fields, and the pipeline when the record has tasks, then Activity, Info, and one tab per link to or from the record (Pip's Shots and Tasks). Tasks open in the gantt. Links in Info are hyperlinks too. Back returns to the page the link was on."
+    >
+      <DarkAndLight
+        key={`${args.pillStyle}-${args.statusDisplay}`}
+        direction={{ ...studioNeutral, pillStyle: args.pillStyle }}
+        initialStatusDisplay={args.statusDisplay}
+        initialDetail={{ kind: 'record', table: 'Asset', id: 'a-pip' }}
+        showComponents={false}
+        height={820}
+      />
+    </StoryFrame>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect((await canvas.findAllByRole('heading', { name: 'Pip' })).length).toBeGreaterThan(0);
+    await expect((await canvas.findAllByRole('tab', { name: /Shots/ })).length).toBeGreaterThan(0);
+  },
+};
+
+export const BidDetailPage: StoryObj = {
+  name: 'Record detail page: Bid',
+  render: () => (
+    <StoryFrame
+      title="Studio neutral: a custom table's record"
+      intro="A Bid, a custom table, opens the same way. Its Sub-bids tab lists the sub-bids whose Bid is this one."
+    >
+      <DarkAndLight direction={studioNeutral} initialDetail={{ kind: 'record', table: 'Bid', id: 'bid01' }} showComponents={false} height={640} />
     </StoryFrame>
   ),
 };
@@ -301,6 +340,19 @@ export const StatusColumnMenu: StoryObj = {
   },
 };
 
+export const QuickFilters: StoryObj = {
+  name: 'Quick filters',
+  tags: ['proposed'],
+  render: () => (
+    <StoryFrame
+      title="Quick filters on the Shots page"
+      intro="Filters opens a right-side panel familiar to ShotGrid users. Status, link, and enum fields lead, then text search. Number and date bands—including calculated ones—stay behind Show more (two fields at a time). Each value has a tick to include and a ≠ control to exclude; counts sort high first, with short sparklines. Drag the panel’s left edge to widen it; Clear and Escape dismiss."
+    >
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={720} />
+    </StoryFrame>
+  ),
+};
+
 export const ColumnsAndPageMenu: StoryObj = {
   name: 'Columns and the Page menu',
   tags: ['proposed'],
@@ -332,23 +384,78 @@ export const ColumnsAndPageMenu: StoryObj = {
     await pause(600);
     await userEvent.dblClick(canvas.getAllByRole('separator', { name: 'Resize Description' })[0]);
     await pause(400);
-    await expect(canvas.getAllByRole('button', { name: 'View has unsaved changes' })).toHaveLength(1);
-    await userEvent.click(canvas.getByRole('button', { name: 'View has unsaved changes' }));
+    await expect(canvas.getAllByRole('button', { name: 'Page has unsaved changes' })).toHaveLength(1);
+    await userEvent.click(canvas.getByRole('button', { name: 'Page has unsaved changes' }));
     await expect(canvas.getByRole('menuitem', { name: /Save as new page/ })).toBeVisible();
   },
 };
 
 export const ManageFields: StoryObj = {
-  name: 'Manage fields and Wrap text',
+  name: 'Manage fields from a column header',
   tags: ['proposed'],
   render: () => (
     <StoryFrame
-      title="Manage fields: one section per view"
-      intro="Experiment: Manage fields (the gear beside Search shots) holds only field configuration: uniqueness, formulas, statuses, permissions, and new fields. Every display option moved to the View menu (top right, was Page) under Configure: tabs per view, each view's fields and their order, and per field wrap text, conditional formatting, sort, group, and number, date, or status display."
+      title="Manage fields: one dialog, Page > Configure"
+      intro="Right-click a column header and pick Manage fields: Page > Configure opens on Data with that field selected, the same way Conditional formatting opens on its own tab. Field configuration (uniqueness, formulas, statuses, links, permissions, new fields, edit and delete) lives only in Configure > Data; there is no separate Manage fields dialog or gear."
     >
-      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={760} initialFieldsOpen />
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={760} />
     </StoryFrame>
   ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await pause(400);
+    await expect(canvas.queryByRole('button', { name: 'Manage fields' })).toBeNull();
+    const header = (await canvas.findAllByRole('columnheader', { name: /Due/ }))[0]!;
+    header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 200 }));
+    await userEvent.click(await canvas.findByRole('menuitem', { name: /Manage fields/ }));
+    const dialog = within(await canvas.findByRole('dialog', { name: 'Configure views' }));
+    await expect(dialog.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('heading', { level: 3, name: 'Due' })).toBeVisible();
+  },
+};
+
+export const ConfigureDataTab: StoryObj = {
+  name: 'Configure Data tab',
+  tags: ['proposed'],
+  render: () => (
+    <StoryFrame
+      title="Configure views: Data tab"
+      intro="Page > Configure: rename the page from the header, then use Data, Display, or Conditional formatting tabs. Data is three panes: with Gantt on, Shot | Task selector then page query (Shot.tasks like Shot.assets; no separate Task query) | field list for the selected table | field configuration. Disable Gantt and Task leaves the selector. API JSON widgets have a copy control and Ctrl/Cmd+A selects JSON only. Display: field list | display options | preview. Conditional formatting is the rules board."
+    >
+      <Specimen
+        direction={studioNeutral}
+        theme="dark"
+        showComponents={false}
+        height={760}
+        initialFieldsOpen
+        initialFieldsMode="view"
+        initialFieldsSection="data"
+      />
+    </StoryFrame>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await pause(400);
+    const dialog = within(canvas.getByRole('dialog', { name: 'Configure views' }));
+    await expect(dialog.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByLabelText('Page name')).toHaveTextContent('Shots');
+    await expect(dialog.getByRole('button', { name: 'Edit Page name' })).toBeVisible();
+    await expect(dialog.getByLabelText('Page query')).toBeVisible();
+    await expect(dialog.getByLabelText('Table for field configuration')).toBeVisible();
+    await expect(dialog.getByRole('option', { name: /Shot/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('option', { name: /Task/ })).toBeVisible();
+    await expect(dialog.getByLabelText('Fields')).toBeVisible();
+    await expect(dialog.getByLabelText('Field configuration')).toBeVisible();
+    await expect(dialog.getByLabelText('Match groups')).toHaveValue('all');
+    await expect(dialog.getByText('Shots in The Last Lamplighter')).toBeVisible();
+    await expect(dialog.getByLabelText(/project filter cannot change here/i)).toHaveAttribute(
+      'title',
+      expect.stringMatching(/project filter cannot change here/i),
+    );
+    await userEvent.click(dialog.getByRole('button', { name: /Query \(API\)/ }));
+    await expect(dialog.getByLabelText('Page query JSON')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Copy JSON' })).toBeVisible();
+  },
 };
 
 export const ConditionalFormatting: StoryObj = {
@@ -440,6 +547,32 @@ export const StatusDisplayOptions: StoryObj = {
     >
       <StatusMatrix direction={studioNeutral} theme="dark" />
       <StatusMatrix direction={studioNeutral} theme="light" />
+    </StoryFrame>
+  ),
+};
+
+export const ProjectRoles: StoryObj = {
+  name: 'Permissions',
+  tags: ['proposed'],
+  render: () => (
+    <StoryFrame
+      title="Permissions"
+      intro={
+        <>
+          Three tabs. Every user has a company permission (Default sees Inbox, Tasks, Timecards, My Pages, Agent panel).
+          Company permissions also gate Wiki, Asset Library, Company Pages, Projects, Users, Events, Issues, and Tables.
+          Project and Company third panes list users (+ Add user / Remove); names open the user detail page (header with
+          company permission and project permissions; tabs: Activity, Tasks, Notes, Timecards). Collapsible Permission
+          (API) JSON matches Configure → Data → Query (API).
+        </>
+      }
+    >
+      <div
+        className={`sgp-dir-${studioNeutral.id} sgp-theme-dark font-sans text-md`}
+        style={{ colorScheme: 'dark' }}
+      >
+        <RoleEditor />
+      </div>
     </StoryFrame>
   ),
 };

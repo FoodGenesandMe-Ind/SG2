@@ -460,7 +460,7 @@ export function publishSpec(): RecordSpec<never> {
     plural: 'publishes',
     rows: [],
     rowId: () => '',
-    views: ['table', 'card', 'thumb'],
+    views: ['table', 'card', 'thumb', 'kanban'],
     defaultView: 'table',
     emptyMessage: 'No publishes yet. Files appear here when artists submit work from their sandbox into the pipeline.',
     columns: [],

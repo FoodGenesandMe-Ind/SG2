@@ -1,0 +1,524 @@
+import {
+  events,
+  pipelineSteps,
+  resolveTableConfig,
+  statusValues,
+  tables,
+  tasks as allTasks,
+  type Asset,
+  type EffectiveField,
+  type GroupLevel,
+  type Note,
+  type StatusDisplay,
+  type Task,
+  type Version,
+} from '@sgp/mock-data';
+import { useState, type ReactNode } from 'react';
+import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
+import { placeholderThumb } from './color';
+import { formatDate } from './dates';
+import type { Direction } from './directions';
+import { calculateField, formulaText } from './formulaValue';
+import { Icon } from './Icon';
+import { PersonChip, personName } from './people';
+import { RecordPage, type RecordSpec } from './RecordPage';
+import { activitySpec, assetSpec, noteSpec, taskSpec, versionSpec } from './recordSpecs';
+import { useRecordNav, type RecordNav } from './recordNav';
+import { findRecord, idsOfValue, nameKey, recordById, recordName, recordsOf, tableIcon, tableLabel, type AnyRecord } from './records';
+import { DetailTabs, HeaderButton } from './ShotDetail';
+import { MultiLinkCell } from './ShotGridSpecimen';
+import { linkedNameList, viewsFor } from './shotsPage';
+import { StatusPill } from './StatusPill';
+
+const PROJECT_ID = 'prj01';
+/** Platform bookkeeping every table has; the Info tab lists it, the header and list columns skip it. */
+const META = new Set(['id', 'projectId', 'createdAt', 'createdById', 'updatedAt', 'updatedById']);
+/** Tab names for links back to this record that read badly as "Table (Field)". */
+const REVERSE_LABEL: Record<string, string> = {
+  'Task.parentTaskId': 'Sub-tasks',
+  'Task.dependencies': 'Needed by',
+  'Note.parentNoteId': 'Replies',
+};
+
+interface Ctx {
+  direction: Direction;
+  statusDisplay: StatusDisplay;
+}
+
+/** Live records and fields from this session, so a link added in a cell shows on the record it points to. */
+export interface RecordSource {
+  overrides?: Partial<Record<string, AnyRecord[]>>;
+  fieldsFor?: (table: string) => EffectiveField[] | undefined;
+}
+
+function fieldsOf(table: string, source: RecordSource): EffectiveField[] {
+  return source.fieldsFor?.(table) ?? resolveTableConfig(table, PROJECT_ID)?.fields ?? [];
+}
+
+/** One value of any record, read by the field's type. Links are hyperlinks to their records. */
+export function RecordValue({ field, record, fields, ctx, owner }: { field: EffectiveField; record: AnyRecord; fields: EffectiveField[]; ctx: Ctx; owner: string }) {
+  const raw = record[field.code];
+  if (field.type === 'calculated') {
+    const value = calculateField(field, record, fields);
+    return <span className="truncate tabular-nums">{typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? formatDate(value) : formulaText(value)}</span>;
+  }
+  if (field.type === 'media') return <span className="block aspect-video w-16 rounded-sm" style={{ background: placeholderThumb(owner) }} />;
+  if (field.type === 'entity' || field.type === 'multi-entity') {
+    const ids = idsOfValue(raw);
+    if (field.code === 'projectId' && raw === null) return <span title="A company library record, shared by every project">Company library</span>;
+    if (ids.length === 0) return <span className="text-fg-subtle">-</span>;
+    return <MultiLinkCell field={field} ids={ids} names={linkedNameList(field, ids)} wrap={false} linkDisplay={{ icon: true, hyperlink: true }} owner={owner} />;
+  }
+  if (raw === undefined || raw === null || raw === '') return <span className="text-fg-subtle">-</span>;
+  if (field.type === 'status') return <StatusPill code={String(raw)} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />;
+  if (field.type === 'list') return <span className="truncate">{statusValues.find((s) => s.code === raw)?.label ?? String(raw)}</span>;
+  if (field.type === 'user') return <PersonChip personId={String(raw)} />;
+  if (field.type === 'date') return <span className="tabular-nums">{formatDate(String(raw).slice(0, 10))}</span>;
+  if (field.type === 'checkbox') return <span>{raw ? 'Yes' : 'No'}</span>;
+  if (field.type === 'duration') return <span className="tabular-nums">{String(raw)}d</span>;
+  if (field.type === 'percent' && typeof raw === 'number') return <span className="tabular-nums">{Math.round(raw * 100)}%</span>;
+  if ((field.type === 'currency' || field.type === 'summary') && typeof raw === 'number') {
+    return <span className="tabular-nums">${raw.toLocaleString('en-US')}</span>;
+  }
+  if (field.type === 'todos' && Array.isArray(raw)) {
+    const done = raw.filter((todo) => (todo as { done?: boolean }).done).length;
+    return <span className="tabular-nums">{done} of {raw.length} done</span>;
+  }
+  if (Array.isArray(raw)) return <span className="truncate">{raw.map(String).join(', ')}</span>;
+  return <span className="truncate">{String(raw)}</span>;
+}
+
+function sortValue(field: EffectiveField, record: AnyRecord) {
+  const raw = record[field.code];
+  if (field.type === 'entity' || field.type === 'multi-entity') return linkedNameList(field, idsOfValue(raw)).join(', ');
+  if (field.type === 'user') return typeof raw === 'string' ? personName(raw) : '';
+  return typeof raw === 'number' || typeof raw === 'string' ? raw : null;
+}
+
+/** A page of any table's records, built from its fields. Double-click (or the name) opens a record. */
+export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: RecordSource, onOpen?: (row: AnyRecord) => void): RecordSpec<AnyRecord> {
+  const fields = fieldsOf(table, source).filter((field) => !field.hidden && !META.has(field.code) && field.type !== 'media');
+  const label = tableLabel(table);
+  const status = fields.find((field) => field.type === 'status');
+  const name = (row: AnyRecord) => {
+    const text = recordName(table, row);
+    return onOpen ? (
+      <button
+        type="button"
+        className="truncate text-left font-medium text-accent hover:underline"
+        title={`Open ${text} on its own page.`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpen(row);
+        }}
+      >
+        {text}
+      </button>
+    ) : (
+      <span className="truncate font-medium">{text}</span>
+    );
+  };
+  const rest = fields.filter((field) => field.code !== nameKey(table)).slice(0, 7);
+  return {
+    icon: tableIcon(table),
+    noun: label.toLowerCase().replace(/s$/, ''),
+    plural: label.toLowerCase(),
+    rows,
+    rowId: (row) => row.id,
+    views: viewsFor(table, PROJECT_ID).filter((view) => view !== 'gantt'),
+    defaultView: 'table',
+    onOpen,
+    columns: [
+      { key: '__name', label: label.replace(/s$/, ''), width: 'minmax(12rem, 1.4fr)', render: name, sortValue: (row) => recordName(table, row) },
+      ...rest.map((field) => ({
+        key: field.code,
+        label: field.label,
+        width: field.type === 'multi-entity' || field.type === 'entity' || field.type === 'text' ? 'minmax(10rem, 1fr)' : '8.5rem',
+        render: (row: AnyRecord) => <RecordValue field={field} record={row} fields={fields} ctx={ctx} owner={recordName(table, row)} />,
+        sortValue: (row: AnyRecord) => sortValue(field, row),
+      })),
+    ],
+    card: {
+      columns: 3,
+      media: (row) => recordName(table, row),
+      title: name,
+      status: status ? (row) => <RecordValue field={status} record={row} fields={fields} ctx={ctx} owner={recordName(table, row)} /> : undefined,
+      fields: rest
+        .filter((field) => field !== status)
+        .slice(0, 4)
+        .map((field) => ({ label: field.label, render: (row: AnyRecord) => <RecordValue field={field} record={row} fields={fields} ctx={ctx} owner={recordName(table, row)} /> })),
+    },
+    thumb: { media: (row) => recordName(table, row), caption: (row) => <span className="truncate">{recordName(table, row)}</span> },
+    group: {
+      fields: fields.filter((field) => field.type === 'status' || field.type === 'list' || field.type === 'entity' || field.type === 'user').map((field) => ({ code: field.code, label: field.label })),
+      value: (row, code) => {
+        const field = fields.find((item) => item.code === code);
+        const text = field ? String(sortValue(field, row) ?? '') : '';
+        return { key: text || 'none', label: text || 'None', detail: '', sort: text || '\uffff' };
+      },
+    },
+  };
+}
+
+/** The page for records of one table: the table's own page when it has one (tasks open in the gantt), else built from its fields. */
+export function linkedSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: RecordSource, nav: RecordNav | null): RecordSpec<AnyRecord> {
+  const open = nav ? (row: AnyRecord) => nav.openRecord(table, row.id) : undefined;
+  if (table === 'Task') {
+    const spec = taskSpec(rows as unknown as Task[], ctx, { showLink: true });
+    return { ...(spec as unknown as RecordSpec<AnyRecord>), defaultView: 'gantt', onOpen: open };
+  }
+  if (table === 'Asset') return { ...(assetSpec(rows as unknown as Asset[], ctx) as unknown as RecordSpec<AnyRecord>), defaultView: 'table', onOpen: open };
+  if (table === 'Version') return { ...(versionSpec(rows as unknown as Version[], ctx) as unknown as RecordSpec<AnyRecord>), onOpen: open };
+  if (table === 'Note') {
+    return noteSpec(rows as unknown as Note[], ctx, { onOpen: nav ? (note) => nav.openRecord('Note', note.id) : undefined }) as unknown as RecordSpec<AnyRecord>;
+  }
+  return genericSpec(table, rows, ctx, source, open);
+}
+
+interface LinkTab {
+  id: string;
+  label: string;
+  table: string;
+  rows: AnyRecord[];
+  note: string;
+}
+
+/** Records this one links to through its multiple-links fields, then records elsewhere that link back to it. */
+function linkTabs(table: string, record: AnyRecord, name: string, source: RecordSource): LinkTab[] {
+  const tabs: LinkTab[] = [];
+  for (const field of fieldsOf(table, source)) {
+    if (field.type !== 'multi-entity' || field.hidden) continue;
+    const ids = idsOfValue(record[field.code]);
+    const found = ids.map((id) => findRecord(field.linkTo ?? [], id, source.overrides)).filter((item) => !!item);
+    if (found.length === 0) continue;
+    const target = found[0]!.table;
+    tabs.push({
+      id: `out:${field.code}`,
+      label: field.label,
+      table: target,
+      rows: found.filter((item) => item.table === target).map((item) => item.record),
+      note: `These are the records ${name} links to in ${field.label}.`,
+    });
+  }
+  for (const other of tables) {
+    if (other.code === 'Event' || other.code === 'Table') continue;
+    const links = fieldsOf(other.code, source).filter((field) => field.code !== 'projectId' && !field.reverseOf && (field.linkTo ?? []).includes(table));
+    for (const field of links) {
+      const rows = recordsOf(other.code, source.overrides).filter((row) => idsOfValue(row[field.code]).includes(record.id));
+      if (rows.length === 0) continue;
+      const key = `${other.code}.${field.code}`;
+      tabs.push({
+        id: `in:${key}`,
+        label: REVERSE_LABEL[key] ?? (links.length > 1 ? `${other.label} (${field.label})` : other.label),
+        table: other.code,
+        rows,
+        note: `These are the ${other.label.toLowerCase()} whose ${field.label} links to ${name}.`,
+      });
+    }
+  }
+  return tabs;
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="text-xs text-fg-subtle">{label}</dt>
+      <dd className="flex min-w-0 items-center truncate text-md">{children}</dd>
+    </div>
+  );
+}
+
+function RecordInfo({ table, record, fields, ctx, name }: { table: string; record: AnyRecord; fields: EffectiveField[]; ctx: Ctx; name: string }) {
+  const [showHidden, setShowHidden] = useState(false);
+  const hiddenCount = fields.filter((f) => f.hidden).length;
+  const shown = fields.filter((f) => showHidden || !f.hidden);
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-center gap-3 border-b border-line px-4 py-2 text-sm">
+        <span className="text-fg-subtle">
+          {shown.length} fields on this {tableLabel(table).toLowerCase().replace(/s$/, '')}
+        </span>
+        {hiddenCount > 0 && (
+          <label className="ml-auto flex items-center gap-1.5 text-fg-muted">
+            <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} className="accent-[var(--sgp-color-accent)]" />
+            Show {hiddenCount} {hiddenCount === 1 ? 'field' : 'fields'} hidden in this project
+          </label>
+        )}
+      </div>
+      <dl className="grid grid-cols-[12rem_minmax(0,1fr)_14rem] items-center gap-x-4 px-4 text-md">
+        {shown.map((f) => (
+          <div key={f.code} className="contents">
+            <dt className="flex items-center gap-1 border-b border-line py-1.5 text-fg-subtle">
+              {f.type === 'calculated' && <Icon name="square-function" size={12} />}
+              {f.label}
+            </dt>
+            <dd className="flex min-w-0 items-center gap-2 border-b border-line py-1.5">
+              {f.code === 'id' ? <span className="font-mono text-xs">{record.id}</span> : <RecordValue field={f} record={record} fields={fields} ctx={ctx} owner={name} />}
+              {f.hidden && <span className="rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-subtle">Hidden in this project</span>}
+            </dd>
+            <dd className="truncate border-b border-line py-1.5 text-right font-mono text-xs text-fg-subtle">
+              {f.code} · {f.type}
+              {f.system ? ' · system' : ''}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function PathBar({ crumbs, onBack, backLabel }: { crumbs: Breadcrumb[]; onBack: () => void; backLabel: string }) {
+  return (
+    <div className="flex items-center gap-2 text-xs text-fg-subtle">
+      <Breadcrumbs crumbs={crumbs} />
+      <button className="ml-auto flex shrink-0 items-center gap-1 hover:text-fg hover:underline" title={`Go back to ${backLabel}.`} onClick={onBack}>
+        <Icon name="arrow-left" size={12} /> Back to {backLabel}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The detail page of any record (an asset, a task, a bid), laid out like the Shot detail page: header with media,
+ * name, status and key fields, then Activity, Info, and a tab per link to or from the record.
+ */
+export function RecordDetail({
+  table,
+  id,
+  direction,
+  statusDisplay,
+  source = {},
+  onBack,
+  backLabel,
+  onNavigate,
+  breadcrumbs,
+  initialTab = 'activity',
+  onTab,
+}: {
+  /** The path taken to this record. */
+  breadcrumbs?: Breadcrumb[];
+  initialTab?: string;
+  /** Reports the open tab, so going back to this record returns to it. */
+  onTab?: (tab: string) => void;
+  table: string;
+  id: string;
+  direction: Direction;
+  statusDisplay: StatusDisplay;
+  source?: RecordSource;
+  onBack: () => void;
+  backLabel: string;
+  /** Previous / next record of the same table, replacing this page rather than stacking on it. */
+  onNavigate: (id: string) => void;
+}) {
+  const nav = useRecordNav();
+  const ctx = { direction, statusDisplay };
+  const record = recordById(table, id, source.overrides);
+  const [tab, setTabState] = useState(initialTab);
+  const setTab = (next: string) => {
+    setTabState(next);
+    onTab?.(next);
+  };
+  const [groupings, setGroupings] = useState<Record<string, GroupLevel[]>>({});
+  if (!record) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-fg-subtle">
+        <Icon name="inbox" size={22} />
+        <span className="text-sm">This record is not in {tableLabel(table)} any more.</span>
+        <button className="text-sm text-accent hover:underline" onClick={onBack}>
+          Back to {backLabel}
+        </button>
+      </div>
+    );
+  }
+  const fields = fieldsOf(table, source);
+  const name = recordName(table, record);
+  const label = tableLabel(table);
+  const noun = label.replace(/s$/, '');
+  const siblings = recordsOf(table, source.overrides).filter((row) => row.projectId == null || row.projectId === record.projectId);
+  const index = siblings.findIndex((row) => row.id === record.id);
+  const status = fields.find((f) => f.type === 'status' && record[f.code]);
+  const parents = fields.filter((f) => f.type === 'entity' && !META.has(f.code) && !f.hidden && record[f.code]).slice(0, 2);
+  const keyFields = fields
+    .filter((f) => !f.hidden && !META.has(f.code) && ['date', 'number', 'currency', 'percent', 'duration', 'summary', 'calculated', 'user', 'list'].includes(f.type) && record[f.code] != null)
+    .slice(0, 6);
+  const ownTasks = allTasks.filter((task) => task.entityId === record.id && !task.parentTaskId);
+  const steps = pipelineSteps.filter((step) => step.appliesTo === table);
+  const recordIds = new Set([record.id, ...allTasks.filter((task) => task.entityId === record.id).map((task) => task.id)]);
+  const activity = events.filter((event) => recordIds.has(event.recordId)).sort((a, b) => b.id - a.id);
+  const links = linkTabs(table, record, name, source);
+  const tabs = [
+    { id: 'activity', label: 'Activity', count: activity.length },
+    { id: 'info', label: `${noun} info` },
+    ...links.map((link) => ({ id: link.id, label: link.label, count: link.rows.length })),
+  ];
+  const activeTab = tabs.some((item) => item.id === tab) ? tab : 'activity';
+  const current = links.find((link) => link.id === activeTab);
+  const description = typeof record.description === 'string' ? record.description : '';
+
+  return (
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+      <div className="flex shrink-0 flex-col gap-3 border-b border-line px-4 pt-3">
+        <PathBar crumbs={breadcrumbs ?? [{ label: 'The Last Lamplighter' }, { label }, { label: name }]} onBack={onBack} backLabel={backLabel} />
+        <div className="flex gap-4">
+          <div className="relative flex aspect-video w-64 shrink-0 items-center justify-center rounded-md" style={{ background: placeholderThumb(name) }}>
+            <Icon name={tableIcon(table)} size={28} className="text-on-media/80" />
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="flex items-center gap-3">
+              <button
+                className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40"
+                aria-label={`Previous ${noun.toLowerCase()}`}
+                title={index <= 0 ? `This is the first ${noun.toLowerCase()} in ${label}.` : `Open the previous ${noun.toLowerCase()}, ${recordName(table, siblings[index - 1]!)}.`}
+                disabled={index <= 0}
+                onClick={() => onNavigate(siblings[index - 1]!.id)}
+              >
+                <Icon name="chevron-left" />
+              </button>
+              <h1 className="truncate text-2xl font-semibold">{name}</h1>
+              <button
+                className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40"
+                aria-label={`Next ${noun.toLowerCase()}`}
+                title={index >= siblings.length - 1 ? `This is the last ${noun.toLowerCase()} in ${label}.` : `Open the next ${noun.toLowerCase()}, ${recordName(table, siblings[index + 1]!)}.`}
+                disabled={index >= siblings.length - 1}
+                onClick={() => onNavigate(siblings[index + 1]!.id)}
+              >
+                <Icon name="chevron-right" />
+              </button>
+              {status && <StatusPill code={String(record[status.code])} pillStyle={direction.pillStyle} display="long" />}
+              <span className="ml-auto flex items-center gap-2">
+                {(table === 'Asset' || table === 'Task' || table === 'Version') && <HeaderButton icon="box">Open in Blender</HeaderButton>}
+                <HeaderButton icon="bell">Follow</HeaderButton>
+              </span>
+            </div>
+            {parents.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-muted">
+                {parents.map((f) => (
+                  <span key={f.code} className="flex min-w-0 items-center gap-1.5">
+                    {f.label} <RecordValue field={f} record={record} fields={fields} ctx={ctx} owner={name} />
+                  </span>
+                ))}
+              </div>
+            )}
+            {description && <p className="text-md">{description}</p>}
+            {keyFields.length > 0 && (
+              <dl className="grid grid-cols-6 gap-x-4 gap-y-2">
+                {keyFields.map((f) => (
+                  <Field key={f.code} label={f.label}>
+                    <RecordValue field={f} record={record} fields={fields} ctx={ctx} owner={name} />
+                  </Field>
+                ))}
+              </dl>
+            )}
+            {steps.length > 0 && ownTasks.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="Pipeline">
+                {steps.map((step) => {
+                  const task = ownTasks.find((t) => t.stepId === step.id);
+                  return (
+                    <span
+                      key={step.id}
+                      className="flex items-center gap-1 rounded-md border border-line bg-surface-raised px-1.5 text-xs"
+                      style={{ height: 'var(--sgp-row-compact)' }}
+                      title={task ? `${step.name}: ${personName(task.assigneeId)}` : `${step.name}: no task yet`}
+                    >
+                      <span className="font-medium text-fg-muted">{step.code}</span>
+                      {task && <StatusPill code={task.status} pillStyle={direction.pillStyle} display="icon" />}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+        <DetailTabs tabs={tabs} tab={activeTab} onTab={setTab} />
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+        {activeTab === 'activity' && (
+          <RecordPage
+            spec={activitySpec(activity)}
+            direction={direction}
+            grouping={groupings.activity ?? []}
+            onGrouping={(levels) => setGroupings((all) => ({ ...all, activity: levels }))}
+            groupNote={`This is the activity for ${name}. Its grouping is separate from any other page.`}
+          />
+        )}
+        {activeTab === 'info' && <RecordInfo table={table} record={record} fields={fields} ctx={ctx} name={name} />}
+        {current && (
+          <RecordPage
+            key={current.id}
+            spec={linkedSpec(current.table, current.rows, ctx, source, nav)}
+            direction={direction}
+            grouping={groupings[current.id] ?? []}
+            onGrouping={(levels) => setGroupings((all) => ({ ...all, [current.id]: levels }))}
+            groupNote={`${current.note} Their grouping is separate from any other page.`}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Every record a multiple-links field holds, opened from its count: a gantt for tasks, a table for anything else. */
+export function LinkedRecordsPage({
+  field,
+  ids,
+  owner,
+  direction,
+  statusDisplay,
+  source = {},
+  onBack,
+  backLabel,
+  breadcrumbs,
+}: {
+  breadcrumbs?: Breadcrumb[];
+  field: EffectiveField;
+  ids: string[];
+  owner: string;
+  direction: Direction;
+  statusDisplay: StatusDisplay;
+  source?: RecordSource;
+  onBack: () => void;
+  backLabel: string;
+}) {
+  const nav = useRecordNav();
+  const ctx = { direction, statusDisplay };
+  const [groupings, setGroupings] = useState<Record<string, GroupLevel[]>>({});
+  const found = ids.map((id) => findRecord(field.linkTo ?? [], id, source.overrides)).filter((item) => !!item);
+  const byTable = (field.linkTo ?? [])
+    .map((table) => ({ table, rows: found.filter((item) => item.table === table).map((item) => item.record) }))
+    .filter((group) => group.rows.length > 0);
+  return (
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-line px-4 py-3">
+        <PathBar crumbs={breadcrumbs ?? [{ label: 'The Last Lamplighter' }, { label: owner }, { label: field.label }]} onBack={onBack} backLabel={backLabel} />
+        <div className="flex items-center gap-3">
+          <Icon name={tableIcon(byTable[0]?.table ?? field.linkTo?.[0] ?? '')} size={18} className="text-fg-subtle" />
+          <h1 className="text-2xl font-semibold">{field.label}</h1>
+          <span className="text-sm text-fg-muted">
+            {found.length} {found.length === 1 ? 'record' : 'records'} linked to {owner}
+          </span>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+        {byTable.length === 0 && <p className="p-8 text-center text-sm text-fg-subtle">{owner} has no links in {field.label}.</p>}
+        {byTable.map((group) => (
+          <section key={group.table} className="flex min-h-0 flex-1 flex-col">
+            {byTable.length > 1 && (
+              <h2 className="flex items-center gap-2 border-b border-line bg-surface-raised px-4 py-1.5 text-sm font-semibold">
+                <Icon name={tableIcon(group.table)} size={14} className="text-fg-subtle" />
+                {tableLabel(group.table)} <span className="text-xs font-normal text-fg-subtle">{group.rows.length}</span>
+              </h2>
+            )}
+            <RecordPage
+              spec={linkedSpec(group.table, group.rows, ctx, source, nav)}
+              direction={direction}
+              grouping={groupings[group.table] ?? []}
+              onGrouping={(levels) => setGroupings((all) => ({ ...all, [group.table]: levels }))}
+              groupNote={`These are the ${tableLabel(group.table).toLowerCase()} ${owner} links to in ${field.label}. Their grouping is separate from any other page.`}
+            />
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}

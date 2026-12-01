@@ -7,6 +7,8 @@ import type {
   ChangeDecision,
   FieldConfigLayer,
   FieldDef,
+  Filter,
+  FilterGroup,
   Folder,
   Page,
   PageQuery,
@@ -25,6 +27,8 @@ import type {
 
 export interface EffectiveField extends FieldDef {
   hidden: boolean;
+  /** A field of the record a link points to, shown through that link (Project > Created by). Read-only there. */
+  related?: { link: string; linkLabel: string; table: string; field: string; fieldLabel: string };
 }
 
 export interface EffectiveTable extends Omit<TableDef, 'fields' | 'traits'> {
@@ -181,10 +185,26 @@ export function sameScope(a: PageScope, b: PageScope): boolean {
   return a.projectId === b.projectId;
 }
 
+/** Groups for a query: `filterGroups` when set, otherwise one `all` group from flat `filters`. */
+export function normalizeFilterGroups(query: Pick<PageQuery, 'filters' | 'filterGroups'>): FilterGroup[] {
+  if (query.filterGroups && query.filterGroups.length > 0) return query.filterGroups;
+  return [{ id: 'fg-default', match: 'all', filters: query.filters ?? [] }];
+}
+
+/** How groups combine; absent means every group must match. */
+export function normalizeGroupMatch(query: Pick<PageQuery, 'groupMatch'>): 'all' | 'any' {
+  return query.groupMatch === 'any' ? 'any' : 'all';
+}
+
+/** Every filter across every group, in order. */
+export function flattenFilters(query: Pick<PageQuery, 'filters' | 'filterGroups'>): Filter[] {
+  return normalizeFilterGroups(query).flatMap((group) => group.filters);
+}
+
 export function resolveQueryScope(query: PageQuery): PageScope {
   const table = tables.find((t) => t.code === query.table);
   if (!table || table.scope === 'company') return COMPANY;
-  const projectFilter = query.filters.find((f) => f.field === 'projectId');
+  const projectFilter = flattenFilters(query).find((f) => f.field === 'projectId');
   if (projectFilter?.op === 'is_null') return COMPANY;
   if (projectFilter?.op === 'is' && typeof projectFilter.value === 'string') {
     return { level: 'project', projectId: projectFilter.value };

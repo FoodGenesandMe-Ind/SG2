@@ -73,21 +73,26 @@ export function useColumnLayout({
   order,
   onOrder,
   onWidth,
+  flexible = [],
 }: {
   tableRef: RefObject<HTMLElement | null>;
   order: string[];
   onOrder?: (order: string[]) => void;
-  onWidth?: (code: string, width: number) => void;
+  /** `pinned` holds the current pixel widths of the other flexible columns, so saving them keeps them where they are. */
+  onWidth?: (code: string, width: number, pinned: Record<string, number>) => void;
+  /** Columns whose track stretches (1fr). Resizing any other column pins them, so a resize changes only its own column. */
+  flexible?: string[];
 }) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [resizing, setResizing] = useState<string | null>(null);
   const dragRef = useRef<DragState | null>(null);
   // The click that ends a move or a resize is not a click on the header.
   const justMoved = useRef(false);
+  const menuAt = useRef(0);
 
   const startMove = (code: string, label: string) => (event: ReactPointerEvent) => {
     const table = tableRef.current;
-    if (event.button !== 0 || !onOrder || !table) return;
+    if (event.button !== 0 || event.ctrlKey || !onOrder || !table) return;
     const startX = event.clientX;
     let setCursor: (() => void) | null = null;
     const move = (e: PointerEvent) => {
@@ -117,6 +122,16 @@ export function useColumnLayout({
     );
   };
 
+  const pinnedWidths = (code: string) =>
+    Object.fromEntries(
+      flexible
+        .filter((other) => other !== code)
+        .flatMap((other) => {
+          const header = tableRef.current?.querySelector<HTMLElement>(`[role=columnheader][data-col="${other}"]`);
+          return header ? [[other, Math.round(header.getBoundingClientRect().width)]] : [];
+        }),
+    );
+
   const startResize = (code: string) => (event: ReactPointerEvent<HTMLElement>) => {
     event.stopPropagation();
     event.preventDefault();
@@ -124,9 +139,10 @@ export function useColumnLayout({
     if (event.button !== 0 || !onWidth || !header) return;
     const startX = event.clientX;
     const startWidth = header.getBoundingClientRect().width;
+    const pinned = pinnedWidths(code);
     setResizing(code);
     const setCursor = track(
-      (e) => onWidth(code, Math.max(MIN_WIDTH, Math.round(startWidth + e.clientX - startX))),
+      (e) => onWidth(code, Math.max(MIN_WIDTH, Math.round(startWidth + e.clientX - startX)), pinned),
       () => {
         setResizing(null);
         justMoved.current = true;
@@ -138,7 +154,7 @@ export function useColumnLayout({
 
   const fit = (code: string) => (event: ReactMouseEvent) => {
     event.stopPropagation();
-    if (tableRef.current && onWidth) onWidth(code, fitWidth(tableRef.current, code));
+    if (tableRef.current && onWidth) onWidth(code, fitWidth(tableRef.current, code), pinnedWidths(code));
   };
 
   /**
@@ -151,8 +167,13 @@ export function useColumnLayout({
       justMoved.current = false;
       startMove(code, label)(event);
     },
+    // On a Mac, Control+click and some trackpad secondary clicks open the context menu and then also fire a click.
+    onContextMenuCapture: () => {
+      menuAt.current = Date.now();
+    },
     onClick: (event: ReactMouseEvent) => {
-      if (justMoved.current || (event.target as HTMLElement).closest('[role="separator"]')) {
+      const fromMenu = Date.now() - menuAt.current < 600;
+      if (event.button !== 0 || event.ctrlKey || fromMenu || justMoved.current || (event.target as HTMLElement).closest('[role="separator"]')) {
         justMoved.current = false;
         return;
       }
@@ -227,5 +248,20 @@ export function SortArrow({ sort, code }: { sort?: GroupLevel[]; code: string })
       <Icon name={level.direction === 'desc' ? 'arrow-down' : 'arrow-up'} size={12} />
       {sort.length > 1 && <span className="text-xs tabular-nums">{index + 1}</span>}
     </span>
+  );
+}
+
+/** The eye after a view's last column header (or at the end of its totals bar): opens Page > Configure > Display for that view. */
+export function AddFieldsButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="flex size-6 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
+      aria-label="Display or hide fields"
+      title="Display or hide fields"
+      onClick={onClick}
+    >
+      <Icon name="eye" size={14} />
+    </button>
   );
 }

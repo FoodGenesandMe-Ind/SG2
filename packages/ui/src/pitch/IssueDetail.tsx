@@ -1,4 +1,5 @@
 import { issueComments, issues, projects, statusValues } from '@sgp/mock-data';
+import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { formatDateTime } from './notes';
@@ -9,7 +10,7 @@ import { ThreadedDetail, type ThreadedRecord } from './ThreadedDetail';
 const statusLabel = (code: string) => statusValues.find((s) => s.code === code)?.label ?? code;
 
 /** Issue detail: the same threaded-table standard as Notes. */
-export function IssueDetail({ issueId, direction }: { issueId: string; direction: Direction }) {
+export function IssueDetail({ issueId, direction, breadcrumbs }: { issueId: string; direction: Direction; breadcrumbs?: Breadcrumb[] }) {
   const issue = issues.find((i) => i.id === issueId)!;
   const comments = issueComments.filter((c) => c.issueId === issue.id);
   const project = projects.find((p) => p.id === issue.projectId);
@@ -22,7 +23,9 @@ export function IssueDetail({ issueId, direction }: { issueId: string; direction
     subject: issue.title,
     status: issue.status,
     replyToId: issue.reporterId,
-    breadcrumb: (
+    breadcrumb: breadcrumbs ? (
+      <Breadcrumbs crumbs={breadcrumbs} />
+    ) : (
       <>
         <span>Company</span>
         <Icon name="chevron-right" size={12} />

@@ -1,11 +1,24 @@
-import type { ConditionalFormat, DateFormat, EffectiveField, GroupLevel, NumberDisplay, StatusDisplay, TableView } from '@sgp/mock-data';
-import { Fragment, useId, type ReactNode } from 'react';
+import type {
+  ConditionalFormat,
+  DateFormat,
+  EffectiveField,
+  EntityLinkDisplay,
+  GroupLevel,
+  NumberDisplay,
+  StatusDisplay,
+  SummaryKind,
+  SummaryPlaces,
+  SummarySetting,
+  TableView,
+} from '@sgp/mock-data';
+import { DEFAULT_SUMMARY_PLACES, defaultPercentageValue, percentageValues, summaryOption, summaryOptions, summaryPlaces } from './summaries';
+import { Fragment, useEffect, useId, useRef, type ReactNode } from 'react';
 import { kindOf } from './conditionalFormat';
 import { DATE_FORMATS } from './dates';
 import { fieldSystemName } from './formulaEditor';
 import { Icon } from './Icon';
 import { VIEW_ICON } from './shotsPage';
-import { CURRENCIES, DISPLAY_STYLES, formatNumber, isNumberField } from './numberDisplay';
+import { CURRENCIES, DISPLAY_STYLES, formatNumber } from './numberDisplay';
 import { isShotView, VIEW_NAME, withFieldEntry, withViewDisplay, type ShotView, type ViewDisplays } from './viewDisplay';
 import { canWrap, toggleWrap, type WrapByPlace, type WrapPlace } from './wrap';
 
@@ -28,6 +41,8 @@ export interface DisplayDefaults {
   sort: GroupLevel[];
   grouping: GroupLevel[];
   statusDisplay: StatusDisplay;
+  /** The page's column summaries, by field code. */
+  summaries?: Record<string, SummarySetting>;
 }
 
 const WRAP_PLACES_OF: Record<ShotView, WrapPlace[]> = {
@@ -36,6 +51,23 @@ const WRAP_PLACES_OF: Record<ShotView, WrapPlace[]> = {
   thumb: ['thumbInside', 'thumbBelow'],
   kanban: ['kanbanHeader', 'kanbanBody'],
 };
+
+/**
+ * The display options a field has, by the kind of value it holds, the same for a table's own fields and related ones:
+ * text and links to many records wrap; every number (and formula that gives one) has number display; every date (and
+ * formula that gives one) has date display; every status has status display; multi-entity links can show icons and
+ * hyperlinks.
+ */
+export function displayOptionsOf(field: EffectiveField, fields: EffectiveField[]) {
+  const kind = kindOf(field, fields);
+  return {
+    wrap: canWrap(field),
+    number: kind === 'number',
+    date: kind === 'date',
+    status: field.type === 'status',
+    multiEntity: field.type === 'multi-entity' || field.type === 'entity',
+  };
+}
 
 /** One view's tick box in a row of the grid; null leaves the cell blank. */
 interface GridCheck {
@@ -55,6 +87,8 @@ type GridRow =
       /** Choices in the same group share a column's single pick. */
       group: string;
       label: ReactNode;
+      /** Views the choice is for at all; the others stay blank (a table has no header or body). Absent: every view. */
+      applies?: (view: TableView) => boolean;
       /** The choice's name in words, for tooltips and screen readers. */
       text: string;
       title: string;
@@ -63,6 +97,419 @@ type GridRow =
       cellTitle: (view: TableView, picked: boolean) => string;
     }
   | { kind: 'control'; id: string; label: string; cell: (view: TableView, disabled: boolean) => ReactNode };
+
+/**
+ * Display options for one field in the open view only: wrap text, status / number / date display. Which views show the
+ * field, and where it sits on a card, stay with the field list on the left.
+ */
+export function FieldViewDisplayOptions({
+  field,
+  fields,
+  view,
+  place,
+  draft,
+  onDraft,
+  defaults,
+  shown = true,
+  focusSummary = false,
+}: {
+  field: EffectiveField;
+  fields: EffectiveField[];
+  view: TableView;
+  /** Opened from a column's Summary… item: scroll to the summary picker and focus it. */
+  focusSummary?: boolean;
+  /** For cards, kanban cards, and thumbnails: the part of the card this field was picked in. */
+  place?: WrapPlace;
+  draft: DisplayDraft;
+  onDraft: (change: (current: DisplayDraft) => DisplayDraft) => void;
+  defaults: DisplayDefaults;
+  /** Whether the field list shows the field; when it does not, nothing here can change. */
+  shown?: boolean;
+}) {
+  const summaryRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (!focusSummary || !summaryRef.current) return;
+    summaryRef.current.scrollIntoView({ block: 'nearest' });
+    summaryRef.current.focus();
+  }, [focusSummary]);
+
+  if (view === 'gantt' || !isShotView(view)) {
+    return (
+      <DisplaySection>
+        <p className="text-sm text-fg-subtle">Task columns on the gantt have no display options. Group and sort the gantt from Group and sort below.</p>
+      </DisplaySection>
+    );
+  }
+
+  const code = field.code;
+  const has = displayOptionsOf(field, fields);
+  const own = draft.viewDisplay[view];
+  const setDisplay = (change: Parameters<typeof withViewDisplay>[2]) =>
+    onDraft((current) => ({ ...current, viewDisplay: withViewDisplay(current.viewDisplay, view, change) }));
+  const locked = shown
+    ? undefined
+    : `${field.label} is not shown. Tick Show next to it in the field list to change how it displays.`;
+  const viewLabel = `${VIEW_NAME[view]} view`;
+
+  const wrapPlaces = place ? [place] : WRAP_PLACES_OF[view];
+  const wraps = wrapPlaces.some((item) => (draft.wrap[item] ?? []).includes(code));
+  const setWrap = (value: boolean) =>
+    onDraft((current) => {
+      let wrap = current.wrap;
+      for (const item of wrapPlaces) if ((wrap[item] ?? []).includes(code) !== value) wrap = toggleWrap(wrap, item, code);
+      return { ...current, wrap };
+    });
+
+  const status = own?.statusDisplay ?? defaults.statusDisplay;
+  const numberOf = (): NumberDisplay => own?.numberDisplay?.[code] ?? field.display ?? DEFAULT_NUMBER;
+  const money = (display: NumberDisplay) => display.style === 'currency' || display.style === 'accounting';
+  const setNumber = (change: Partial<NumberDisplay>) => {
+    const next = { ...numberOf(), ...change };
+    if (money(next) && !next.currency) next.currency = 'USD';
+    setDisplay((current) => ({ ...current, numberDisplay: withFieldEntry(current.numberDisplay, code, next) }));
+  };
+  const sample = (display: NumberDisplay) => formatNumber(display.style === 'percent' ? 0.125 : 1234.5, display);
+  const dateFormat = own?.dateFormat?.[code] ?? 'DD-Mon-YYYY';
+  const linkOf = (): EntityLinkDisplay => own?.linkDisplay?.[code] ?? {};
+  const setLink = (change: Partial<EntityLinkDisplay>) => {
+    const next = { ...linkOf(), ...change };
+    const clean: EntityLinkDisplay = {
+      ...(next.icon ? { icon: true } : {}),
+      ...(next.hyperlink ? { hyperlink: true } : {}),
+      ...(next.countOnly ? { countOnly: true } : {}),
+    };
+    setDisplay((current) => ({
+      ...current,
+      linkDisplay: withFieldEntry(current.linkDisplay, code, next.icon || next.hyperlink || next.countOnly ? clean : undefined),
+    }));
+  };
+  const countOnly = !!linkOf().countOnly;
+  const countLocked = countOnly ? `Display count only as hyperlink is on, so ${field.label} shows a count, not names. Untick it to use this.` : undefined;
+
+  const pageSummary = defaults.summaries?.[code];
+  const summary: SummarySetting = own?.summaries?.[code] ?? pageSummary ?? { kind: 'none' };
+  const placeKeys = Object.keys(DEFAULT_SUMMARY_PLACES) as Array<keyof SummaryPlaces>;
+  const samePlaces = (a?: SummaryPlaces, b?: SummaryPlaces) => placeKeys.every((key) => summaryPlaces(a)[key] === summaryPlaces(b)[key]);
+  const sameSummary = (a?: SummarySetting, b?: SummarySetting) =>
+    (a?.kind ?? 'none') === (b?.kind ?? 'none') && a?.value === b?.value && samePlaces(a?.places, b?.places);
+  const setSummary = (next: SummarySetting) =>
+    setDisplay((current) => ({ ...current, summaries: withFieldEntry(current.summaries, code, sameSummary(next, pageSummary) ? undefined : next) }));
+  const summaryGroups = summaryOptions(field, fields);
+  const picked = summaryOption(field, fields, summary.kind) ?? summaryGroups[0]!.options[0]!;
+  const valueChoices = summary.kind === 'percentage' ? percentageValues(field) : [];
+  const summaryValue = summary.value ?? defaultPercentageValue(field);
+  const places = summaryPlaces(summary.places);
+  const setPlace = (key: keyof SummaryPlaces, value: boolean) => {
+    const next = { ...places, [key]: value };
+    const { places: _old, ...rest } = summary;
+    setSummary(samePlaces(next) ? rest : { ...rest, places: next });
+  };
+  const placeChoices: Array<{ key: keyof SummaryPlaces; label: string; where: string }> = [
+    { key: 'total', label: 'Total row', where: view === 'table' ? 'the Total row under the column headers' : 'the Total bar at the top' },
+    { key: 'groups', label: 'Group headers', where: 'each group header, when the view is grouped' },
+    ...(view === 'kanban' ? [{ key: 'columns' as const, label: 'Kanban column headers', where: 'the top of each kanban column, for the cards in it' }] : []),
+  ];
+
+  return (
+    <DisplaySection>
+      <fieldset
+        disabled={!!locked}
+        className={`flex flex-col gap-3 rounded-md border border-line p-2.5 text-sm ${locked ? 'opacity-60' : ''}`}
+        title={locked}
+        aria-label={`Display options in ${viewLabel}`}
+      >
+        {has.wrap && (
+          <label
+            className={`flex items-center gap-2 ${locked ? '' : 'cursor-pointer'}`}
+            title={
+              locked ??
+              (wraps
+                ? `${field.label} wraps in ${viewLabel}. Untick to keep it on one line.`
+                : `${field.label} stays on one line in ${viewLabel}. Tick to wrap it.`)
+            }
+          >
+            <input
+              type="checkbox"
+              className="size-3.5 accent-[var(--sgp-color-accent)]"
+              checked={wraps}
+              onChange={() => setWrap(!wraps)}
+            />
+            Wrap text
+          </label>
+        )}
+
+        {has.status && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Status display</span>
+            {(
+              [
+                { id: 'long' as const, label: 'Long name', title: 'Each status shows its full name.' },
+                { id: 'short' as const, label: 'Short name', title: 'Each status shows its short code.' },
+                { id: 'icon' as const, label: 'Icon only', title: 'Each status shows only its icon; its name is in the tooltip.' },
+              ] as const
+            ).map((item) => (
+              <label
+                key={item.id}
+                className={`flex items-center gap-2 ${locked ? '' : 'cursor-pointer'}`}
+                title={
+                  locked ??
+                  (status === item.id
+                    ? `${viewLabel} shows ${field.label} as ${item.label}. ${item.title}`
+                    : `Click to show ${field.label} as ${item.label} in ${viewLabel}. ${item.title}`)
+                }
+              >
+                <input
+                  type="radio"
+                  name={`status-display-${code}-${view}`}
+                  className="accent-[var(--sgp-color-accent)]"
+                  checked={status === item.id}
+                  onChange={() => setDisplay((current) => ({ ...current, statusDisplay: item.id }))}
+                />
+                {item.label}
+              </label>
+            ))}
+          </div>
+        )}
+
+        {has.number && (
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Number display</span>
+            <label className="flex flex-col gap-1" title={locked ?? `How ${field.label} shows in ${viewLabel}. It shows as ${sample(numberOf())}.`}>
+              <span className="text-fg-muted">Style</span>
+              <select
+                className={control}
+                style={height}
+                value={numberOf().style}
+                aria-label={`Number style in ${viewLabel}`}
+                onChange={(event) => setNumber({ style: event.target.value as NumberDisplay['style'] })}
+              >
+                {DISPLAY_STYLES.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1" title={locked ?? `Digits after the decimal point in ${viewLabel}: ${numberOf().decimals}.`}>
+              <span className="text-fg-muted">Decimals</span>
+              <select
+                className={`${control} w-16`}
+                style={height}
+                value={numberOf().decimals}
+                aria-label={`Decimals in ${viewLabel}`}
+                onChange={(event) => setNumber({ decimals: Number(event.target.value) })}
+              >
+                {Array.from({ length: 11 }, (_, n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {money(numberOf()) && (
+              <label className="flex flex-col gap-1" title={locked ?? `The currency ${viewLabel} shows: ${numberOf().currency ?? 'USD'}.`}>
+                <span className="text-fg-muted">Currency</span>
+                <select
+                  className={`${control} w-20`}
+                  style={height}
+                  value={numberOf().currency ?? 'USD'}
+                  aria-label={`Currency in ${viewLabel}`}
+                  onChange={(event) => setNumber({ currency: event.target.value })}
+                >
+                  {CURRENCIES.map((currency) => (
+                    <option key={currency} value={currency}>
+                      {currency}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+
+        {has.date && (
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Date display</span>
+            <label className="flex flex-col gap-1" title={locked ?? `How ${field.label} shows dates in ${viewLabel}.`}>
+              <span className="text-fg-muted">Format</span>
+              <select
+                className={control}
+                style={height}
+                value={dateFormat}
+                aria-label={`Date format in ${viewLabel}`}
+                onChange={(event) => {
+                  const format = event.target.value as DateFormat;
+                  setDisplay((current) => ({
+                    ...current,
+                    dateFormat: withFieldEntry(current.dateFormat, code, format === 'DD-Mon-YYYY' ? undefined : format),
+                  }));
+                }}
+              >
+                {DATE_FORMATS.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.value} ({item.sample})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+
+        {has.multiEntity && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Link display</span>
+            <label
+              className={`flex items-center gap-2 ${locked || countLocked ? 'opacity-60' : 'cursor-pointer'}`}
+              title={
+                locked ??
+                countLocked ??
+                (linkOf().icon
+                  ? `${field.label} shows each linked record's table icon in ${viewLabel}. Untick to hide icons.`
+                  : `${field.label} shows names only in ${viewLabel}. Tick to show each linked record's table icon.`)
+              }
+            >
+              <input
+                type="checkbox"
+                className="size-3.5 accent-[var(--sgp-color-accent)]"
+                checked={!!linkOf().icon}
+                disabled={countOnly}
+                onChange={() => setLink({ icon: !linkOf().icon })}
+              />
+              Display with icon
+            </label>
+            <label
+              className={`flex items-center gap-2 ${locked || countLocked ? 'opacity-60' : 'cursor-pointer'}`}
+              title={
+                locked ??
+                countLocked ??
+                (linkOf().hyperlink
+                  ? `${field.label} shows each name as a hyperlink in ${viewLabel}. Untick to show plain text.`
+                  : `${field.label} shows plain names in ${viewLabel}. Tick to show each name as a hyperlink.`)
+              }
+            >
+              <input
+                type="checkbox"
+                className="size-3.5 accent-[var(--sgp-color-accent)]"
+                checked={!!linkOf().hyperlink}
+                disabled={countOnly}
+                onChange={() => setLink({ hyperlink: !linkOf().hyperlink })}
+              />
+              Display with hyperlink
+            </label>
+            {field.type === 'multi-entity' && (
+            <label
+              className={`flex items-center gap-2 ${locked ? '' : 'cursor-pointer'}`}
+              title={
+                locked ??
+                (countOnly
+                  ? `${field.label} shows only how many records are linked, as a hyperlink, in ${viewLabel} (for example "6 ${field.label}"). Untick to show names.`
+                  : `${field.label} shows the linked names in ${viewLabel}. Tick to show only the count, as a hyperlink.`)
+              }
+            >
+              <input
+                type="checkbox"
+                className="size-3.5 accent-[var(--sgp-color-accent)]"
+                checked={countOnly}
+                onChange={() => setLink({ countOnly: !countOnly })}
+              />
+              Display count only as hyperlink
+            </label>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2" aria-label="Summary">
+          <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Summary</span>
+          <label
+            className="flex flex-col gap-1"
+            title={
+              locked ??
+              (summary.kind === 'none'
+                ? `${field.label} has no summary in ${viewLabel}. Pick one to show it in the Total row and group headers.`
+                : `${viewLabel} summarizes ${field.label} as ${picked.label}. ${picked.title}`)
+            }
+          >
+            <span className="text-fg-muted">Summarize as</span>
+            <select
+              ref={summaryRef}
+              className={control}
+              style={height}
+              value={summary.kind}
+              aria-label={`Summary of ${field.label} in ${viewLabel}`}
+              onChange={(event) => {
+                const kind = event.target.value as SummaryKind;
+                const kept = summary.places ? { places: summary.places } : {};
+                setSummary(kind === 'percentage' && field.type !== 'checkbox' ? { kind, value: summaryValue, ...kept } : { kind, ...kept });
+              }}
+            >
+              {summaryGroups.map((group) =>
+                group.label === 'Off' ? (
+                  group.options.map((option) => (
+                    <option key={option.kind} value={option.kind}>
+                      {option.label}
+                    </option>
+                  ))
+                ) : (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.options.map((option) => (
+                      <option key={option.kind} value={option.kind}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ),
+              )}
+            </select>
+          </label>
+          {valueChoices.length > 0 && (
+            <label className="flex flex-col gap-1" title={locked ?? `The ${field.type === 'status' ? 'status' : 'value'} the percentage counts.`}>
+              <span className="text-fg-muted">{field.type === 'status' ? 'Status counted' : 'Value counted'}</span>
+              <select
+                className={control}
+                style={height}
+                value={summaryValue}
+                aria-label={`${field.type === 'status' ? 'Status' : 'Value'} the percentage counts`}
+                onChange={(event) => setSummary({ ...summary, kind: 'percentage', value: event.target.value })}
+              >
+                {valueChoices.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {summary.kind !== 'none' && <p className="text-xs text-fg-subtle">{picked.title} Hover a summary to see how it was worked out.</p>}
+          {summary.kind !== 'none' && (
+          <div className="flex flex-col gap-1.5" role="group" aria-label={`Where ${viewLabel} shows the ${field.label} summary`}>
+            <span className="text-fg-muted">Show this summary in</span>
+            {placeChoices.map((choice) => (
+              <label
+                key={choice.key}
+                className={`flex items-center gap-2 ${locked ? '' : 'cursor-pointer'}`}
+                title={
+                  locked ??
+                  (places[choice.key]
+                    ? `${viewLabel} shows the ${field.label} summary in ${choice.where}. Untick to hide it there; other fields keep their own setting.`
+                    : `${viewLabel} hides the ${field.label} summary in ${choice.where}. Tick to show it there.`)
+                }
+              >
+                <input
+                  type="checkbox"
+                  className="size-3.5 accent-[var(--sgp-color-accent)]"
+                  checked={places[choice.key]}
+                  onChange={() => setPlace(choice.key, !places[choice.key])}
+                />
+                {choice.label}
+              </label>
+            ))}
+          </div>
+          )}
+        </div>
+      </fieldset>
+    </DisplaySection>
+  );
+}
 
 /**
  * Display options for one field as one grid: the views across the top, then a row per setting. Display (which views show
@@ -102,6 +549,9 @@ export function FieldDisplayOptions({
     /** Why a view always shows the field, when it cannot be hidden there. */
     locked: (view: TableView) => string | undefined;
     toggle: (view: TableView) => void;
+    /** For cards, thumbnails, and kanban cards: the part the field shows in, and the switch between them. */
+    placeIn?: (view: TableView) => 'header' | 'body' | undefined;
+    setPlace?: (view: TableView, place: 'header' | 'body') => void;
   };
 }) {
   const on = (view: TableView) => !enabled || enabled.includes(view);
@@ -124,6 +574,7 @@ export function FieldDisplayOptions({
   const viewColumns: TableView[] = ['table', 'card', 'thumb', 'kanban'];
   const shows = (view: TableView) => !showIn || showIn.shows(view);
   const viewName = (view: TableView) => `${VIEW_NAME[view]} view`;
+  const has = displayOptionsOf(field, fields);
   const rows: GridRow[] = [];
 
   if (showIn) {
@@ -143,9 +594,61 @@ export function FieldDisplayOptions({
         };
       },
     });
+    const { placeIn, setPlace } = showIn;
+    if (placeIn && setPlace) {
+      const mediaThumb = field.type === 'media';
+      const parts = mediaThumb
+        ? [
+            {
+              id: 'header' as const,
+              label: 'Header',
+              title: 'Header: the thumbnail sits in the card header, the part always shown.',
+              where: () => 'in the header',
+            },
+            {
+              id: 'body' as const,
+              label: 'Body',
+              title: 'Body: the thumbnail sits in the card body, under the header, when the card is open.',
+              where: () => 'in the body',
+            },
+          ]
+        : [
+            {
+              id: 'header' as const,
+              label: 'Header',
+              title: 'Header: the part a card always shows; on a thumbnail, inside the image.',
+              where: (view: TableView) => (view === 'thumb' ? 'inside the thumbnail' : 'in the header'),
+            },
+            {
+              id: 'body' as const,
+              label: 'Body',
+              title: 'Body: below the header on a card; on a thumbnail, below the image.',
+              where: (view: TableView) => (view === 'thumb' ? 'below the thumbnail' : 'in the body'),
+            },
+          ];
+      for (const part of parts) {
+        rows.push({
+          kind: 'choice',
+          id: `place:${part.id}`,
+          group: 'place',
+          label: part.label,
+          text: part.label,
+          title: part.title,
+          // The thumbnail image itself has no place in Thumbnail view; only Card and Kanban can move it.
+          applies: (view) => (mediaThumb ? view === 'card' || view === 'kanban' : view !== 'table'),
+          picked: (view) => {
+            const at = placeIn(view);
+            return at ? at === part.id : null;
+          },
+          onPick: (view) => setPlace(view, part.id),
+          cellTitle: (view, picked) =>
+            picked ? `${viewName(view)} shows ${field.label} ${part.where(view)}.` : `Click to show ${field.label} ${part.where(view)} in ${viewName(view)}.`,
+        });
+      }
+    }
   }
 
-  if (canWrap(field)) {
+  if (has.wrap) {
     // In this tab's own view, wrap follows the place the field was picked in (header or body); other views wrap everywhere.
     const places = (view: TableView) => (isShotView(view) ? (view === tab && place ? [place] : WRAP_PLACES_OF[view]) : []);
     const wraps = (view: TableView) => places(view).some((item) => (draft.wrap[item] ?? []).includes(code));
@@ -189,7 +692,7 @@ export function FieldDisplayOptions({
     }
   };
 
-  if (field.type === 'status') {
+  if (has.status) {
     rows.push({ kind: 'title', id: 'status', label: 'Status display' });
     choices(
       'status',
@@ -203,7 +706,7 @@ export function FieldDisplayOptions({
     );
   }
 
-  if (isNumberField(field) || (field.type === 'calculated' && kindOf(field, fields) === 'number')) {
+  if (has.number) {
     const numberOf = (view: TableView) => displayOf(view)?.numberDisplay?.[code] ?? field.display ?? DEFAULT_NUMBER;
     const money = (display: NumberDisplay) => display.style === 'currency' || display.style === 'accounting';
     const setNumber = (view: TableView, change: Partial<NumberDisplay>) => {
@@ -266,7 +769,7 @@ export function FieldDisplayOptions({
     }
   }
 
-  if (field.type === 'date' || (field.type === 'calculated' && kindOf(field, fields) === 'date')) {
+  if (has.date) {
     rows.push({ kind: 'title', id: 'date', label: 'Date display' });
     choices(
       'date',
@@ -290,11 +793,11 @@ export function FieldDisplayOptions({
           columns={viewColumns}
           rows={rows}
           locked={shown ? undefined : `${field.label} is not shown. Tick Show next to it in the field list to change how it displays.`}
-          offIn={(view) => (on(view) ? undefined : `${viewName(view)} is turned off for this page. Turn it on under Enable / disable views to change it here.`)}
+          offIn={(view) => (on(view) ? undefined : `${viewName(view)} is turned off for this page. Tick Enable on its Display tab to change it here.`)}
           hiddenIn={(view) => (shows(view) ? undefined : `${field.label} is hidden in ${viewName(view)}. Tick Display to show it there.`)}
         />
       ) : (
-        <p className="text-sm text-fg-subtle">No display options for this kind of field. Conditional formatting, and group and sort, have tabs of their own.</p>
+        <p className="text-sm text-fg-subtle">No display options for this kind of field. Conditional formatting has its own tab; group and sort sit above the preview.</p>
       )}
     </DisplaySection>
   );
@@ -383,6 +886,7 @@ function DisplayGrid({
                     !disabled,
                   );
                 }
+                if (row.applies && !row.applies(view)) return <span key={view} />;
                 const picked = row.picked(view);
                 if (picked === null && !locked) return <span key={view} />;
                 return box(

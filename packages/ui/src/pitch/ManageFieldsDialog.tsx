@@ -1,16 +1,34 @@
-import type { ConditionalFormat, EffectiveField, Expr, FieldType, GroupLevel, TableView } from '@sgp/mock-data';
-import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  tables,
+  type ConditionalFormat,
+  type EffectiveField,
+  type Expr,
+  type FieldType,
+  type FilterGroup,
+  type FilterMatch,
+  type GroupLevel,
+  type TableView,
+} from '@sgp/mock-data';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useReorder } from './reorder';
+import { FlipList } from './FlipList';
 import { RulesBoard } from './FieldFormats';
-import { GroupSortPanel, type GroupField } from './GroupDialog';
+import { CompactGroupSort, type GroupField } from './GroupDialog';
+import { ConfigureViewPreview, type ConfigurePreview } from './ConfigureViewPreview';
+import { isProjectScopedPage, QueryBuilder } from './QueryBuilder';
 import { VIEW_ICON } from './shotsPage';
-import { withViewDisplay } from './viewDisplay';
-import { FieldDisplayOptions, type DisplayDefaults, type DisplayDraft } from './DisplayOptions';
+import { isShotView, withViewDisplay } from './viewDisplay';
+import { FieldViewDisplayOptions, type DisplayDefaults, type DisplayDraft } from './DisplayOptions';
 import { fieldSystemName, FormulaEditor } from './formulaEditor';
 import { isNumberField } from './numberDisplay';
+import { linkTarget } from './relatedFields';
 import { StatusOptions } from './StatusConfig';
 import { Icon } from './Icon';
+import { PaneResizeHandle, useThreePaneSplits } from './paneResize';
 import type { WrapByPlace, WrapPlace } from './wrap';
+import { AccessRow, MatrixLockHeader } from './accessMatrix';
+import { HIDDEN, accessOf, conditionOf, setFieldAccess, type RoleDraft } from './roles';
+import { useProjectRoles } from './roleStore';
 
 const height = { height: 'var(--sgp-row-compact)' };
 const control = 'min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent';
@@ -22,7 +40,19 @@ const TYPES: Array<{ value: FieldType; label: string }> = [
   { value: 'checkbox', label: 'Checkbox' },
   { value: 'status', label: 'Status' },
   { value: 'calculated', label: 'Calculated' },
+  { value: 'entity', label: 'Link' },
+  { value: 'multi-entity', label: 'Multiple links' },
 ];
+
+const isLinkType = (type: FieldType) => type === 'entity' || type === 'multi-entity';
+
+/** Tables a new link field can point to, by display name. */
+const LINK_TARGETS = tables
+  .filter((table) => table.code !== 'Event')
+  .map((table) => ({ code: table.code, label: table.label }))
+  .sort((a, b) => a.label.localeCompare(b.label));
+
+const tableName = (code: string) => LINK_TARGETS.find((table) => table.code === code)?.label ?? code;
 
 function binaryFormula(left: string, op: 'add' | 'subtract' | 'multiply' | 'divide', right: string, rightKind: 'field' | 'number' | 'weeks'): Expr {
   const rhs: Expr = rightKind === 'field' ? { field: right } : rightKind === 'weeks' ? { duration: { weeks: Number(right) || 0 } } : { value: Number(right) || 0 };
@@ -30,7 +60,11 @@ function binaryFormula(left: string, op: 'add' | 'subtract' | 'multiply' | 'divi
 }
 
 /** A field being edited. Status replacements ride along until the change is saved; they are not part of the schema. */
-export type DraftField = EffectiveField & { statusReplacements?: Record<string, string> };
+export type DraftField = EffectiveField & {
+  statusReplacements?: Record<string, string>;
+  /** Set when an edit changed the type (clear every value) or the linked tables (drop links that no longer fit). */
+  valuesReset?: 'all' | 'links';
+};
 
 /** Where each card, thumbnail, and kanban field sits, which text fields wrap, and which Task columns the gantt shows. Saved with the page. */
 export interface ViewFields extends DisplayDraft {
@@ -40,9 +74,12 @@ export interface ViewFields extends DisplayDraft {
   projectFormats: ConditionalFormat[];
   /** The gantt's sort of its tasks. */
   ganttSort: GroupLevel[];
-  /** Cards and kanban cards show the thumbnail in their header. */
+  /** Cards and kanban cards show the thumbnail. */
   cardThumb: boolean;
   kanbanThumb: boolean;
+  /** Where the thumbnail sits on cards and kanban cards when shown. */
+  cardThumbPlace: 'header' | 'body';
+  kanbanThumbPlace: 'header' | 'body';
   cardHeader: string[];
   cardBody: string[];
   thumbInside: string[];
@@ -51,6 +88,22 @@ export interface ViewFields extends DisplayDraft {
   kanbanBody: string[];
   wrap: WrapByPlace;
   ganttShown: string[];
+  /** Cards per row in Card view. */
+  cardColumns: number;
+  /** Thumbnail width in Thumbnail view. */
+  thumbSize: number;
+  /** How many kanban columns show on screen at once. */
+  kanbanColumns: number;
+  /** Table the page queries (Data). */
+  queryTable: string;
+  /** How filter groups combine (Data). Default all. */
+  queryGroupMatch: FilterMatch;
+  /** Filter groups for the page query (Data). */
+  queryFilterGroups: FilterGroup[];
+  /** Page title shown in Configure and the navigation. */
+  pageName?: string;
+  /** Display name of the queried table (Data). System code stays on queryTable. */
+  queryTableLabel?: string;
 }
 
 export type FieldsSection = 'table' | 'card' | 'thumb' | 'kanban' | 'gantt';
@@ -62,6 +115,15 @@ const SECTION_LABEL: Record<FieldsSection, string> = {
   kanban: 'Kanban view',
   gantt: 'Gantt view',
 };
+
+/** Selected tab joins the panel outline like a physical file folder. Top-left of the panel stays square so the left edge runs straight from the tab into the body. */
+const fileTab = (selected: boolean) =>
+  `relative z-10 -mb-px flex items-center gap-1.5 rounded-t-md border px-3 text-sm ${
+    selected
+      ? 'border-line-strong border-b-0 bg-surface-raised font-medium text-fg'
+      : 'border-transparent text-fg-muted hover:text-fg'
+  }`;
+const filePanel = 'flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-md rounded-tr-md border border-line-strong bg-surface-raised';
 
 /** The same settings give the same key, whatever order they were changed in. */
 const stable = (value: unknown): unknown =>
@@ -84,9 +146,12 @@ export function ManageFieldsDialog({
   tableLabel,
   fields,
   shown,
+  savedShown,
   canManage,
   hasData,
+  taskHasData,
   usage,
+  taskUsage,
   noun = 'record',
   view = 'table',
   sections = ['table'],
@@ -104,20 +169,29 @@ export function ManageFieldsDialog({
   projectLabel = 'project-wide',
   records = [],
   initialSection = 'fields',
+  viewPreview,
   onSave,
+  onSaveTaskFields,
   onFormula,
+  relatedOf,
   onClose,
 }: {
   tableLabel: string;
   fields: EffectiveField[];
   /** Columns shown in the table view, in order. */
   shown: string[];
+  /** The saved page's columns, so a column hidden from its header comes back in its old place. */
+  savedShown?: string[];
   /** Schema changes: new fields, uniqueness, formulas, deletion, and the lock column. */
   canManage: boolean;
   /** True when a record stores a value in this field, so deleting it drops that data. */
   hasData?: (code: string) => boolean;
+  /** True when a Task record stores a value in this Task field (Data → Task). */
+  taskHasData?: (code: string) => boolean;
   /** How many records hold this value in this field, for status lists. */
   usage?: (field: string, value: string) => number;
+  /** How many Task records hold this value (Data → Task status lists). */
+  taskUsage?: (field: string, value: string) => number;
   /** The table's record, singular: "shot". */
   noun?: string;
   /** The view the page is in; its section opens and the others start collapsed. */
@@ -134,7 +208,7 @@ export function ManageFieldsDialog({
   initialField?: string;
   /**
    * 'fields' (Manage fields): the table's fields and their configuration, which applies everywhere.
-   * 'view' (View > Configure): each view's fields, their order and places, and every display option.
+   * 'view' (Page > Configure): each view's fields, their order and places, and every display option.
    */
   mode?: 'fields' | 'view';
   /** Why the gantt cannot be turned on for this table, if it cannot. */
@@ -151,48 +225,128 @@ export function ManageFieldsDialog({
   /** Records rules are counted against. */
   records?: Array<Record<string, unknown>>;
   /** The Configure tab to open on. */
-  initialSection?: 'fields' | 'formats' | 'group';
+  initialSection?: 'fields' | 'formats' | 'group' | 'data' | 'summary';
+  /** Live page data for the Display WYSIWYG preview. Absent: preview shows a short note. */
+  viewPreview?: ConfigurePreview;
   /**
    * Saves without closing, so several changes can be made and saved in turn.
    * Fields can carry `statusReplacements`: records on a hidden status move to the named one.
    */
   onSave: (shown: string[], fields: DraftField[], viewFields?: ViewFields) => void;
+  /** Saves Task field schema edits from Data when Gantt is on (Shot | Task selector). */
+  onSaveTaskFields?: (fields: DraftField[]) => void;
   /** A saved formula recalculates that column immediately. */
   onFormula?: (code: string, formula: Expr) => void;
+  /** The fields of the record a link points to, to show through it (Project > Created by). Absent: links do not open. */
+  relatedOf?: (link: EffectiveField) => EffectiveField[];
   onClose: () => void;
 }) {
   const [draftFields, setDraftFields] = useState<EffectiveField[]>(() => fields.map((field) => ({ ...field })));
+  const [draftTaskFields, setDraftTaskFields] = useState<EffectiveField[]>(() => taskFields.map((field) => ({ ...field })));
   const [visible, setVisible] = useState<string[]>(shown);
   const [views, setViews] = useState<ViewFields | undefined>(viewFields);
+  /** When Gantt is on: which table's fields panes 2–3 show. Page table (e.g. Shot) or Task. */
+  // Opened on Data from a gantt column (a Task field): start with Task selected in pane 1 and that field in pane 2.
+  const startOnTask =
+    initialSection === 'data' && view === 'gantt' && !!initialField && !!views && views.queryTable !== 'Task' && taskFields.some((item) => item.code === initialField);
+  const [dataSchemaTable, setDataSchemaTable] = useState<'page' | 'Task'>(startOnTask ? 'Task' : 'page');
+  const [taskSelected, setTaskSelected] = useState<string | undefined>(startOnTask ? initialField : taskFields[0]?.code);
   const enabled = sections.filter((item) => !views || views.enabledViews.includes(item));
-  // Configure views opens on up to two tabs, the records' own views and the gantt of their tasks, each with the same sections.
-  const [scopeChoice, setScope] = useState<'records' | 'gantt'>(view === 'gantt' ? 'gantt' : 'records');
-  // The field list's width, once its divider is dragged; until then it is as wide as it needs.
+  // Configure: Data (query) or Display (per-view settings).
+  const [topTab, setTopTab] = useState<'data' | 'display' | 'formats'>(() =>
+    initialSection === 'data' ? 'data' : initialSection === 'formats' ? 'formats' : 'display',
+  );
+  const [displayView, setDisplayView] = useState<FieldsSection>(() =>
+    sections.includes(view) ? view : sections[0] ?? 'table',
+  );
+  const [pageName, setPageName] = useState(viewFields?.pageName ?? tableLabel);
+  const [naming, setNaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState(viewFields?.pageName ?? tableLabel);
+  const [nameFlash, setNameFlash] = useState(0);
+  // Locked from the page as opened: relocating the page is how the project filter becomes editable.
+  const projectLocked = isProjectScopedPage(viewFields?.queryFilterGroups ?? []);
+  // The field list's width in Manage fields, once its divider is dragged; until then it fits its content.
   const [paneWidth, setPaneWidth] = useState<number | null>(null);
-  const [section, setSection] = useState<'fields' | 'formats' | 'group'>(initialSection);
+  // Display view panes: field list and field settings as shares of the row (preview takes the rest). Default 25% / 25% / 50%.
+  const [displaySplits, setDisplaySplits] = useState({ left: 0.25, mid: 0.25 });
+  const displayRowRef = useRef<HTMLDivElement>(null);
+  // Data tab: query | field list | field configuration. Default ~36% / 28% / 36%.
+  const dataPanes = useThreePaneSplits({ left: 0.36, mid: 0.28 }, { left: 200, mid: 160, right: 220 });
+  // Editing the queried table's display name (Data mid pane). System code does not change.
+  const [tableNaming, setTableNaming] = useState(false);
+  const [tableNameDraft, setTableNameDraft] = useState('');
+  const [tableNameFlash, setTableNameFlash] = useState(0);
+  const [tableRenameConfirm, setTableRenameConfirm] = useState<{ from: string; to: string } | null>(null);
   // What was last saved; changes since then are unsaved.
-  const [saved, setSaved] = useState(() => ({ fields: fields.map((field) => ({ ...field })), shown, views: viewFields }));
+  const [saved, setSaved] = useState(() => ({
+    fields: fields.map((field) => ({ ...field })),
+    shown,
+    views: viewFields,
+    pageName: viewFields?.pageName ?? tableLabel,
+  }));
   // Each section remembers the field it shows on the right.
   // One selected field across the views of this table's records, so moving between them keeps the same field on the right.
   // The gantt lists Task fields, so it remembers its own.
-  const [selected, setSelected] = useState<string | undefined>(view === 'gantt' ? undefined : initialField);
+  // The field open on the right, from the start: the one asked for, or the first shown. It changes only when picked.
+  const [selected, setSelected] = useState<string | undefined>(view === 'gantt' && initialSection !== 'data' ? undefined : (initialField ?? shown[0]));
+  // Where a column comes back when shown again in Display > Table: its place on the saved page, else at the end.
+  const [recordOrder] = useState<string[]>(() => {
+    const home = savedShown ?? [];
+    return [...home, ...shown.filter((code) => !home.includes(code))];
+  });
   const [ganttSelected, setGanttSelected] = useState<string | undefined>(view === 'gantt' ? initialField : undefined);
   const [creating, setCreating] = useState<FieldsSection | null>(null);
-  // Where each field showed before Configure views' field list hid it, to put it back when it is shown again.
-  const [stash, setStash] = useState<Record<string, Partial<Record<'table' | 'cardHeader' | 'cardBody' | 'thumbInside' | 'thumbBelow' | 'kanbanHeader' | 'kanbanBody', number>> & { cardThumb?: boolean; kanbanThumb?: boolean }>>({});
+  // Links opened in the field list to show the fields of the record they point to.
+  const [openLinks, setOpenLinks] = useState<string[]>([]);
   const [name, setName] = useState('');
   const [type, setType] = useState<FieldType>('text');
   const [createUnique, setCreateUnique] = useState<'project' | 'table' | undefined>(undefined);
+  // New link fields: the table (or two tables, for multiple links) they point to.
+  const [linkTables, setLinkTables] = useState<string[]>([]);
+  // Field permissions edited here are drafts until Save, then shared with the Permissions page.
+  const [sharedRoles, setSharedRoles] = useProjectRoles();
+  const [draftRoles, setDraftRoles] = useState<RoleDraft[]>(() => structuredClone(sharedRoles));
+  const [savedRoles, setSavedRoles] = useState<RoleDraft[]>(() => structuredClone(sharedRoles));
+  const [savedTaskFields, setSavedTaskFields] = useState(() => taskFields.map((field) => ({ ...field })));
+  const ganttFieldTables =
+    !!views && views.enabledViews.includes('gantt') && !ganttUnavailable && views.queryTable !== 'Task';
+  useEffect(() => {
+    if (!ganttFieldTables && dataSchemaTable === 'Task') setDataSchemaTable('page');
+  }, [ganttFieldTables, dataSchemaTable]);
   const dirty =
     JSON.stringify(visible) !== JSON.stringify(saved.shown) ||
     JSON.stringify(draftFields) !== JSON.stringify(saved.fields) ||
+    JSON.stringify(draftTaskFields) !== JSON.stringify(savedTaskFields) ||
+    JSON.stringify(draftRoles) !== JSON.stringify(savedRoles) ||
+    pageName !== saved.pageName ||
     (!!views && !!saved.views && sortedKey(views) !== sortedKey(saved.views));
   const save = () => {
-    onSave(visible, draftFields, views);
+    const nextViews = views ? { ...views, pageName } : views;
+    onSave(visible, draftFields, nextViews);
+    if (JSON.stringify(draftRoles) !== JSON.stringify(savedRoles)) {
+      const committed = structuredClone(draftRoles);
+      setSharedRoles((current) => current.map((role) => committed.find((item) => item.id === role.id) ?? role));
+      setSavedRoles(committed);
+    }
+    const storedTasks = draftTaskFields.map(({ statusReplacements: _moved, ...field }: DraftField) => field);
+    if (JSON.stringify(storedTasks) !== JSON.stringify(savedTaskFields)) {
+      onSaveTaskFields?.(storedTasks);
+      setDraftTaskFields(storedTasks);
+      setSavedTaskFields(storedTasks);
+    }
     // Status moves happen on save; once done they are no longer pending.
     const stored = draftFields.map(({ statusReplacements: _moved, ...field }: DraftField) => field);
     setDraftFields(stored);
-    setSaved({ fields: stored, shown: visible, views });
+    setSaved({ fields: stored, shown: visible, views: nextViews, pageName });
+    setViews(nextViews);
+  };
+  const commitPageName = () => {
+    const next = nameDraft.trim() || pageName;
+    const changed = next !== pageName;
+    setPageName(next);
+    setNameDraft(next);
+    setNaming(false);
+    if (changed) setNameFlash((n) => n + 1);
   };
   const shownFields = visible.map((code) => draftFields.find((item) => item.code === code)).filter((item): item is EffectiveField => !!item);
   useEffect(() => {
@@ -203,9 +357,26 @@ export function ManageFieldsDialog({
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
   }, [onClose]);
+  // Keep the page behind from scrolling or receiving the wheel while this dialog is open.
+  useEffect(() => {
+    const html = document.documentElement;
+    const { overflow: htmlOverflow } = html.style;
+    const { overflow: bodyOverflow } = document.body.style;
+    html.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    return () => {
+      html.style.overflow = htmlOverflow;
+      document.body.style.overflow = bodyOverflow;
+    };
+  }, []);
 
-  const patch = (code: string, change: Partial<DraftField>) =>
+  const patch = (code: string, change: Partial<DraftField>) => {
+    if (dataSchemaTable === 'Task' && topTab === 'data') {
+      setDraftTaskFields((all) => all.map((item) => (item.code === code ? { ...item, ...change } : item)));
+      return;
+    }
     setDraftFields((all) => all.map((item) => (item.code === code ? { ...item, ...change } : item)));
+  };
 
   const toggleShown = (code: string) =>
     setVisible((current) => (current.includes(code) ? current.filter((item) => item !== code) : [...current, code]));
@@ -213,19 +384,31 @@ export function ManageFieldsDialog({
   const setView = (change: (current: ViewFields) => Partial<ViewFields>) => setViews((current) => (current ? { ...current, ...change(current) } : current));
 
 
-  const recordViews = enabled.filter((item) => item !== 'gantt');
-  const ganttOn = enabled.includes('gantt') && !ganttUnavailable;
-  const scope: 'records' | 'gantt' = scopeChoice === 'gantt' ? (ganttOn ? 'gantt' : 'records') : recordViews.length ? 'records' : 'gantt';
-  const tab: FieldsSection = scope === 'gantt' ? 'gantt' : 'table';
-  const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
-  const scopes = [
-    ...(recordViews.length ? [{ id: 'records' as const, label: `${Noun} view${recordViews.length > 1 ? 's' : ''}`, icon: noun === 'task' ? 'square-check' : noun === 'shot' ? 'film' : 'box' }] : []),
-    ...(ganttOn ? [{ id: 'gantt' as const, label: 'Task view (Gantt)', icon: 'square-check' }] : []),
-  ];
-
+  const activeDisplay: FieldsSection = sections.includes(displayView) ? displayView : sections[0] ?? 'table';
+  const displayOn = (item: FieldsSection) => views?.enabledViews.includes(item) && !(item === 'gantt' && ganttUnavailable);
+  /** The table whose fields the open pane edits: Task when Data has Task selected, else the page's table. */
+  const fieldTable = () => (dataSchemaTable === 'Task' && topTab === 'data' ? 'Task' : views?.queryTable);
+  /** A new field starts with the access each permission has to the table's name field. */
+  const seedAccess = (table: string, code: string) =>
+    setDraftRoles((roles) =>
+      roles.map((role) => {
+        const own = role.tables[table] ?? {};
+        if (own[code]) return role;
+        const base = own.code ?? own.name ?? Object.values(own)[0] ?? HIDDEN;
+        return { ...role, tables: { ...role.tables, [table]: { ...own, [code]: structuredClone(base) } } };
+      }),
+    );
+  const createReady = !!name.trim() && (!isLinkType(type) || linkTables.length > 0);
+  const resetCreate = () => {
+    setCreating(null);
+    setName('');
+    setType('text');
+    setCreateUnique(undefined);
+    setLinkTables([]);
+  };
   const addField = () => {
     const label = name.trim();
-    if (!label) return;
+    if (!createReady) return;
     const code = `cf-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'field'}`;
     const next: EffectiveField = {
       code,
@@ -234,7 +417,16 @@ export function ManageFieldsDialog({
       hidden: false,
       ...(type === 'text' && createUnique ? { unique: createUnique } : {}),
       ...(type === 'calculated' ? { formula: binaryFormula('frameOut', 'subtract', 'frameIn', 'field') } : {}),
+      ...(isLinkType(type) ? { linkTo: type === 'entity' ? linkTables.slice(0, 1) : linkTables.slice(0, 2) } : {}),
     };
+    const table = fieldTable();
+    if (table) seedAccess(table, code);
+    if (dataSchemaTable === 'Task' && topTab === 'data') {
+      setDraftTaskFields((all) => [...all, next]);
+      setTaskSelected(code);
+      resetCreate();
+      return;
+    }
     setDraftFields((all) => [...all, next]);
     setVisible((current) => [...current, code]);
     // A field created from a card, thumbnail, or kanban section also shows in that view's body.
@@ -242,13 +434,15 @@ export function ManageFieldsDialog({
     if (creating === 'kanban') setView((current) => ({ kanbanBody: [...current.kanbanBody, code] }));
     if (creating === 'thumb') setView((current) => ({ thumbBelow: [...current.thumbBelow, code] }));
     setSelected(code);
-    setCreating(null);
-    setName('');
-    setType('text');
-    setCreateUnique(undefined);
+    resetCreate();
   };
 
   const removeField = (code: string) => {
+    if (dataSchemaTable === 'Task' && topTab === 'data') {
+      setDraftTaskFields((all) => all.filter((item) => item.code !== code));
+      setTaskSelected((current) => (current === code ? undefined : current));
+      return;
+    }
     setDraftFields((all) => all.filter((item) => item.code !== code));
     setVisible((current) => current.filter((item) => item !== code));
     setSelected((current) => (current === code ? undefined : current));
@@ -261,17 +455,6 @@ export function ManageFieldsDialog({
       kanbanBody: current.kanbanBody.filter((item) => item !== code),
     }));
   };
-  const summary = (section: FieldsSection) => {
-    if (section === 'table') return `${shownFields.length} shown`;
-    if (!views) return '';
-    if (section === 'card') return `${views.cardHeader.length} in the header, ${views.cardBody.length} in the body`;
-    if (section === 'kanban') return `${views.kanbanHeader.length} in the header, ${views.kanbanBody.length} in the body`;
-    if (section === 'thumb') return `${views.thumbInside.length} inside, ${views.thumbBelow.length} below`;
-    return `${new Set(['name', ...views.ganttShown]).size} Task columns shown`;
-  };
-
-
-
   type PlaceKey = 'cardHeader' | 'cardBody' | 'thumbInside' | 'thumbBelow' | 'kanbanHeader' | 'kanbanBody';
   /**
    * The places a view shows fields. A card, kanban card, or thumbnail shows a field in one place only: its header (or on
@@ -296,7 +479,17 @@ export function ManageFieldsDialog({
         places: [{ id: 'table', order: visible, setOrder: setVisible }],
         candidates: draftFields,
         isShown: (code) => visible.includes(code),
-        show: toggleShown,
+        // In Configure views a column comes back where the field sits in the list, not at the end.
+        show:
+          mode === 'view'
+            ? (code) =>
+                setVisible((current) => {
+                  if (current.includes(code)) return current;
+                  const at = recordOrder.indexOf(code);
+                  const before = at < 0 ? -1 : current.findIndex((item) => recordOrder.indexOf(item) > at);
+                  return before < 0 ? [...current, code] : [...current.slice(0, before), code, ...current.slice(before)];
+                })
+            : toggleShown,
         hide: toggleShown,
         restId: 'table',
       };
@@ -328,127 +521,113 @@ export function ManageFieldsDialog({
           ? ['kanbanHeader', 'kanbanBody', 'Inside the kanban header', 'Inside the kanban body', 'Move to header', 'Move to body']
           : ['thumbInside', 'thumbBelow', 'Inside the thumbnail', 'Below the thumbnail', 'Move inside', 'Move below'];
     const thumbnail = draftFields.find((item) => item.type === 'media');
-    const headCodes = views?.[head] ?? [];
-    const bodyCodes = (views?.[body] ?? []).filter((code) => !headCodes.includes(code));
+    const isMedia = (code: string) => code === thumbnail?.code;
+    const headCodes = (views?.[head] ?? []).filter((code) => !isMedia(code));
+    const bodyCodes = (views?.[body] ?? []).filter((code) => !headCodes.includes(code) && !isMedia(code));
+    // Cards and kanban keep the image via cardThumb / kanbanThumb, not in the field lists.
+    const thumbOn =
+      section === 'thumb' ? !!thumbnail : section === 'card' ? !!views?.cardThumb : section === 'kanban' ? !!views?.kanbanThumb : false;
+    const thumbPart: 'header' | 'body' =
+      section === 'card' ? (views?.cardThumbPlace ?? 'header') : section === 'kanban' ? (views?.kanbanThumbPlace ?? 'header') : 'header';
+    const headOrder =
+      thumbnail && thumbOn && (section === 'thumb' || thumbPart === 'header') ? [thumbnail.code, ...headCodes] : headCodes;
+    const bodyOrder = thumbnail && thumbOn && section !== 'thumb' && thumbPart === 'body' ? [thumbnail.code, ...bodyCodes] : bodyCodes;
     const moveTo = (from: PlaceKey, to: PlaceKey) => (code: string) =>
       setView((current) => ({ [from]: current[from].filter((item) => item !== code), [to]: [...current[to].filter((item) => item !== code), code] }));
+    const setThumbPlace = (part: 'header' | 'body') => {
+      if (section === 'card') setView(() => ({ cardThumb: true, cardThumbPlace: part }));
+      else if (section === 'kanban') setView(() => ({ kanbanThumb: true, kanbanThumbPlace: part }));
+    };
+    const moveMediaOrField = (to: 'header' | 'body', fromKey: PlaceKey, toKey: PlaceKey) => (code: string) => {
+      if (isMedia(code)) {
+        if (section === 'thumb') return;
+        setThumbPlace(to);
+        return;
+      }
+      moveTo(fromKey, toKey)(code);
+    };
     return {
       places: [
-        { id: head, title: headTitle, order: headCodes, setOrder: (codes) => setView(() => ({ [head]: codes })), move: { label: toBody, run: moveTo(head, body) } },
-        { id: body, title: bodyTitle, order: bodyCodes, setOrder: (codes) => setView(() => ({ [body]: codes })), move: { label: toHead, run: moveTo(body, head) } },
+        {
+          id: head,
+          title: headTitle,
+          order: headOrder,
+          setOrder: (codes) => setView(() => ({ [head]: codes.filter((code) => !isMedia(code)) })),
+          move: section === 'thumb' ? undefined : { label: toBody, run: moveMediaOrField('body', head, body) },
+        },
+        {
+          id: body,
+          title: bodyTitle,
+          order: bodyOrder,
+          setOrder: (codes) => setView(() => ({ [body]: codes.filter((code) => !isMedia(code)) })),
+          move: { label: toHead, run: moveMediaOrField('header', body, head) },
+        },
       ],
-      candidates: draftFields.filter((item) => item.type !== 'media'),
-      isShown: (code) => headCodes.includes(code) || bodyCodes.includes(code),
-      show: (code) => setView((current) => ({ [body]: [...current[body].filter((item) => item !== code), code] })),
-      hide: (code) => setView((current) => ({ [head]: current[head].filter((item) => item !== code), [body]: current[body].filter((item) => item !== code) })),
+      candidates: draftFields,
+      isShown: (code) => {
+        if (isMedia(code)) return thumbOn;
+        return headCodes.includes(code) || bodyCodes.includes(code);
+      },
+      show: (code) => {
+        if (isMedia(code)) {
+          if (section === 'card') setView(() => ({ cardThumb: true }));
+          else if (section === 'kanban') setView(() => ({ kanbanThumb: true }));
+          return;
+        }
+        setView((current) => ({ [body]: [...current[body].filter((item) => item !== code), code] }));
+      },
+      hide: (code) => {
+        if (isMedia(code)) {
+          // Thumbnail view is the image itself; it cannot hide the thumbnail.
+          if (section === 'thumb') return;
+          if (section === 'card') setView(() => ({ cardThumb: false }));
+          else if (section === 'kanban') setView(() => ({ kanbanThumb: false }));
+          return;
+        }
+        setView((current) => ({ [head]: current[head].filter((item) => item !== code), [body]: current[body].filter((item) => item !== code) }));
+      },
+      locked: (code) => section === 'thumb' && isMedia(code),
+      lockedTitle: 'Thumbnail is required in Thumbnail view.',
       restId: body,
-      // Only the thumbnail view needs the thumbnail: it is the image itself. Cards and kanban cards can hide theirs.
+      // Thumbnail view pins the image first; cards and kanban list it with the other fields and can turn it off.
       pinned: thumbnail && section === 'thumb' ? { field: thumbnail, title: 'Thumbnail is required.' } : undefined,
     };
   };
 
   /**
-   * Configure views' field list for the records' views: a field is shown when any of those views shows it. Hiding it
-   * takes it out of every view, remembering where it was; showing it puts it back there, or, the first time, in every view.
+   * Display > Table: the table's own columns, plus fields of linked records. Card, Thumbnail, and Kanban have their
+   * own tabs, so showing or hiding here changes only the table, the same as Hide column on a header.
    */
-  const recordPlaces = (): ReturnType<typeof placesFor> => {
-    const table = placesFor('table');
-    const keys: PlaceKey[] = ['cardHeader', 'cardBody', 'thumbInside', 'thumbBelow', 'kanbanHeader', 'kanbanBody'];
-    const thumbnail = draftFields.find((item) => item.type === 'media');
-    const others = enabled.filter((v): v is 'card' | 'thumb' | 'kanban' => v === 'card' || v === 'thumb' || v === 'kanban');
-    const inOthers = (code: string) =>
-      others.some((v) => (code === thumbnail?.code ? v === 'thumb' || (v === 'card' ? views?.cardThumb : views?.kanbanThumb) : placesFor(v).isShown(code)));
-    const isShown = (code: string) => visible.includes(code) || inOthers(code);
-    const insert = (list: string[], at: number, code: string) => {
-      const next = list.filter((item) => item !== code);
-      next.splice(Math.min(at, next.length), 0, code);
-      return next;
-    };
-    return {
-      ...table,
-      places: [
-        {
-          id: 'table',
-          order: [...visible, ...draftFields.filter((item) => !visible.includes(item.code) && inOthers(item.code)).map((item) => item.code)],
-          setOrder: (codes) => setVisible(codes.filter((code) => visible.includes(code))),
-        },
-      ],
-      isShown,
-      hide: (code) => {
-        const at: (typeof stash)[string] = {};
-        if (visible.includes(code)) at.table = visible.indexOf(code);
-        for (const key of keys) if (views?.[key].includes(code)) at[key] = views[key].indexOf(code);
-        if (code === thumbnail?.code) Object.assign(at, { cardThumb: views?.cardThumb, kanbanThumb: views?.kanbanThumb });
-        setStash((current) => ({ ...current, [code]: at }));
-        setVisible((current) => current.filter((item) => item !== code));
-        setView((current) => ({
-          ...(Object.fromEntries(keys.map((key) => [key, current[key].filter((item) => item !== code)])) as Partial<ViewFields>),
-          ...(code === thumbnail?.code ? { cardThumb: false, kanbanThumb: false } : {}),
-        }));
-      },
-      show: (code) => {
-        const at = stash[code];
-        const placed = at && Object.keys(at).some((key) => (key === 'cardThumb' || key === 'kanbanThumb' ? at[key] : true));
-        if (at && placed) {
-          if (at.table !== undefined) setVisible((current) => insert(current, at.table!, code));
-          setView((current) => ({
-            ...(Object.fromEntries(keys.filter((key) => at[key] !== undefined).map((key) => [key, insert(current[key], at[key]!, code)])) as Partial<ViewFields>),
-            ...(code === thumbnail?.code ? { cardThumb: !!at.cardThumb, kanbanThumb: !!at.kanbanThumb } : {}),
-          }));
-          return;
-        }
-        setVisible((current) => [...current.filter((item) => item !== code), code]);
-        setView((current) =>
-          code === thumbnail?.code
-            ? { cardThumb: true, kanbanThumb: true }
-            : {
-                ...(Object.fromEntries(
-                  (['cardBody', 'thumbBelow', 'kanbanBody'] as const)
-                    .filter((key) => !current[key === 'cardBody' ? 'cardHeader' : key === 'thumbBelow' ? 'thumbInside' : 'kanbanHeader'].includes(code))
-                    .map((key) => [key, [...current[key].filter((item) => item !== code), code]]),
-                ) as Partial<ViewFields>),
-              },
-        );
-      },
-      locked: (code) => code === thumbnail?.code && enabled.includes('thumb'),
-      lockedTitle: 'Thumbnail is required in Thumbnail view, so it always shows.',
-    };
-  };
+  const relatedPool = relatedOf
+    ? draftFields
+        .filter((item) => !item.related && linkTarget(item))
+        .flatMap(relatedOf)
+        .filter((item) => !draftFields.some((own) => own.code === item.code))
+    : [];
+  const recordPlaces = (): ReturnType<typeof placesFor> => ({
+    ...placesFor('table'),
+    candidates: [...draftFields, ...relatedPool],
+  });
 
-  /** The Display options for a field in a tab, or a note when this page has none yet. */
+  /** Display options for one field in the open view: wrap, status / number / date display. */
   const displayDisplay = (section: FieldsSection, item: EffectiveField, zoneId?: string) =>
     views && displayDefaults ? (
-      <FieldDisplayOptions
+      <FieldViewDisplayOptions
         key={`${section}:${zoneId ?? ''}:${item.code}`}
         field={item}
-        fields={section === 'gantt' ? taskFields : draftFields}
-        tab={section}
-        place={zoneId && zoneId !== 'gantt' ? (zoneId as WrapPlace) : undefined}
+        fields={section === 'gantt' ? taskFields : [...draftFields, ...relatedPool]}
+        view={section}
+        place={zoneId && zoneId !== 'gantt' && zoneId !== 'pinned' ? (zoneId as WrapPlace) : section === 'thumb' && zoneId === 'pinned' ? 'thumbInside' : undefined}
         draft={views}
         onDraft={(change) => setViews((current) => (current ? { ...current, ...change(current) } : current))}
         defaults={displayDefaults}
-        enabled={enabled}
-        shown={mode !== 'view' || section !== 'table' || recordPlaces().isShown(item.code)}
-        showIn={
+        focusSummary={initialSection === 'summary' && item.code === initialField}
+        shown={
           section === 'gantt'
-            ? undefined
-            : {
-                views: ['table', 'card', 'thumb', 'kanban'],
-                shows: (v) => {
-                  if (item.type === 'media' && v === 'card') return views.cardThumb;
-                  if (item.type === 'media' && v === 'kanban') return views.kanbanThumb;
-                  const places = placesFor(v as FieldsSection);
-                  return places.pinned?.field.code === item.code || places.isShown(item.code);
-                },
-                locked: (v) => (v === 'thumb' && item.type === 'media' ? placesFor('thumb').pinned?.title : undefined),
-                toggle: (v) => {
-                  if (item.type === 'media' && v === 'card') return setView((current) => ({ cardThumb: !current.cardThumb }));
-                  if (item.type === 'media' && v === 'kanban') return setView((current) => ({ kanbanThumb: !current.kanbanThumb }));
-                  const places = placesFor(v as FieldsSection);
-                  if (places.isShown(item.code)) places.hide(item.code);
-                  else places.show(item.code);
-                },
-              }
+            ? placesFor('gantt').isShown(item.code)
+            : section === 'table' && mode === 'view'
+              ? recordPlaces().isShown(item.code)
+              : placesFor(section).isShown(item.code)
         }
       />
     ) : (
@@ -458,41 +637,729 @@ export function ManageFieldsDialog({
       </section>
     );
 
-  const panes = (section: FieldsSection) => {
-    const { places, candidates, isShown, show, hide, locked, restId, pinned, lockedTitle } = mode === 'view' && section === 'table' ? recordPlaces() : placesFor(section);
+  const panes = (section: FieldsSection, kind: 'display' | 'schema' | 'data' = mode === 'view' ? 'display' : 'schema') => {
+    // Display tabs configure one view at a time; Table still opens related fields through links.
+    // Schema/Data use the Manage fields list (every table field); Display uses show/hide per view.
+    const { places, candidates, isShown, show, hide, locked, restId, pinned, lockedTitle } =
+      kind === 'display' && section === 'table' ? recordPlaces() : placesFor(section);
     const placed = places.map((place) => ({
       place,
       items: place.order.map((code) => candidates.find((item) => item.code === code)).filter((item): item is EffectiveField => !!item),
     }));
-    const restAll = candidates.filter((item) => !isShown(item.code));
+    const restAll = candidates.filter((item) => !isShown(item.code) && !item.related);
     const rest = section === 'table' || section === 'gantt' ? restAll : [...restAll].sort((a, b) => a.label.localeCompare(b.label));
     const firstShown = placed.find((entry) => entry.items.length > 0);
     const placeOf = (code: string) =>
       pinned?.field.code === code ? 'pinned' : placed.find((entry) => entry.items.some((item) => item.code === code))?.place.id ?? restId;
-    const firstCode = firstShown?.items[0]?.code ?? rest[0]?.code ?? '';
-    const remembered = section === 'gantt' ? ganttSelected : selected;
-    const selectedCode = remembered && (candidates.some((item) => item.code === remembered) || pinned?.field.code === remembered) ? remembered : firstCode;
+    const configuringTasks = kind === 'data' && dataSchemaTable === 'Task';
+    const schemaFields = configuringTasks ? draftTaskFields : draftFields;
+    const firstCode = configuringTasks
+      ? schemaFields[0]?.code ?? ''
+      : firstShown?.items[0]?.code ?? rest[0]?.code ?? '';
+    const remembered = configuringTasks ? taskSelected : section === 'gantt' ? ganttSelected : selected;
+    const selectedCode =
+      configuringTasks
+        ? remembered && schemaFields.some((item) => item.code === remembered)
+          ? remembered
+          : firstCode
+        : remembered && (candidates.some((item) => item.code === remembered) || pinned?.field.code === remembered)
+          ? remembered
+          : firstCode;
     const selectedKey = `${placeOf(selectedCode)}:${selectedCode}`;
-    const current = [...candidates, ...(pinned ? [pinned.field] : [])].find((item) => item.code === selectedCode);
+    const current = configuringTasks
+      ? schemaFields.find((item) => item.code === selectedCode)
+      : [...candidates, ...(pinned ? [pinned.field] : [])].find((item) => item.code === selectedCode);
     const select = (key: string) => {
       setCreating(null);
-      (section === 'gantt' ? setGanttSelected : setSelected)(key.slice(key.indexOf(':') + 1));
+      const code = key.slice(key.indexOf(':') + 1);
+      if (configuringTasks) setTaskSelected(code);
+      else (section === 'gantt' ? setGanttSelected : setSelected)(code);
     };
     const showToggle: Placement = { checked: isShown, toggle: (code) => (isShown(code) ? hide(code) : show(code)), locked, lockedTitle: lockedTitle ?? 'The task name always shows on the gantt.' };
-    const row = (placeId: string, item: EffectiveField, extra?: Partial<Parameters<typeof FieldRow>[0]>) => (
-      <FieldRow
-        key={item.code}
-        field={item}
-        show={showToggle}
-        selected={selectedKey === `${placeId}:${item.code}` && creating !== section}
-        onSelect={() => select(`${placeId}:${item.code}`)}
-        {...extra}
-      />
+    const row = (placeId: string, item: EffectiveField, extra?: Partial<Parameters<typeof FieldRow>[0]>) => {
+      const opens = kind === 'display' && section === 'table' && !!relatedOf && !!linkTarget(item);
+      const open = opens && openLinks.includes(item.code);
+      const shownThrough = opens ? candidates.filter((child) => child.related?.link === item.code && isShown(child.code)) : [];
+      const fieldRow = (
+        <FieldRow
+          key={item.code}
+          field={item}
+          dot={
+            shownThrough.length
+              ? `${shownThrough.length} ${shownThrough.length === 1 ? 'field' : 'fields'} of ${item.label} ${shownThrough.length === 1 ? 'is' : 'are'} shown through it: ${shownThrough.map((child) => child.related?.fieldLabel).join(', ')}.`
+              : undefined
+          }
+          show={showToggle}
+          selected={selectedKey === `${placeId}:${item.code}` && creating !== section}
+          onSelect={() => select(`${placeId}:${item.code}`)}
+          expand={
+            opens
+              ? { open, onToggle: () => setOpenLinks((current) => (open ? current.filter((code) => code !== item.code) : [...current, item.code])) }
+              : undefined
+          }
+          {...extra}
+        />
+      );
+      if (!open) return fieldRow;
+      const children = candidates.filter((child) => child.related?.link === item.code);
+      return (
+        <Fragment key={item.code}>
+          {fieldRow}
+          <div role="group" aria-label={`Fields of ${item.label}`} className="ml-5 border-l border-line pl-1">
+            {children.map((child) => (
+              <FieldRow
+                key={child.code}
+                field={child}
+                label={child.related?.fieldLabel}
+                show={showToggle}
+                selected={selectedKey === `${placeOf(child.code)}:${child.code}` && creating !== section}
+                onSelect={() => select(`${placeOf(child.code)}:${child.code}`)}
+              />
+            ))}
+            {children.length === 0 && <p className="px-2 py-1 text-xs text-fg-subtle">No fields to show from here.</p>}
+          </div>
+        </Fragment>
+      );
+    };
+    const schemaField = section === 'gantt' ? undefined : schemaFields.find((item) => item.code === current?.code);
+    const schemaListItems = configuringTasks
+      ? schemaFields.filter((item) => !item.related)
+      : [...shownFields, ...draftFields.filter((item) => !visible.includes(item.code)).sort((a, b) => a.label.localeCompare(b.label))].filter(
+          (item) => !item.related,
+        );
+    const schemaFieldList = (
+      <div className="h-full overflow-y-auto overscroll-contain p-2" role="list" aria-label="Fields">
+        {schemaListItems.map((item) => (
+          <button
+            key={item.code}
+            role="listitem"
+            className={`flex w-full items-center gap-1.5 rounded-sm px-2 text-left text-sm whitespace-nowrap ${selectedCode === item.code && creating !== section ? 'bg-accent-subtle' : 'hover:bg-row-hover'}`}
+            style={height}
+            onClick={() => select(`table:${item.code}`)}
+          >
+            {item.type === 'calculated' && <Icon name="square-function" size={12} className="shrink-0 text-fg-subtle" />}
+            {item.code === 'locked' && <Icon name="lock" size={12} className="shrink-0 text-fg-subtle" />}
+            {item.label}
+            <span className="ml-auto pl-3 font-mono text-xs text-fg-subtle">{fieldSystemName(item)}</span>
+          </button>
+        ))}
+      </div>
     );
-    const schemaField = section === 'gantt' ? undefined : draftFields.find((item) => item.code === current?.code);
+    const viewFieldList = (
+      <FlipList resetKey={`${kind}:${section}`} className="h-full overflow-y-auto overscroll-contain p-2">
+        <p className="flex items-center gap-1.5 py-1 pr-2 pl-0.5 text-xs text-fg-subtle">
+          <span className="w-5 shrink-0" />
+          <span className="w-4 shrink-0" />
+          <span className="w-9 shrink-0 text-center">Show</span>
+          <span>Field</span>
+        </p>
+        {pinned &&
+          row('pinned', pinned.field, {
+            show: { checked: () => true, toggle: () => {}, locked: () => true, lockedTitle: pinned.title },
+          })}
+        {placed.map(({ place, items }, index) => (
+          <PlaceList
+            key={place.id}
+            place={place}
+            items={items}
+            first={index === 0 && !pinned}
+            renderRow={(item, drag) =>
+              row(place.id, item, {
+                drag,
+                move: place.move && !locked?.(item.code) ? { label: place.move.label, onClick: () => place.move!.run(item.code) } : undefined,
+              })
+            }
+          />
+        ))}
+        {rest.length > 0 && <p className="mt-3 border-t border-line px-2 pt-2 pb-1 text-xs font-semibold text-fg-muted">Not shown</p>}
+        {rest.map((item) => row(restId, item))}
+      </FlipList>
+    );
+    const fieldList = kind === 'display' ? viewFieldList : schemaFieldList;
+
+    const zoneId = placeOf(selectedCode);
+    const newFieldForm = (
+      <>
+        <h3 className="text-sm font-semibold">New field</h3>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-fg-muted">Name</span>
+          <input className={control} style={height} value={name} placeholder="Shot name" onChange={(event) => setName(event.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-fg-muted">Type</span>
+          <select
+            className={control}
+            style={height}
+            value={type}
+            onChange={(event) => {
+              const nextType = event.target.value as FieldType;
+              setType(nextType);
+              if (nextType === 'entity') setLinkTables((current) => current.slice(0, 1));
+              if (!isLinkType(nextType)) setLinkTables([]);
+            }}
+          >
+            {TYPES.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+        <LinkTablePickers type={type} fieldName={name.trim() || 'This field'} tables={linkTables} onTables={setLinkTables} />
+        {type === 'text' && (
+          <UniqueOptions
+            unique={createUnique}
+            disabled={false}
+            onChange={(project, global) => setCreateUnique(global ? 'table' : project ? 'project' : undefined)}
+          />
+        )}
+        {type === 'calculated' && <p className="text-sm text-fg-muted">A calculated field starts as Cut out − Cut in. You can change that after adding it.</p>}
+        <button
+          className={`self-start rounded-md px-3 text-sm font-medium text-fg-inverse ${createReady ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+          style={height}
+          disabled={!createReady}
+          title={
+            !name.trim()
+              ? 'Type a name for the field first'
+              : isLinkType(type) && linkTables.length === 0
+                ? 'Pick the table this field links to first'
+                : `Add ${name.trim()}`
+          }
+          onClick={addField}
+        >
+          Add field
+        </button>
+      </>
+    );
+    const configDetail = creating === section ? (
+      newFieldForm
+    ) : schemaField ? (
+      <>
+        {canManage && !schemaField.system && !schemaField.related && schemaField.code !== 'locked' ? (
+          <CustomFieldEditor
+            key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
+            table={configuringTasks ? 'Task' : undefined}
+            field={schemaField}
+            noun={configuringTasks ? 'task' : noun}
+            hasData={configuringTasks ? (taskHasData?.(schemaField.code) ?? false) : (hasData?.(schemaField.code) ?? false)}
+            onPatch={(change) => patch(schemaField.code, change)}
+          />
+        ) : (
+          <FieldHeading table={configuringTasks ? 'Task' : undefined} field={schemaField} noun={configuringTasks ? 'task' : noun} />
+        )}
+        <ConfigurationSection>
+          <FieldConfig
+            key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
+            heading={false}
+            field={schemaField}
+            fields={schemaFields}
+            canManage={canManage}
+            hasData={
+              configuringTasks ? (taskHasData?.(schemaField.code) ?? false) : (hasData?.(schemaField.code) ?? false)
+            }
+            usage={
+              configuringTasks
+                ? taskUsage
+                  ? (value) => taskUsage(schemaField.code, value)
+                  : undefined
+                : usage
+                  ? (value) => usage(schemaField.code, value)
+                  : undefined
+            }
+            noun={configuringTasks ? 'task' : noun}
+            onPatch={(change) => patch(schemaField.code, change)}
+            onFormula={onFormula}
+            onDelete={canManage && !schemaField.system ? () => removeField(schemaField.code) : undefined}
+            permissions={(() => {
+              const table = configuringTasks ? 'Task' : views?.queryTable;
+              if (!table) return undefined;
+              return {
+                table,
+                tableLabel: tables.find((item) => item.code === table)?.label ?? table,
+                roles: draftRoles,
+                onChange: (next: RoleDraft) => setDraftRoles((all) => all.map((role) => (role.id === next.id ? next : role))),
+                disabledReason: canManage ? undefined : 'Changing who can see and edit fields needs permission to manage the schema',
+              };
+            })()}
+          />
+        </ConfigurationSection>
+      </>
+    ) : (
+      <p className="text-sm text-fg-subtle">Select a field.</p>
+    );
+    // Display mid pane: view formatting only. Field-level config (unique, status list, formula) lives in Data.
+    const displayDetail = creating === section ? (
+      newFieldForm
+    ) : schemaField ? (
+      <>
+        <FieldHeading field={schemaField} noun={noun} />
+        {displayDisplay(section, schemaField, zoneId)}
+      </>
+    ) : current && section === 'gantt' ? (
+      <>
+        <FieldHeading table="Task" field={current} />
+        {displayDisplay(section, current)}
+        <p className="text-sm text-fg-muted">
+          The gantt shows tasks, so its columns are Task fields{current.code === 'name' ? '; the task name always shows' : ''}.
+          Configure Task fields in Data (select Task) when Gantt is on, or from the Tasks page.
+        </p>
+      </>
+    ) : current?.related ? (
+      <>
+        <FieldHeading field={current} />
+        {displayDisplay(section, current, zoneId)}
+      </>
+    ) : (
+      <p className="text-sm text-fg-subtle">Select a field.</p>
+    );
+    const fieldDetail = kind === 'display' ? displayDetail : configDetail;
+
+    const createFieldFooter = (
+      <div className="shrink-0 border-t border-line p-2">
+        <button
+          className={`flex w-full items-center gap-1.5 rounded-md px-2 text-sm ${canManage && (section !== 'gantt' || configuringTasks) ? 'text-accent hover:bg-row-hover' : 'cursor-default text-fg-subtle opacity-60'}`}
+          style={height}
+          disabled={!canManage || (section === 'gantt' && !configuringTasks)}
+          title={
+            section === 'gantt' && !configuringTasks
+              ? 'Gantt columns are Task fields. Add Task fields in Data (select Task) or from the Tasks page.'
+              : canManage
+                ? configuringTasks
+                  ? 'Add a field to the Task table'
+                  : 'Add a field to this table'
+                : 'Managing the schema needs permission'
+          }
+          onClick={() => canManage && (section !== 'gantt' || configuringTasks) && setCreating(section === 'gantt' ? 'table' : section)}
+        >
+          <Icon name="plus" /> Create custom field
+        </button>
+      </div>
+    );
+
+    if (kind === 'data' && views) {
+      const pageTableCode = views.queryTable;
+      const pageTableTitle = noun ? noun.charAt(0).toUpperCase() + noun.slice(1) : pageTableCode;
+      return (
+        <div
+          ref={dataPanes.rowRef}
+          className="grid h-full min-h-0 overflow-hidden"
+          style={dataPanes.gridStyle}
+        >
+          <div className="relative min-h-0 border-r border-line" aria-label="Page query">
+            <div className="absolute inset-0 overflow-y-auto">
+              {ganttFieldTables && (
+                <div className="border-b border-line p-2" role="listbox" aria-label="Table for field configuration">
+                  <p className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Table</p>
+                  {(
+                    [
+                      { id: 'page' as const, code: pageTableCode, label: pageTableTitle },
+                      { id: 'Task' as const, code: 'Task', label: 'Task' },
+                    ] as const
+                  ).map((item) => {
+                    const selected = dataSchemaTable === item.id;
+                    const title = selected
+                      ? `${item.label} is selected: panes 2 and 3 show its fields. Click to keep it selected.`
+                      : `Select ${item.label}: panes 2 and 3 will show ${item.label} fields.`;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={`flex w-full items-center gap-1.5 rounded-sm px-2 text-left text-sm ${selected ? 'bg-accent-subtle' : 'hover:bg-row-hover'}`}
+                        style={height}
+                        title={title}
+                        onClick={() => {
+                          setDataSchemaTable(item.id);
+                          setCreating(null);
+                          setTableNaming(false);
+                          setTableRenameConfirm(null);
+                        }}
+                      >
+                        {item.label}
+                        <span className="ml-auto font-mono text-xs text-fg-subtle">{item.code}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {dataSchemaTable === 'page' ? (
+                <QueryBuilder
+                  table={views.queryTable}
+                  groupMatch={views.queryGroupMatch}
+                  filterGroups={views.queryFilterGroups}
+                  projectLocked={projectLocked}
+                  onChange={({ table: queryTable, groupMatch: queryGroupMatch, filterGroups: queryFilterGroups }) => {
+                    const queryTableLabel = tables.find((item) => item.code === queryTable)?.label ?? queryTable;
+                    setView(() => ({ queryTable, queryGroupMatch, queryFilterGroups, queryTableLabel }));
+                    setTableNaming(false);
+                    setTableRenameConfirm(null);
+                  }}
+                />
+              ) : (
+                <div className="flex flex-col gap-2 p-4" aria-label="Task table">
+                  <p className="text-sm text-fg">
+                    Gantt shows full Task records linked through {pageTableCode}.tasks (reverse of Task.Link), the same two-way pattern as{' '}
+                    {pageTableCode}.assets.
+                  </p>
+                  <p className="text-sm text-fg-muted">
+                    Select Task above to manage Task fields in the next panes. Disable Gantt under Display to hide this table section.
+                  </p>
+                </div>
+              )}
+            </div>
+            <PaneResizeHandle
+              label="Resize the query pane"
+              title="Drag to resize the query pane, double-click to reset"
+              onPointerDown={(event) => dataPanes.startResize('left', event)}
+              onDoubleClick={() => dataPanes.setSplits({ left: dataPanes.defaults.left, mid: dataPanes.splits.mid })}
+            />
+          </div>
+          <div className="relative min-h-0 border-r border-line" aria-label="Fields">
+            <div className="absolute inset-0 flex flex-col">
+              {(() => {
+                const configuringTasks = dataSchemaTable === 'Task';
+                const systemName = configuringTasks ? 'Task' : views.queryTable;
+                const tableName = configuringTasks
+                  ? tables.find((item) => item.code === 'Task')?.label ?? 'Tasks'
+                  : views.queryTableLabel ?? tables.find((item) => item.code === systemName)?.label ?? systemName;
+                const commitTableName = () => {
+                  const next = tableNameDraft.trim() || tableName;
+                  setTableNaming(false);
+                  if (next === tableName) {
+                    setTableNameDraft(tableName);
+                    return;
+                  }
+                  setTableRenameConfirm({ from: tableName, to: next });
+                };
+                const applyTableRename = () => {
+                  if (!tableRenameConfirm) return;
+                  setView(() => ({ queryTableLabel: tableRenameConfirm.to }));
+                  setTableNameDraft(tableRenameConfirm.to);
+                  setTableRenameConfirm(null);
+                  setTableNameFlash((n) => n + 1);
+                };
+                return (
+                  <>
+                    <div className="relative shrink-0 border-b border-line px-2 py-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {tableNaming ? (
+                          <input
+                            className={`${control} min-w-0 flex-1 font-semibold`}
+                            style={height}
+                            value={tableNameDraft}
+                            aria-label="Table name"
+                            title="Type the new table name. Press Enter to keep it, or Escape to cancel."
+                            autoFocus
+                            onChange={(event) => setTableNameDraft(event.target.value)}
+                            onBlur={commitTableName}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') {
+                                event.preventDefault();
+                                commitTableName();
+                              }
+                              if (event.key === 'Escape') {
+                                event.preventDefault();
+                                setTableNameDraft(tableName);
+                                setTableNaming(false);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <span
+                            className="relative min-w-0 truncate text-sm font-semibold"
+                            title={`Table name: ${tableName}. System name stays ${systemName}.`}
+                          >
+                            {tableName}
+                            {tableNameFlash > 0 && (
+                              <span
+                                key={tableNameFlash}
+                                aria-hidden
+                                className="sgp-cell-flash absolute inset-0 rounded-md"
+                                style={{ background: 'var(--sgp-color-success)' }}
+                              />
+                            )}
+                          </span>
+                        )}
+                        <span className="shrink-0 font-mono text-xs text-fg-subtle" title={`System name: ${systemName}`}>
+                          {systemName}
+                        </span>
+                        {!configuringTasks && (
+                          <button
+                            type="button"
+                            className={`ml-auto shrink-0 text-sm text-accent hover:underline ${canManage ? '' : 'cursor-default opacity-40 no-underline'}`}
+                            style={height}
+                            disabled={!canManage}
+                            title={
+                              !canManage
+                                ? 'Renaming the table needs permission to manage the schema'
+                                : tableNaming
+                                  ? 'Keep this table name'
+                                  : `Edit the table name. The system name stays ${systemName}.`
+                            }
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => {
+                              if (!canManage) return;
+                              if (tableNaming) commitTableName();
+                              else {
+                                setTableNameDraft(tableName);
+                                setTableNaming(true);
+                              }
+                            }}
+                          >
+                            {tableNaming ? 'Keep' : 'Edit Table name'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {tableRenameConfirm && (
+                      <div
+                        className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/70 p-4"
+                        role="presentation"
+                        onClick={() => {
+                          setTableNameDraft(tableRenameConfirm.from);
+                          setTableRenameConfirm(null);
+                        }}
+                      >
+                        <div
+                          role="dialog"
+                          aria-label="Rename table"
+                          className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-line-strong bg-surface-raised p-4 text-fg"
+                          style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <h2 className="text-lg font-semibold">Rename table</h2>
+                          <p className="text-sm text-fg">
+                            The system name will remain {systemName}, which may cause confusion. Consider creating a new
+                            Custom Table based on this one, where the system name will match the table name. Are you sure
+                            you want to rename {tableRenameConfirm.from} to {tableRenameConfirm.to}?
+                          </p>
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
+                              style={height}
+                              title="Keep the current table name"
+                              autoFocus
+                              onClick={() => {
+                                setTableNameDraft(tableRenameConfirm.from);
+                                setTableRenameConfirm(null);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Escape') {
+                                  event.preventDefault();
+                                  setTableNameDraft(tableRenameConfirm.from);
+                                  setTableRenameConfirm(null);
+                                }
+                              }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
+                              style={height}
+                              title={`Rename ${tableRenameConfirm.from} to ${tableRenameConfirm.to}. System name stays ${systemName}.`}
+                              onClick={applyTableRename}
+                            >
+                              Rename
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+              <div className="min-h-0 flex-1">{fieldList}</div>
+              {createFieldFooter}
+            </div>
+            <PaneResizeHandle
+              label="Resize the field list"
+              title="Drag to resize the field list, double-click to reset"
+              onPointerDown={(event) => dataPanes.startResize('mid', event)}
+              onDoubleClick={() => dataPanes.setSplits({ left: dataPanes.splits.left, mid: dataPanes.defaults.mid })}
+            />
+          </div>
+          <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain p-4" aria-label="Field configuration">
+            {fieldDetail}
+          </div>
+        </div>
+      );
+    }
+
+    if (kind === 'display') {
+      const previewShare = Math.max(0, 1 - displaySplits.left - displaySplits.mid);
+      const startDisplayResize = (which: 'left' | 'mid', event: ReactPointerEvent<HTMLElement>) => {
+        event.preventDefault();
+        const row = displayRowRef.current;
+        if (!row) return;
+        const total = row.getBoundingClientRect().width;
+        if (total <= 0) return;
+        const startX = event.clientX;
+        const left0 = displaySplits.left;
+        const mid0 = displaySplits.mid;
+        const minLeft = 160 / total;
+        const minMid = 160 / total;
+        const minPreview = 240 / total;
+        const move = (next: PointerEvent) => {
+          const dx = (next.clientX - startX) / total;
+          if (which === 'left') {
+            const left = Math.min(1 - mid0 - minPreview, Math.max(minLeft, left0 + dx));
+            setDisplaySplits({ left, mid: mid0 });
+          } else {
+            const mid = Math.min(1 - left0 - minPreview, Math.max(minMid, mid0 + dx));
+            setDisplaySplits({ left: left0, mid });
+          }
+        };
+        const up = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          document.body.style.cursor = '';
+        };
+        document.body.style.cursor = 'col-resize';
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      };
+      return (
+        <div
+          ref={displayRowRef}
+          className="grid h-full min-h-0 overflow-hidden"
+          style={{ gridTemplateColumns: `minmax(0, ${displaySplits.left}fr) minmax(0, ${displaySplits.mid}fr) minmax(0, ${previewShare}fr)` }}
+        >
+          <div className="relative min-h-0 border-r border-line" aria-label="Fields in this view">
+            <div className="absolute inset-0">{fieldList}</div>
+            <PaneResizeHandle
+              label="Resize the field list"
+              title="Drag to resize the field list, double-click to reset"
+              onPointerDown={(event) => startDisplayResize('left', event)}
+              onDoubleClick={() => setDisplaySplits({ left: 0.25, mid: displaySplits.mid })}
+            />
+          </div>
+          <div className="relative min-h-0 border-r border-line" aria-label="Display options">
+            <div className="absolute inset-0 flex flex-col gap-4 overflow-y-auto overscroll-contain p-4">{fieldDetail}</div>
+            <PaneResizeHandle
+              label="Resize display options"
+              title="Drag to resize display options, double-click to reset"
+              onPointerDown={(event) => startDisplayResize('mid', event)}
+              onDoubleClick={() => setDisplaySplits({ left: displaySplits.left, mid: 0.25 })}
+            />
+          </div>
+          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden" aria-label="Preview">
+            {views && displayDefaults && (
+              <div className="shrink-0">
+                {section === 'gantt' ? (
+                  ganttUnavailable || !enabled.includes('gantt') ? (
+                    <p className="border-b border-line px-3 py-2 text-sm text-fg-subtle">
+                      {ganttUnavailable ?? 'The gantt view is turned off. Tick Enable on its tab.'}
+                    </p>
+                  ) : (
+                    <CompactGroupSort
+                      levels={views.taskGrouping}
+                      fields={ganttGroupFields}
+                      sort={views.ganttSort}
+                      sortFields={ganttSortFields}
+                      note="The gantt shows the tasks of these records, so it groups and sorts tasks."
+                      onChange={(taskGrouping, ganttSort) => setView(() => ({ taskGrouping, ganttSort }))}
+                    />
+                  )
+                ) : (
+                  <CompactGroupSort
+                    levels={views.viewDisplay[section]?.grouping ?? displayDefaults.grouping ?? []}
+                    fields={groupFields}
+                    sort={views.viewDisplay[section]?.sort ?? displayDefaults.sort ?? []}
+                    sortFields={sortFields}
+                    note={
+                      section === 'kanban'
+                        ? 'Kanban keeps its column field from the board; grouping nests cards inside each column. Card order in a column is still set by dragging.'
+                        : undefined
+                    }
+                    onChange={(nextLevels, nextSort) => {
+                      if (!isShotView(section)) return;
+                      setView((current) => ({
+                        viewDisplay: withViewDisplay(current.viewDisplay, section, (own) => ({
+                          ...own,
+                          grouping: nextLevels,
+                          sort: nextSort,
+                        })),
+                      }));
+                    }}
+                  />
+                )}
+              </div>
+            )}
+            {viewPreview && views ? (
+              (() => {
+                const own = section === 'gantt' ? undefined : views.viewDisplay[section];
+                // Related columns enabled in this draft (e.g. Project > Target delivery) must be on the
+                // preview's field list and hydrated onto records, or the WYSIWYG stays blank until Save.
+                const shownCodes = new Set([
+                  ...visible,
+                  ...views.cardHeader,
+                  ...views.cardBody,
+                  ...views.thumbInside,
+                  ...views.thumbBelow,
+                  ...views.kanbanHeader,
+                  ...views.kanbanBody,
+                ]);
+                const relatedShown = relatedPool.filter((field) => shownCodes.has(field.code));
+                const previewFields =
+                  section === 'gantt'
+                    ? taskFields
+                    : [...draftFields, ...relatedShown.filter((field) => !draftFields.some((ownField) => ownField.code === field.code))];
+                return (
+                  <div className="min-h-0 flex-1 overflow-hidden">
+                    <ConfigureViewPreview
+                      section={section}
+                      direction={viewPreview.direction}
+                      preview={viewPreview}
+                      fields={previewFields}
+                      columns={visible}
+                      statusDisplay={own?.statusDisplay ?? displayDefaults?.statusDisplay ?? 'long'}
+                      grouping={section === 'gantt' ? views.taskGrouping : (own?.grouping ?? displayDefaults?.grouping ?? [])}
+                      sort={section === 'gantt' ? views.ganttSort : (own?.sort ?? displayDefaults?.sort ?? [])}
+                      formats={[...views.formats, ...views.projectFormats].filter((rule) => !rule.views || rule.views.includes(section))}
+                      cardHeader={views.cardHeader}
+                      cardBody={views.cardBody}
+                      thumbInside={views.thumbInside}
+                      thumbBelow={views.thumbBelow}
+                      kanbanHeader={views.kanbanHeader}
+                      kanbanBody={views.kanbanBody}
+                      showCardThumb={views.cardThumb}
+                      cardThumbPlace={views.cardThumbPlace}
+                      showKanbanThumb={views.kanbanThumb}
+                      kanbanThumbPlace={views.kanbanThumbPlace}
+                      ganttShown={views.ganttShown}
+                      taskGrouping={views.taskGrouping}
+                      ganttSort={views.ganttSort}
+                      wrap={views.wrap}
+                      numberDisplay={own?.numberDisplay}
+                      dateFormat={own?.dateFormat}
+                      linkDisplay={own?.linkDisplay}
+                      summaries={own?.summaries}                      cardColumns={views.cardColumns ?? 4}
+                      thumbSize={views.thumbSize ?? 192}
+                      kanbanColumns={views.kanbanColumns ?? 4}
+                      onCardColumns={(cardColumns) => setView(() => ({ cardColumns }))}
+                      onThumbSize={(thumbSize) => setView(() => ({ thumbSize }))}
+                      onKanbanColumns={(kanbanColumns) => setView(() => ({ kanbanColumns }))}
+                    />
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="flex min-h-0 flex-1 items-center justify-center p-4 text-sm text-fg-subtle">
+                Preview opens when this page has live view data.
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     return (
-      <div className="flex h-[32rem] min-h-0">
-        <div className={`relative flex shrink-0 flex-col border-r border-line ${paneWidth ? '' : 'w-max min-w-56 max-w-[50%]'}`} style={paneWidth ? { width: paneWidth } : undefined}>
+      <div className="flex h-[32rem] min-h-0 overflow-hidden">
+        <div
+          className="relative min-h-0 w-64 min-w-[14rem] max-w-[50%] shrink-0 self-stretch border-r border-line"
+          style={paneWidth ? { width: paneWidth } : undefined}
+        >
           <span
             role="separator"
             aria-orientation="vertical"
@@ -520,200 +1387,101 @@ export function ManageFieldsDialog({
           >
             <span className="h-full w-0.5 bg-transparent group-hover/divider:bg-accent" />
           </span>
-          {mode === 'fields' ? (
-            <div className="min-h-0 flex-1 overflow-y-auto p-2" role="list" aria-label="Fields">
-              {[...shownFields, ...draftFields.filter((item) => !visible.includes(item.code)).sort((a, b) => a.label.localeCompare(b.label))].map((item) => (
-                <button
-                  key={item.code}
-                  role="listitem"
-                  className={`flex w-full items-center gap-1.5 rounded-sm px-2 text-left text-sm whitespace-nowrap ${selectedCode === item.code && creating !== section ? 'bg-accent-subtle' : 'hover:bg-row-hover'}`}
-                  style={height}
-                  onClick={() => select(`table:${item.code}`)}
-                >
-                  {item.type === 'calculated' && <Icon name="square-function" size={12} className="shrink-0 text-fg-subtle" />}
-                  {item.code === 'locked' && <Icon name="lock" size={12} className="shrink-0 text-fg-subtle" />}
-                  {item.label}
-                  <span className="ml-auto pl-3 font-mono text-xs text-fg-subtle">{fieldSystemName(item)}</span>
-                </button>
-              ))}
-            </div>
-          ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            <p className="flex items-center gap-1.5 px-2 py-1 text-xs text-fg-subtle">
-              <span className="w-5 shrink-0" />
-              <span className="w-9 shrink-0 text-center">Show</span>
-              <span>Field</span>
-            </p>
-            {pinned &&
-              row('pinned', pinned.field, {
-                show: { checked: () => true, toggle: () => {}, locked: () => true, lockedTitle: pinned.title },
-              })}
-            {placed.map(({ place, items }, index) => (
-              <PlaceList
-                key={place.id}
-                place={place}
-                items={items}
-                first={index === 0 && !pinned}
-                renderRow={(item, drag) => row(place.id, item, { drag, move: place.move && !locked?.(item.code) ? { label: place.move.label, onClick: () => place.move!.run(item.code) } : undefined })}
-              />
-            ))}
-            {rest.length > 0 && <p className="mt-3 border-t border-line px-2 pt-2 pb-1 text-xs font-semibold text-fg-muted">Not shown</p>}
-            {rest.map((item) => row(restId, item))}
+          <div className="absolute inset-0 flex flex-col">
+            <div className="min-h-0 flex-1">{fieldList}</div>
+            {createFieldFooter}
           </div>
-          )}
-          {mode === 'fields' && (
-          <div className="border-t border-line p-2">
-            <button
-              className={`flex w-full items-center gap-1.5 rounded-md px-2 text-sm ${canManage && section !== 'gantt' ? 'text-accent hover:bg-row-hover' : 'cursor-default text-fg-subtle opacity-60'}`}
-              style={height}
-              disabled={!canManage || section === 'gantt'}
-              title={
-                section === 'gantt'
-                  ? 'Gantt columns are Task fields. Add Task fields from the Tasks page.'
-                  : canManage
-                    ? 'Add a field to this table'
-                    : 'Managing the schema needs permission'
-              }
-              onClick={() => canManage && section !== 'gantt' && setCreating(section)}
-            >
-              <Icon name="plus" /> Create custom field
-            </button>
-          </div>
-          )}
         </div>
-
-        <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-          {creating === section ? (
-            <>
-              <h3 className="text-sm font-semibold">New field</h3>
-              <label className="flex flex-col gap-1 text-sm">
-                <span className="text-fg-muted">Name</span>
-                <input className={control} style={height} value={name} placeholder="Shot name" onChange={(event) => setName(event.target.value)} />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span className="text-fg-muted">Type</span>
-                <select className={control} style={height} value={type} onChange={(event) => setType(event.target.value as FieldType)}>
-                  {TYPES.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
-              {type === 'text' && (
-                <UniqueOptions
-                  unique={createUnique}
-                  disabled={false}
-                  onChange={(project, global) => setCreateUnique(global ? 'table' : project ? 'project' : undefined)}
-                />
-              )}
-              {type === 'calculated' && <p className="text-sm text-fg-muted">A calculated field starts as Cut out − Cut in. You can change that after adding it.</p>}
-              <button
-                className={`self-start rounded-md px-3 text-sm font-medium text-fg-inverse ${name.trim() ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
-                style={height}
-                disabled={!name.trim()}
-                onClick={addField}
-              >
-                Add field
-              </button>
-            </>
-          ) : schemaField ? (
-            <>
-              <FieldHeading field={schemaField} />
-              {mode === 'view' && displayDisplay(section, schemaField, selectedKey.slice(0, selectedKey.indexOf(':')))}
-              {mode === 'fields' && (
-              <ConfigurationSection>
-                <FieldConfig
-                  key={schemaField.code}
-                  heading={false}
-                  field={schemaField}
-                  fields={draftFields}
-                  canManage={canManage}
-                  hasData={hasData?.(schemaField.code) ?? false}
-                  usage={usage ? (value) => usage(schemaField.code, value) : undefined}
-                  noun={noun}
-                  onPatch={(change) => patch(schemaField.code, change)}
-                  onFormula={onFormula}
-                  onDelete={canManage && !schemaField.system ? () => removeField(schemaField.code) : undefined}
-                />
-              </ConfigurationSection>
-              )}
-            </>
-          ) : current && section === 'gantt' ? (
-            <>
-              <FieldHeading table="Task" field={current} />
-              {displayDisplay(section, current)}
-              <p className="text-sm text-fg-muted">
-                The gantt shows tasks, so its columns are Task fields{current.code === 'name' ? '; the task name always shows' : ''}. Task fields are configured from the Tasks page.
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-fg-subtle">Select a field.</p>
-          )}
-        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">{fieldDetail}</div>
       </div>
     );
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-canvas/60 pt-12" onMouseDown={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-hidden overscroll-none bg-canvas/60 pt-12"
+      onMouseDown={onClose}
+      onWheel={(event) => event.stopPropagation()}
+    >
       <div
         role="dialog"
         aria-label={mode === 'view' ? 'Configure views' : 'Manage fields'}
-        className="flex max-h-[calc(100vh-6rem)] w-[56rem] max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-line-strong bg-surface-raised text-fg"
+        className="flex h-[calc(100vh-6rem)] max-h-[calc(100vh-6rem)] w-[calc(100vw-4rem)] max-w-[calc(100vw-4rem)] flex-col overflow-hidden overscroll-contain rounded-lg border border-line-strong bg-surface-raised text-fg"
         style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
         onMouseDown={(event) => event.stopPropagation()}
+        onWheel={(event) => event.stopPropagation()}
       >
-        <header className={`flex items-start gap-3 border-b border-line px-4 ${mode === 'view' ? 'pt-3 pb-5' : 'py-3'}`}>
-          <span className="mt-0.5 flex text-fg-subtle" title={mode === 'view' ? 'Configure views: how this page shows its records in each view' : 'Manage fields: the configuration of each field, everywhere it is used'}>
+        <header
+          className={`flex shrink-0 items-center gap-3 px-4 ${mode === 'view' ? 'pt-3 pb-2' : 'border-b border-line py-3'}`}
+        >
+          <span
+            className="flex text-fg-subtle"
+            title={mode === 'view' ? 'Configure: data and how this page shows its records' : 'Manage fields: the configuration of each field, everywhere it is used'}
+          >
             <Icon name={mode === 'view' ? 'sliders-horizontal' : 'settings'} size={18} />
           </span>
-          <div className="flex flex-col">
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
             {mode === 'view' ? (
-              <>
-                <h2 className="text-lg font-semibold">Configure the views of &ldquo;{tableLabel}&rdquo;</h2>
-                {views && (
-                  <div className="mt-4.5 flex flex-wrap items-center gap-1 text-sm" role="group" aria-label="Enable views">
-                    <span className="mr-1 text-fg-muted">Enable / disable views:</span>
-                    {sections.map((item) => {
-                      const on = views.enabledViews.includes(item) && !(item === 'gantt' && ganttUnavailable);
-                      const unavailable = item === 'gantt' ? ganttUnavailable : undefined;
-                      const last = on && views.enabledViews.length === 1;
-                      const name = SECTION_LABEL[item];
-                      const title =
-                        unavailable ??
-                        (last
-                          ? `${name} is on, and it is the only view left; a page needs at least one.`
-                          : on
-                            ? `${name} is on: it shows in the view switcher. Click to turn it off.${item === view ? ' The page moves to the next view that is on.' : ''}`
-                            : `${name} is off: it is hidden from the view switcher. Click to turn it on.`);
-                      return (
-                        <span key={item} title={title} className={`flex ${item === 'gantt' ? 'ml-3' : ''}`}>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={on}
-                          aria-label={`Enable ${name}`}
-                          title={title}
-                          disabled={!!unavailable || last}
-                          // A disabled button takes no hover, so its tooltip shows from the wrapper.
-                          style={{ ...height, pointerEvents: unavailable || last ? 'none' : undefined }}
-                          onClick={() =>
-                            setView((current) => ({
-                              enabledViews: on ? current.enabledViews.filter((v) => v !== item) : sections.filter((v) => v === item || current.enabledViews.includes(v)),
-                            }))
-                          }
-                          className={`flex items-center gap-1.5 rounded-md border px-2 ${
-                            on ? 'border-accent bg-accent-subtle text-fg' : 'border-line-strong text-fg-subtle hover:bg-row-hover hover:text-fg'
-                          } ${unavailable ? 'opacity-50' : ''} disabled:cursor-default`}
-                        >
-                          <Icon name={VIEW_ICON[item]} size={14} className={on ? 'text-accent' : ''} />
-                          {name.replace(' view', '')}
-                        </button>
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold">Configure</h2>
+                <div className="relative ml-6 max-w-[16rem] min-w-[10rem] flex-1">
+                  {naming ? (
+                    <input
+                      className={`${control} w-full text-lg font-semibold focus:border-accent`}
+                      style={height}
+                      value={nameDraft}
+                      aria-label="Page name"
+                      title="Type the new page name. Press Enter to keep it, or Escape to cancel."
+                      autoFocus
+                      onChange={(event) => setNameDraft(event.target.value)}
+                      onBlur={commitPageName}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          commitPageName();
+                        }
+                        if (event.key === 'Escape') {
+                          event.preventDefault();
+                          setNameDraft(pageName);
+                          setNaming(false);
+                        }
+                      }}
+                      onFocus={(event) => event.currentTarget.select()}
+                    />
+                  ) : (
+                    <span
+                      className="relative block min-w-0 truncate text-lg font-semibold"
+                      aria-label="Page name"
+                      title={`Page name: ${pageName}`}
+                    >
+                      {pageName}
+                      {nameFlash > 0 && (
+                        <span
+                          key={nameFlash}
+                          aria-hidden
+                          className="sgp-cell-flash absolute inset-0 rounded-md"
+                          style={{ background: 'var(--sgp-color-success)' }}
+                        />
+                      )}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="shrink-0 text-sm text-accent hover:underline"
+                  title={naming ? 'Keep this page name' : 'Edit the page name'}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    if (naming) commitPageName();
+                    else {
+                      setNameDraft(pageName);
+                      setNaming(true);
+                    }
+                  }}
+                >
+                  {naming ? 'Keep' : 'Edit Page name'}
+                </button>
+              </div>
             ) : (
               <>
                 <h2 className="text-lg font-semibold">Manage fields</h2>
@@ -721,88 +1489,189 @@ export function ManageFieldsDialog({
               </>
             )}
           </div>
-          <button className="ml-auto text-fg-subtle hover:text-fg" aria-label="Close" title="Close without saving the unsaved changes" onClick={onClose}>
+          {mode === 'view' && views && (
+            <div
+              className="flex items-center gap-1.5"
+              aria-label="Enabled displays"
+              title={
+                enabled.length === 0
+                  ? 'No displays are on'
+                  : `Displays on: ${enabled.map((item) => SECTION_LABEL[item].replace(' view', '')).join(', ')}`
+              }
+            >
+              <span className="text-sm text-fg-muted">Displays:</span>
+              {enabled.map((item) => (
+                <span
+                  key={item}
+                  className="flex text-fg"
+                  title={`${SECTION_LABEL[item]} is on: it shows in the view switcher`}
+                >
+                  <Icon name={VIEW_ICON[item]} size={16} />
+                </span>
+              ))}
+            </div>
+          )}
+          <button className="text-fg-subtle hover:text-fg" aria-label="Close" title="Close without saving the unsaved changes" onClick={onClose}>
             <Icon name="x" />
           </button>
         </header>
 
-        {mode === 'view' && scopes.length > 0 && (
-          <div role="tablist" aria-label="Views" className="flex gap-1 border-b border-line px-4 pt-2">
-            {scopes.map((item) => (
-              <button
-                key={item.id}
-                role="tab"
-                aria-selected={scope === item.id}
-                title={`${item.label}${scope === item.id ? ' (open)' : ''}: ${summary(item.id === 'gantt' ? 'gantt' : 'table')}`}
-                onClick={() => setScope(item.id)}
-                className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 text-sm ${scope === item.id ? 'border-accent font-medium text-fg' : 'border-transparent text-fg-muted hover:text-fg'}`}
-                style={{ height: 'calc(var(--sgp-row-compact) + 0.5rem)' }}
-              >
-                <Icon name={item.icon} size={14} className="text-fg-subtle" />
-                {item.label}
-              </button>
-            ))}
-          </div>
-        )}
-        {mode === 'view' && (
-          <div role="tablist" aria-label="Configure" className="mt-2 flex gap-1 border-y border-line bg-surface-sunken/40 px-4 py-1">
-            {(
-              [
-                ['fields', 'Fields displayed', 'columns-3'],
-                ...(views && displayDefaults ? ([['formats', 'Conditional formatting', 'palette'], ['group', 'Group and sort', 'group']] as const) : []),
-              ] as const
-            ).map(([id, label, icon]) => (
-              <button
-                key={id}
-                role="tab"
-                aria-selected={section === id}
-                title={`${label} for ${scopes.find((item) => item.id === scope)?.label ?? 'this page'}${section === id ? ' (open)' : ''}`}
-                onClick={() => setSection(id)}
-                className={`flex items-center gap-1.5 rounded-md px-2 text-sm ${section === id ? 'bg-accent-subtle font-medium text-fg' : 'text-fg-muted hover:bg-row-hover hover:text-fg'}`}
-                style={height}
-              >
-                <Icon name={icon} size={14} className="text-fg-subtle" />
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex min-h-0 flex-1 flex-col" role="tabpanel" aria-label={mode === 'view' ? `${scopes.find((item) => item.id === scope)?.label ?? ''}: ${section === 'fields' ? 'Fields displayed' : section === 'formats' ? 'Conditional formatting' : 'Group and sort'}` : 'Fields'}>
-          {mode === 'fields' || section === 'fields' ? (
-            panes(mode === 'view' ? tab : 'table')
-          ) : section === 'formats' && views ? (
-            <div className="h-[32rem] min-h-0 overflow-y-auto p-4">
-              {scope === 'gantt' && (
-                <p className="mb-3 text-sm text-fg-muted">
-                  The gantt colors its {noun} rows with these rules: the ones set to show in Gantt view. Rules on Task fields themselves are not built yet.
-                </p>
-              )}
-              <RulesBoard
-                key={scope}
-                pageRules={scope === 'gantt' ? views.formats.filter(inGantt) : views.formats}
-                projectRules={scope === 'gantt' ? views.projectFormats.filter(inGantt) : views.projectFormats}
-                canEditProject={canEditProject}
-                projectLabel={projectLabel}
-                fields={draftFields}
-                columns={draftFields.filter((item) => item.type !== 'media')}
-                records={records}
-                noun={`${noun}s`}
-                enabled={scope === 'gantt' ? ['gantt'] : recordViews}
-                onPageRules={(formats) => setView((current) => ({ formats: scope === 'gantt' ? mergeShown(current.formats, formats) : formats }))}
-                onProjectRules={(projectFormats) => setView((current) => ({ projectFormats: scope === 'gantt' ? mergeShown(current.projectFormats, projectFormats) : projectFormats }))}
-              />
+        {mode === 'view' ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-3 pt-1">
+            <div role="tablist" aria-label="Configure" className="flex shrink-0 gap-1">
+              {(
+                [
+                  ['data', 'Data', 'database', 'page query and field configuration for the whole table'],
+                  ['display', 'Display', 'layout-dashboard', 'how each view shows records'],
+                  ['formats', 'Conditional formatting', 'palette', 'rules that color cells and rows by their values'],
+                ] as const
+              ).map(([id, label, icon, about]) => (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={topTab === id}
+                  title={`${label}${topTab === id ? ' (open)' : ''}: ${about}`}
+                  onClick={() => setTopTab(id)}
+                  className={fileTab(topTab === id)}
+                  style={{ height: 'calc(var(--sgp-row-compact) + 0.5rem)' }}
+                >
+                  <Icon name={icon} size={14} className={topTab === id ? 'text-accent' : 'text-fg-subtle'} />
+                  {label}
+                </button>
+              ))}
             </div>
-          ) : views && displayDefaults ? (
-            <GroupSortTab scope={scope} views={views} defaults={displayDefaults} enabled={enabled} groupFields={groupFields} sortFields={sortFields} ganttGroupFields={ganttGroupFields} ganttSortFields={ganttSortFields} ganttUnavailable={ganttUnavailable} onViews={setView} />
-          ) : null}
-        </div>
+            <div
+              className={filePanel}
+              role="tabpanel"
+              aria-label={
+                topTab === 'data'
+                  ? 'Data: query and field configuration'
+                  : topTab === 'formats'
+                    ? 'Conditional formatting'
+                    : `${SECTION_LABEL[activeDisplay]} display`
+              }
+            >
+              {topTab === 'data' && views ? (
+                panes('table', 'data')
+              ) : topTab === 'formats' && views ? (
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
+                  <RulesBoard
+                    pageRules={views.formats}
+                    projectRules={views.projectFormats}
+                    canEditProject={canEditProject}
+                    projectLabel={projectLabel}
+                    fields={draftFields}
+                    columns={draftFields.filter((item) => item.type !== 'media')}
+                    records={records}
+                    noun={`${noun}s`}
+                    enabled={enabled}
+                    onPageRules={(formats) => setView(() => ({ formats }))}
+                    onProjectRules={(projectFormats) => setView(() => ({ projectFormats }))}
+                  />
+                </div>
+              ) : views ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-2">
+                  <div role="tablist" aria-label="Views" className="flex shrink-0 flex-wrap gap-1">
+                    {sections.map((item) => {
+                      const on = !!displayOn(item);
+                      const selected = activeDisplay === item;
+                      const label = SECTION_LABEL[item].replace(' view', '');
+                      const unavailable = item === 'gantt' ? ganttUnavailable : undefined;
+                      const last = on && views.enabledViews.length === 1;
+                      const enableTitle =
+                        unavailable ??
+                        (last
+                          ? `${label} is on, and it is the only view left; a page needs at least one.`
+                          : on
+                            ? `${label} is on: it shows in the view switcher. Untick to turn it off.`
+                            : `${label} is off: it is hidden from the view switcher. Tick to turn it on.`);
+                      const tabTitle = unavailable
+                        ? unavailable
+                        : on
+                          ? `${label}${selected ? ' (open)' : ''}: on in the view switcher`
+                          : `${label}${selected ? ' (open)' : ''}: off in the view switcher. Open it here to turn it on.`;
+                      return (
+                        <div
+                          key={item}
+                          className={fileTab(selected)}
+                          style={{ height: 'calc(var(--sgp-row-compact) + 0.25rem)' }}
+                        >
+                          <input
+                            type="checkbox"
+                            className="size-3.5 shrink-0 accent-[var(--sgp-accent)]"
+                            checked={on}
+                            disabled={!!unavailable || last}
+                            aria-label={`Enable ${label}`}
+                            title={enableTitle}
+                            onChange={() =>
+                              setView((current) => ({
+                                enabledViews: on
+                                  ? current.enabledViews.filter((view) => view !== item)
+                                  : (['table', 'card', 'thumb', 'kanban', 'gantt'] as const).filter(
+                                      (view) => view === item || current.enabledViews.includes(view),
+                                    ),
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={selected}
+                            title={tabTitle}
+                            onClick={() => setDisplayView(item)}
+                            className="flex min-w-0 items-center gap-1.5"
+                          >
+                            <Icon
+                              name={VIEW_ICON[item]}
+                              size={14}
+                              className={on ? (selected ? 'text-accent' : 'text-fg-subtle') : 'opacity-40'}
+                            />
+                            <span className={on ? undefined : 'text-fg-subtle'}>{label}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className={`${filePanel} min-h-0 flex-1 overflow-hidden`}>
+                    {(() => {
+                      const on = !!displayOn(activeDisplay);
+                      const unavailable = activeDisplay === 'gantt' ? ganttUnavailable : undefined;
+                      const label = SECTION_LABEL[activeDisplay];
+                      const lockedTitle = unavailable
+                        ? unavailable
+                        : `${label} is off: tick Enable on its tab to change these settings.`;
+                      return (
+                        <div className="relative min-h-0 flex-1 overflow-hidden">
+                          {!on && (
+                            <div className="absolute inset-0 z-20 cursor-not-allowed" title={lockedTitle} aria-hidden />
+                          )}
+                          <div
+                            className={`absolute inset-0 flex flex-col overflow-hidden ${on ? '' : 'opacity-50'}`}
+                            aria-disabled={!on}
+                            {...(!on ? { inert: true } : {})}
+                          >
+                            {panes(activeDisplay)}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col" role="tabpanel" aria-label="Fields">
+            {panes('table')}
+          </div>
+        )}
 
-        <footer className="flex items-center gap-2 border-t border-line px-4 py-3">
+        <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
           <span className="mr-auto text-xs text-fg-subtle">
             {!dirty
               ? 'No unsaved changes.'
               : mode === 'view'
-                ? 'Unsaved changes. They change this page; keep them for everyone from the View menu.'
+                ? 'Unsaved changes. Save keeps them on this page; field configuration in Data also changes the table for everyone.'
                 : 'Unsaved changes. A new field, a formula, a status list, or a uniqueness rule changes the table for everyone.'}
           </span>
           <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onClose}>
@@ -818,125 +1687,6 @@ export function ManageFieldsDialog({
           </button>
         </footer>
       </div>
-    </div>
-  );
-}
-
-/** A rule shows in the gantt unless it lists views without it. */
-const inGantt = (rule: ConditionalFormat) => !rule.views || rule.views.includes('gantt');
-
-/** Puts edits made to the rules that show in the gantt back among all the rules, in place; new ones go last. */
-function mergeShown(all: ConditionalFormat[], edited: ConditionalFormat[]) {
-  const kept = all.flatMap((rule) => {
-    if (!inGantt(rule)) return [rule];
-    const next = edited.find((item) => item.id === rule.id);
-    return next ? [next] : [];
-  });
-  const shownOrder = edited.filter((rule) => all.some((item) => item.id === rule.id));
-  let at = 0;
-  const ordered = kept.map((rule) => (inGantt(rule) && shownOrder.some((item) => item.id === rule.id) ? shownOrder[at++]! : rule));
-  return [...ordered, ...edited.filter((rule) => !all.some((item) => item.id === rule.id))];
-}
-
-/**
- * Group and sort for the page: one section for the views of the records themselves (table, cards, thumbnails, which share
- * it), and one for the gantt, which is a view of their tasks.
- */
-function GroupSortTab({
-  scope,
-  views,
-  defaults,
-  enabled,
-  groupFields,
-  sortFields,
-  ganttGroupFields,
-  ganttSortFields,
-  ganttUnavailable,
-  onViews,
-}: {
-  scope: 'records' | 'gantt';
-  views: ViewFields;
-  defaults: DisplayDefaults;
-  enabled: FieldsSection[];
-  groupFields: GroupField[];
-  sortFields: GroupField[];
-  ganttGroupFields: GroupField[];
-  ganttSortFields: GroupField[];
-  ganttUnavailable?: string;
-  onViews: (change: (current: ViewFields) => Partial<ViewFields>) => void;
-}) {
-  // Only the views turned on under Enable share this grouping and sort.
-  const shared = (['table', 'card', 'thumb'] as const).filter((item) => enabled.includes(item));
-  const lead = shared[0];
-  const levels = (lead && views.viewDisplay[lead]?.grouping) ?? defaults.grouping;
-  const sort = (lead && views.viewDisplay[lead]?.sort) ?? defaults.sort;
-  const differs = shared.filter(
-    (item) =>
-      JSON.stringify(views.viewDisplay[item]?.grouping ?? defaults.grouping) !== JSON.stringify(levels) ||
-      JSON.stringify(views.viewDisplay[item]?.sort ?? defaults.sort) !== JSON.stringify(sort),
-  );
-  const ganttOn = enabled.includes('gantt') && !ganttUnavailable;
-  return (
-    <div className="flex h-[32rem] min-h-0 flex-col gap-4 overflow-y-auto p-4">
-      {scope === 'gantt' ? null : shared.length > 0 ? (
-      <section className="flex flex-col gap-3 rounded-md border border-line p-3" aria-label={`Group and sort: ${shared.map((item) => SECTION_LABEL[item].replace(' view', '')).join(', ')}`}>
-        <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-          Group and sort
-          {shared.map((item) => (
-            <span key={item} className="flex items-center gap-1 text-xs font-normal text-fg-muted" title={`This grouping and sort apply in ${SECTION_LABEL[item]}`}>
-              <Icon name={VIEW_ICON[item]} size={13} className="text-fg-subtle" />
-              {SECTION_LABEL[item].replace(' view', '')}
-            </span>
-          ))}
-        </h3>
-        {differs.length > 0 && (
-          <p className="text-xs text-fg-subtle">
-            {differs.map((item) => SECTION_LABEL[item]).join(' and ')} {differs.length === 1 ? 'has' : 'have'} a grouping or sort of {differs.length === 1 ? 'its' : 'their'} own. A change here gives {shared.length === 2 ? 'both' : 'all three'} this one.
-          </p>
-        )}
-        <GroupSortPanel
-          levels={levels}
-          fields={groupFields}
-          sort={sort}
-          sortFields={sortFields}
-          onChange={(nextLevels, nextSort) =>
-            onViews((current) => {
-              let viewDisplay = current.viewDisplay;
-              for (const item of shared) viewDisplay = withViewDisplay(viewDisplay, item, (own) => ({ ...own, grouping: nextLevels, sort: nextSort }));
-              return { viewDisplay };
-            })
-          }
-        />
-        {enabled.includes('kanban') && <p className="text-xs text-fg-subtle">Kanban stacks its cards in columns instead; its sort is set from the board.</p>}
-      </section>
-      ) : (
-        <p className="rounded-md border border-dashed border-line-strong p-3 text-sm text-fg-subtle">Table, Card, and Thumbnail are turned off, so there is nothing to group or sort here. Turn one on under Enable.</p>
-      )}
-      {scope === 'gantt' && (
-      <section className="flex flex-col gap-3 rounded-md border border-line p-3" aria-label="Group and sort: Gantt">
-        <h3 className="flex items-center gap-2 text-sm font-semibold">
-          Group and sort
-          <span className="flex items-center gap-1 text-xs font-normal text-fg-muted" title="This grouping and sort apply to the gantt's tasks">
-            <Icon name={VIEW_ICON.gantt} size={13} className="text-fg-subtle" />
-            Gantt
-          </span>
-        </h3>
-        {ganttOn ? (
-          <>
-            <p className="text-xs text-fg-subtle">The gantt shows the tasks of these records, so it groups and sorts tasks.</p>
-            <GroupSortPanel
-              levels={views.taskGrouping}
-              fields={ganttGroupFields}
-              sort={views.ganttSort}
-              sortFields={ganttSortFields}
-              onChange={(taskGrouping, ganttSort) => onViews(() => ({ taskGrouping, ganttSort: ganttSort ?? [] }))}
-            />
-          </>
-        ) : (
-          <p className="text-sm text-fg-subtle">{ganttUnavailable ?? 'The gantt view is turned off. Turn it on under Enable.'}</p>
-        )}
-      </section>
-      )}
     </div>
   );
 }
@@ -967,30 +1717,36 @@ function PlaceList({
   place,
   items,
   first,
+  reorder: canReorder = true,
   renderRow,
 }: {
   place: ListPlace;
   items: EffectiveField[];
   first: boolean;
+  /** Drag grips to reorder shown fields. */
+  reorder?: boolean;
   renderRow: (item: EffectiveField, drag?: { start: (event: ReactPointerEvent<HTMLElement>) => void; props: Record<string, unknown>; dim: string }) => ReactNode;
 }) {
   const movable = items.filter((item) => item.code !== place.fixedFirst).map((item) => item.code);
   const reorder = useReorder({
-    ids: movable,
+    ids: canReorder ? movable : [],
     onReorder: (codes) => place.setOrder(place.fixedFirst ? [place.fixedFirst, ...codes] : codes),
   });
+  const list = items.filter((item) => item.code !== place.fixedFirst);
   return (
     <div role="group" aria-label={place.title ?? 'Shown'} className={first ? '' : 'mt-3 border-t border-line pt-2'}>
       {place.title && <p className="px-2 py-1 text-xs font-semibold text-fg-muted">{place.title}</p>}
       {place.fixedFirst && items[0]?.code === place.fixedFirst && renderRow(items[0])}
-      <div ref={reorder.listRef} className="relative flex flex-col">
-        {reorder.indicator}
-        {items
-          .filter((item) => item.code !== place.fixedFirst)
-          .map((item) =>
+      {canReorder ? (
+        <div ref={reorder.listRef} className="relative flex flex-col">
+          {reorder.indicator}
+          {list.map((item) =>
             renderRow(item, { start: (event) => reorder.startDrag(item.code, event), props: reorder.itemProps(item.code), dim: reorder.dimClass(item.code) }),
           )}
-      </div>
+        </div>
+      ) : (
+        <div className="flex flex-col">{list.map((item) => renderRow(item))}</div>
+      )}
       {items.length === 0 && <p className="px-2 py-1.5 text-sm text-fg-subtle">No fields here.</p>}
     </div>
   );
@@ -1002,11 +1758,20 @@ function FieldRow({
   selected,
   drag,
   move,
+  expand,
+  label,
+  dot,
   onSelect,
 }: {
   field: EffectiveField;
+  /** Marks a link some of whose record's fields are shown, with what that is, on hover. */
+  dot?: string;
+  /** What the row reads, when not the field's own label: a related field listed under its link reads its own name. */
+  label?: string;
   show: Placement;
   selected: boolean;
+  /** A link that opens into the fields of the record it points to. */
+  expand?: { open: boolean; onToggle: () => void };
   /** Shown fields drag by their grip; fields not shown have none. */
   drag?: { start: (event: ReactPointerEvent<HTMLElement>) => void; props: Record<string, unknown>; dim: string };
   /** A link at the right, shown on hover, that moves the field to the view's other place. */
@@ -1017,11 +1782,12 @@ function FieldRow({
   return (
     <div
       {...drag?.props}
-      className={`group flex items-center gap-1.5 rounded-sm px-2 transition-opacity ${selected ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${drag?.dim ?? ''}`}
+      data-flip={field.code}
+      className={`group flex items-center gap-1.5 rounded-sm pr-2 pl-0.5 transition-opacity ${selected ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${drag?.dim ?? ''}`}
       style={height}
     >
-      <span className="flex w-5 shrink-0 justify-center">
-        {drag && (
+      {drag && (
+        <span className="flex w-5 shrink-0 justify-center">
           <button
             type="button"
             className="flex size-5 cursor-grab items-center justify-center rounded-sm text-fg-subtle hover:text-fg active:cursor-grabbing"
@@ -1031,6 +1797,24 @@ function FieldRow({
           >
             <Icon name="grip-vertical" size={14} />
           </button>
+        </span>
+      )}
+      <span className="flex w-4 shrink-0 justify-center">
+        {expand && (
+          <button
+            type="button"
+            aria-expanded={expand.open}
+            aria-label={`${expand.open ? 'Close' : 'Open'} ${field.label}`}
+            title={
+              expand.open
+                ? `${field.label} is open, showing the fields of the record it links to. Click to close it.`
+                : `${field.label} links to one record. Click to see its fields and pick one to show on this page.`
+            }
+            className="flex size-4 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
+            onClick={expand.onToggle}
+          >
+            <Icon name={expand.open ? 'minus' : 'plus'} size={12} />
+          </button>
         )}
       </span>
       <span className="flex w-9 shrink-0 justify-center" title={show.locked?.(field.code) ? show.lockedTitle : undefined}>
@@ -1039,7 +1823,10 @@ function FieldRow({
           aria-label={`${checked ? 'Hide' : 'Show'} ${field.label}`}
           checked={show.locked?.(field.code) || checked}
           disabled={show.locked?.(field.code)}
-          onChange={() => show.toggle(field.code)}
+          onChange={() => {
+            show.toggle(field.code);
+            onSelect();
+          }}
           className="accent-[var(--sgp-color-accent)] disabled:pointer-events-none disabled:opacity-50"
         />
       </span>
@@ -1054,7 +1841,12 @@ function FieldRow({
             <Icon name="lock" size={12} className="text-fg-subtle" />
           </span>
         )}
-        <span>{field.label}</span>
+        <span>{label ?? field.label}</span>
+        {dot && (
+          <span className="flex shrink-0 p-1" title={dot}>
+            <span className="size-1.5 rounded-full bg-accent" />
+          </span>
+        )}
       </button>
       {move && (
         <button
@@ -1096,16 +1888,367 @@ function UniqueOptions({
   );
 }
 
-/** A field's name, system name, type, and System tag. */
-function FieldHeading({ table, field }: { table?: string; field: EffectiveField }) {
+const typeLabel = (type: FieldType) => TYPES.find((option) => option.value === type)?.label ?? type;
+const tableList = (codes: string[]) => codes.map(tableName).join(' and ');
+
+/** The field's type in words, naming the tables a link field points to: "Multiple links to Bids". */
+export function fieldTypeText(field: Pick<EffectiveField, 'type' | 'linkTo'>) {
+  const targets = field.linkTo ?? [];
+  if (field.type === 'multi-entity' && targets.length) return `Multiple links to ${tableList(targets)}`;
+  if (field.type === 'entity' && targets.length) return `Link to ${tableList(targets)}`;
+  return typeLabel(field.type);
+}
+
+/** One or two sentences on what the field is and holds, for the configuration pane. */
+export function fieldDescription(field: EffectiveField, noun = 'record') {
+  const kind = field.system ? 'System field' : 'Custom field';
+  const targets = field.linkTo ?? [];
+  const first = `${kind} of type ${fieldTypeText(field)}.`;
+  if (field.related) return `${first} Read through ${field.related.linkLabel}; edit it on the linked record.`;
+  if (field.reverseOf) {
+    const [table, code] = field.reverseOf.split('.');
+    const via = tables.find((item) => item.code === table)?.fields.find((item) => item.code === code)?.label ?? code;
+    return `${first} It lists the ${tableList(targets)} whose ${via} is this ${noun}. Change it by editing those ${tableList(targets).toLowerCase()}.`;
+  }
+  if (field.type === 'multi-entity' && targets.length) {
+    return `${first} Each ${noun} can link to any number of records in ${tableList(targets)}${targets.length > 1 ? ', from either table' : ''}.`;
+  }
+  if (field.type === 'entity' && targets.length) return `${first} Each ${noun} links to at most one record in ${tableList(targets)}.`;
+  if (field.type === 'calculated') return `${first} Its value comes from the formula below and cannot be typed in.`;
+  if (field.type === 'status') return `${first} Each ${noun} has one value from the status list below.`;
+  if (field.type === 'checkbox') return `${first} Each ${noun} is either ticked or not.`;
+  return `${first} Each ${noun} holds one ${typeLabel(field.type).toLowerCase()} value.`;
+}
+
+/** A field's name, system name, type, and System tag, with a sentence on what it holds. */
+function FieldHeading({ table, field, noun, flash = 0, action }: { table?: string; field: EffectiveField; noun?: string; flash?: number; action?: ReactNode }) {
   return (
-    <div className="flex items-center gap-2">
-      {field.type === 'calculated' && <Icon name="square-function" className="text-fg-subtle" />}
-      {field.code === 'locked' && <Icon name="lock" className="text-fg-subtle" />}
-      <h3 className="text-sm font-semibold">{table ? `${table} > ${field.label}` : field.label}</h3>
-      <span className="font-mono text-xs text-fg-subtle">{table ? `${table} > ${fieldSystemName(field)}` : fieldSystemName(field)}</span>
-      <span className="text-xs text-fg-subtle">{TYPES.find((option) => option.value === field.type)?.label ?? field.type}</span>
-      {field.system && <span className="rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-subtle">System</span>}
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        {field.type === 'calculated' && <Icon name="square-function" className="text-fg-subtle" />}
+        {field.code === 'locked' && <Icon name="lock" className="text-fg-subtle" />}
+        <h3 className="relative text-sm font-semibold">
+          {table ? `${table} > ${field.label}` : field.label}
+          {flash > 0 && <span key={flash} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-md" style={{ background: 'var(--sgp-color-success)' }} />}
+        </h3>
+        <span className="font-mono text-xs text-fg-subtle">{table ? `${table} > ${fieldSystemName(field)}` : fieldSystemName(field)}</span>
+        <span className="text-xs text-fg-subtle">{fieldTypeText(field)}</span>
+        {field.system && <span className="rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-subtle">System</span>}
+        {field.related && (
+          <span className="text-xs text-fg-subtle" title={`Read through ${field.related.linkLabel}. Edit it on the linked record itself; it cannot be edited from this page.`}>
+            From {field.related.linkLabel}, read-only
+          </span>
+        )}
+        {action && <span className="ml-auto shrink-0">{action}</span>}
+      </div>
+      <p className="text-sm text-fg-muted">{fieldDescription(field, noun ?? (table ? table.toLowerCase() : undefined))}</p>
+    </div>
+  );
+}
+
+/** Asks before a multiple-links field accepts records from two tables. */
+function TwoTableAsk({ fieldName, first, second, onCancel, onConfirm }: { fieldName: string; first: string; second: string; onCancel: () => void; onConfirm: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/70 p-4" role="presentation" onClick={onCancel}>
+      <div
+        role="dialog"
+        aria-label="Link to two tables"
+        className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-line-strong bg-surface-raised p-4 text-fg"
+        style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <h2 className="text-lg font-semibold">Link to two tables?</h2>
+        <p className="text-sm text-fg">
+          {fieldName} will accept links to two different tables: {tableName(first)} and {tableName(second)}. Is this really what you want?
+        </p>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
+            style={height}
+            title={`Keep links to ${tableName(first)} only`}
+            autoFocus
+            onClick={onCancel}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                onCancel();
+              }
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
+            style={height}
+            title={`Let this field link to both ${tableName(first)} and ${tableName(second)}`}
+            onClick={onConfirm}
+          >
+            Link to both
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The table a Link points to, or up to two for Multiple links (the second asks first). */
+function LinkTablePickers({ type, fieldName, tables: picked, onTables }: { type: FieldType; fieldName: string; tables: string[]; onTables: (next: string[]) => void }) {
+  const [ask, setAsk] = useState<string | null>(null);
+  if (!isLinkType(type)) return null;
+  return (
+    <>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-fg-muted">{type === 'entity' ? 'Links to' : 'Links to (first table)'}</span>
+        <select
+          className={control}
+          style={height}
+          value={picked[0] ?? ''}
+          aria-label="Table the field links to"
+          title={picked[0] ? `${fieldName} links to ${tableName(picked[0])}.` : 'Pick the table this field links to. A link field needs one.'}
+          onChange={(event) => {
+            const first = event.target.value;
+            onTables(first ? [first, ...picked.slice(1).filter((code) => code !== first)] : []);
+          }}
+        >
+          <option value="">Pick a table…</option>
+          {LINK_TARGETS.map((table) => (
+            <option key={table.code} value={table.code}>
+              {table.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {type === 'multi-entity' && picked[0] && (
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-fg-muted">Second table (optional)</span>
+          <select
+            className={control}
+            style={height}
+            value={picked[1] ?? ''}
+            aria-label="Second table the field links to"
+            title={
+              picked[1]
+                ? `${fieldName} also accepts links to ${tableName(picked[1])}.`
+                : `Optional: let this field also accept links to a second table besides ${tableName(picked[0])}.`
+            }
+            onChange={(event) => {
+              const second = event.target.value;
+              if (!second) onTables(picked.slice(0, 1));
+              else setAsk(second);
+            }}
+          >
+            <option value="">None</option>
+            {LINK_TARGETS.filter((table) => table.code !== picked[0]).map((table) => (
+              <option key={table.code} value={table.code}>
+                {table.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {ask && picked[0] && (
+        <TwoTableAsk
+          fieldName={fieldName}
+          first={picked[0]}
+          second={ask}
+          onCancel={() => setAsk(null)}
+          onConfirm={() => {
+            onTables([picked[0]!, ask]);
+            setAsk(null);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * A custom field's heading, plain until Edit field: then its name, type, and linked tables. Keep (or Enter) saves to
+ * the dialog's draft with the green flash; Escape cancels. When the field holds values, Keep asks first and says what
+ * happens to them.
+ */
+function CustomFieldEditor({
+  table,
+  field,
+  noun,
+  hasData,
+  onPatch,
+}: {
+  table?: string;
+  field: DraftField;
+  noun: string;
+  hasData: boolean;
+  onPatch: (change: Partial<DraftField>) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [label, setLabel] = useState(field.label);
+  const [type, setType] = useState<FieldType>(field.type);
+  const [linkTo, setLinkTo] = useState<string[]>(field.linkTo ?? []);
+  const [confirming, setConfirming] = useState(false);
+  const [flash, setFlash] = useState(0);
+  const before = field.linkTo ?? [];
+  const nameChanged = label.trim() !== field.label;
+  const typeChanged = type !== field.type;
+  const tablesChanged = isLinkType(type) && !typeChanged && before.join('|') !== linkTo.join('|');
+  const ready = !!label.trim() && (!isLinkType(type) || linkTo.length > 0);
+  const open = () => {
+    setLabel(field.label);
+    setType(field.type);
+    setLinkTo(field.linkTo ?? []);
+    setConfirming(false);
+    setEditing(true);
+  };
+  const cancel = () => {
+    setEditing(false);
+    setConfirming(false);
+  };
+  const commit = () => {
+    const nextLinks = type === 'entity' ? linkTo.slice(0, 1) : linkTo.slice(0, 2);
+    onPatch({
+      label: label.trim(),
+      type,
+      linkTo: isLinkType(type) ? nextLinks : undefined,
+      ...(typeChanged ? { unique: undefined, validValues: undefined, formula: type === 'calculated' ? binaryFormula('frameOut', 'subtract', 'frameIn', 'field') : undefined } : {}),
+      ...(hasData && typeChanged ? { valuesReset: 'all' as const } : hasData && tablesChanged ? { valuesReset: field.valuesReset ?? ('links' as const) } : {}),
+    });
+    setEditing(false);
+    setConfirming(false);
+    setFlash((n) => n + 1);
+  };
+  const keep = () => {
+    if (!ready) return;
+    if (!nameChanged && !typeChanged && !tablesChanged) return cancel();
+    if (hasData) setConfirming(true);
+    else commit();
+  };
+  const removed = before.filter((code) => !linkTo.includes(code));
+  const warning = typeChanged
+    ? `${field.label} has values on records. Changing it from ${fieldTypeText(field)} to ${fieldTypeText({ type, linkTo })} clears those values.`
+    : tablesChanged && removed.length
+      ? `${field.label} has values on records. Links to ${tableList(removed)} are removed; links to ${tableList(linkTo.filter((code) => before.includes(code))) || 'other tables'} stay.`
+      : tablesChanged
+        ? `${field.label} has values on records. Every link stays, and it will also accept links to ${tableList(linkTo.filter((code) => !before.includes(code)))}.`
+        : `${field.label} has values on records. Renaming it to ${label.trim()} keeps every value.`;
+  const destructive = typeChanged || removed.length > 0;
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      keep();
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <FieldHeading
+        table={table}
+        field={field}
+        noun={noun}
+        flash={flash}
+        action={
+          !editing && (
+            <button
+              type="button"
+              className="text-sm text-accent hover:underline"
+              title={`Edit ${field.label}: its name, its type, and the tables it links to.${hasData ? ' It has values, so you are asked before anything changes.' : ''}`}
+              onClick={open}
+            >
+              Edit field
+            </button>
+          )
+        }
+      />
+      {editing && (
+        <div className="flex flex-col gap-3 rounded-md border border-line p-3" role="group" aria-label={`Edit ${field.label}`} onKeyDown={onKeyDown}>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-fg-muted">Name</span>
+            <input
+              className={control}
+              style={height}
+              value={label}
+              aria-label="Field name"
+              title="Type the new field name. Press Enter to keep, or Escape to cancel."
+              autoFocus
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) => setLabel(event.target.value)}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-fg-muted">Type</span>
+            <select
+              className={control}
+              style={height}
+              value={type}
+              aria-label="Field type"
+              title={hasData ? `${field.label} has values. Changing its type clears them; you are asked first.` : `The kind of value ${field.label} holds.`}
+              onChange={(event) => {
+                const next = event.target.value as FieldType;
+                setType(next);
+                if (!isLinkType(next)) setLinkTo([]);
+                else if (next === field.type) setLinkTo(field.linkTo ?? []);
+                else if (next === 'entity') setLinkTo((current) => current.slice(0, 1));
+              }}
+            >
+              {TYPES.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <LinkTablePickers type={type} fieldName={label.trim() || field.label} tables={linkTo} onTables={setLinkTo} />
+          {confirming ? (
+            <div className={`flex flex-col gap-2 rounded-md border p-3 ${destructive ? 'border-danger' : 'border-line-strong'}`} role="alert">
+              <p className="text-sm">{warning}</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${destructive ? 'bg-danger hover:opacity-90' : 'bg-accent hover:bg-accent-hover'}`}
+                  style={height}
+                  autoFocus
+                  title={destructive ? 'Make the change and clear the values that no longer fit' : 'Make the change; the values stay'}
+                  onClick={commit}
+                >
+                  {destructive ? 'Change and clear values' : 'Change it'}
+                </button>
+                <button
+                  type="button"
+                  className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
+                  style={height}
+                  title="Go back to editing without changing anything"
+                  onClick={() => setConfirming(false)}
+                >
+                  Go back
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+                style={height}
+                disabled={!ready}
+                title={!label.trim() ? 'Type a name for the field first' : !ready ? 'Pick the table this field links to first' : 'Keep these changes (Enter)'}
+                onClick={keep}
+              >
+                Keep
+              </button>
+              <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title="Cancel (Escape)" onClick={cancel}>
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1132,6 +2275,7 @@ function FieldConfig({
   onPatch,
   onFormula,
   onDelete,
+  permissions,
 }: {
   /** Off when the field's name already heads the pane. */
   heading?: boolean;
@@ -1146,6 +2290,8 @@ function FieldConfig({
   onPatch: (change: Partial<DraftField>) => void;
   onFormula?: (code: string, formula: Expr) => void;
   onDelete?: () => void;
+  /** Per-permission access to this field. Absent: a note points to where it is set. */
+  permissions?: Omit<Parameters<typeof FieldPermissions>[0], 'field'>;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -1189,12 +2335,54 @@ function FieldConfig({
       {field.type !== 'text' && field.type !== 'calculated' && field.type !== 'status' && field.code !== 'locked' && !isNumberField(field) && (
         <p className="text-sm text-fg-muted">Nothing else to configure for this type of field.</p>
       )}
-      <fieldset disabled className="flex flex-col gap-1 rounded-md border border-dashed border-line-strong p-2.5 text-sm">
-        <legend className="px-1 text-fg-muted">Permissions</legend>
-        <p className="text-fg-subtle">Who can see and edit {field.label}. Coming soon.</p>
-      </fieldset>
+      {permissions && field.code !== 'locked' ? (
+        <FieldPermissions field={field} {...permissions} />
+      ) : (
+        <p className="text-sm text-fg-muted">Who can see and edit {field.label} is set in View &gt; Configure &gt; Data, or on the Permissions page.</p>
+      )}
       {onDelete && <DeleteField label={field.label} hasData={hasData} onDelete={onDelete} />}
     </div>
+  );
+}
+
+/** Who can see and change one field, by project permission: the same matrix as the Permissions page, one row per permission. */
+function FieldPermissions({
+  field,
+  table,
+  tableLabel,
+  roles,
+  onChange,
+  disabledReason,
+}: {
+  field: EffectiveField;
+  /** System code of the field's table, as the Permissions page keys it ("Shot", "Task"). */
+  table: string;
+  tableLabel: string;
+  roles: RoleDraft[];
+  onChange: (next: RoleDraft) => void;
+  disabledReason?: string;
+}) {
+  return (
+    <section className="flex flex-col gap-2" aria-label={`Permissions for ${field.label}`}>
+      <h4 className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Permissions</h4>
+      <p className="text-xs text-fg-subtle">
+        Who can see and change {field.label} on {tableLabel}, for each project permission. Saved with this dialog; the same settings as the
+        Permissions page.
+      </p>
+      <div className="overflow-hidden rounded-md border border-line" role="table" aria-label={`${field.label} access by permission`}>
+        <MatrixLockHeader permissionName="Permission" />
+        {roles.map((role) => (
+          <AccessRow
+            key={role.id}
+            rowLabel={role.name}
+            access={accessOf(role, table, field.code)}
+            condition={conditionOf(role, table, field.code)}
+            disabledReason={disabledReason}
+            onToggle={(column) => onChange(setFieldAccess(role, table, field.code, column))}
+          />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -1205,6 +2393,7 @@ function DeleteField({ label, hasData, onDelete }: { label: string; hasData: boo
       <button
         className="self-start rounded-md border border-line-strong px-3 text-sm text-danger hover:bg-row-hover"
         style={height}
+        title={hasData ? `Delete ${label}. It has values on records, so you are asked first.` : `Delete ${label}. No record has a value in it.`}
         onClick={() => (hasData ? setConfirming(true) : onDelete())}
       >
         Delete field
@@ -1215,10 +2404,10 @@ function DeleteField({ label, hasData, onDelete }: { label: string; hasData: boo
     <div className="flex flex-col gap-2 rounded-md border border-danger p-3">
       <p className="text-sm">{label} has values on records. Deleting this field removes those values.</p>
       <div className="flex gap-2">
-        <button className="rounded-md bg-danger px-3 text-sm font-medium text-fg-inverse hover:opacity-90" style={height} onClick={onDelete}>
+        <button className="rounded-md bg-danger px-3 text-sm font-medium text-fg-inverse hover:opacity-90" style={height} title={`Delete ${label} and every value in it when you save`} onClick={onDelete}>
           Delete and drop the data
         </button>
-        <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={() => setConfirming(false)}>
+        <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title={`Keep ${label} and its values`} onClick={() => setConfirming(false)}>
           Keep field
         </button>
       </div>

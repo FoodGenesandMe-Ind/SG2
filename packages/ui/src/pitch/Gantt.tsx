@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { GroupLevel } from '@sgp/mock-data';
-import { SortArrow, trackWidth, useColumnLayout } from './columns';
+import { AddFieldsButton, SortArrow, trackWidth, useColumnLayout } from './columns';
 import { Icon } from './Icon';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
 
@@ -246,6 +246,7 @@ export function Gantt({
   sort,
   onSortColumn,
   onColumnContextMenu,
+  onAddFields,
 }: {
   columns: GanttColumn[];
   rows: GanttRow[];
@@ -259,6 +260,8 @@ export function Gantt({
   sort?: GroupLevel[];
   onSortColumn?: (key: string) => void;
   onColumnContextMenu?: (event: ReactMouseEvent, column: { key: string; label: string }) => void;
+  /** The eye after the last task column: opens Page > Configure > Display for the Gantt view. */
+  onAddFields?: () => void;
 }) {
   const [ownLayout, setOwnLayout] = useState<GanttLayout>({});
   const paneLayout = layoutProp ?? ownLayout;
@@ -288,15 +291,18 @@ export function Gantt({
   const columnTracks = placed.map(({ column }) => trackWidth(columnWidths, column.key, column.width));
   const widths = [...(withIcons ? ['1.75rem'] : []), ...columnTracks];
   // A widened pane gives the extra room to the last column; a narrowed one clips the columns.
+  const eyeTrack = onAddFields ? ['2rem'] : [];
   const leftTemplate = paneLayout.pane
-    ? [...widths.slice(0, -1), `minmax(${widths.at(-1)}, 1fr)`].join(' ')
-    : widths.join(' ');
-  const leftWidth = paneLayout.pane ? `${paneLayout.pane}px` : `calc(${widths.join(' + ')})`;
+    ? [...widths.slice(0, -1), `minmax(${widths.at(-1)}, 1fr)`, ...eyeTrack].join(' ')
+    : [...widths, ...eyeTrack].join(' ');
+  const leftWidth = paneLayout.pane ? `${paneLayout.pane}px` : `calc(${[...widths, ...eyeTrack].join(' + ')})`;
   const columnLayout = useColumnLayout({
     tableRef: innerRef,
     order,
     onOrder: (next) => setPaneLayout({ ...paneLayout, order: next }),
-    onWidth: (key, width) => setPaneLayout({ ...paneLayout, widths: { ...columnWidths, [key]: width } }),
+    // A widened pane stretches its last column; resizing a column pins that and lets the pane follow the columns again.
+    onWidth: (key, width, pinned) => setPaneLayout({ ...paneLayout, pane: undefined, widths: { ...columnWidths, ...pinned, [key]: width } }),
+    flexible: paneLayout.pane && placed.length ? [placed.at(-1)!.column.key] : [],
   });
   const selection = useRowSelection(rows.filter((r) => r.kind === 'item').map((r) => r.id));
   const rowHeight = { height: 'var(--sgp-row-compact)' };
@@ -421,12 +427,19 @@ export function Gantt({
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
-    <div ref={scrollRef} className="min-w-0 flex-1 overflow-auto bg-surface" role="grid" aria-label="Gantt" {...selection.containerProps}>
+    <div
+      ref={scrollRef}
+      className="relative z-0 isolate min-w-0 flex-1 overflow-auto bg-surface"
+      style={{ transform: 'translateZ(0)' }}
+      role="grid"
+      aria-label="Gantt"
+      {...selection.containerProps}
+    >
       <div ref={innerRef} className="relative" style={{ width: `calc(${leftWidth} + ${width}px)` }}>
-        <div className="sticky top-0 z-30 flex border-b border-line-strong bg-surface-sunken text-xs text-fg-muted">
+        <div className="sticky top-0 z-20 flex border-b border-line-strong bg-surface-sunken text-xs text-fg-muted">
           <div
             ref={leftRef}
-            className="sticky left-0 z-40 grid shrink-0 items-end overflow-hidden border-r border-line-strong bg-surface-sunken text-sm font-medium"
+            className="sticky left-0 z-30 grid shrink-0 items-end overflow-hidden border-r border-line-strong bg-surface-sunken text-sm font-medium"
             style={{ gridTemplateColumns: leftTemplate, width: leftWidth, height: 'calc(var(--sgp-row-compact) * 2)' }}
           >
             {withIcons && (
@@ -455,6 +468,11 @@ export function Gantt({
                 {columnLayout.handle(c.key, c.label)}
               </span>
             ))}
+            {onAddFields && (
+              <span className="flex items-center justify-center" style={rowHeight}>
+                <AddFieldsButton onClick={onAddFields} />
+              </span>
+            )}
           </div>
           <div className="relative shrink-0" style={{ width, height: 'calc(var(--sgp-row-compact) * 2)' }}>
             {topTicks.map((t) => (
@@ -547,7 +565,7 @@ export function Gantt({
               style={{ ...rowHeight, ...row.formatStyle }}
             >
               <div
-                className={`sticky left-0 z-20 grid shrink-0 items-center overflow-hidden border-r border-line-strong text-md ${rowBg} group-hover:bg-row-hover`}
+                className={`sticky left-0 z-10 grid shrink-0 items-center overflow-hidden border-r border-line-strong text-md ${rowBg} group-hover:bg-row-hover`}
                 style={{ gridTemplateColumns: leftTemplate, width: leftWidth, ...row.formatStyle }}
               >
                 {row.kind === 'group' ? (
@@ -640,7 +658,7 @@ export function Gantt({
         title="Drag to resize the columns beside the chart. Double-click to fit the columns."
         onPointerDown={startDivider}
         onDoubleClick={() => setPaneLayout({ ...paneLayout, pane: undefined })}
-        className="group/divider absolute top-0 bottom-0 z-40 flex w-2 -translate-x-1/2 cursor-col-resize justify-center"
+        className="group/divider absolute top-0 bottom-0 z-20 flex w-2 -translate-x-1/2 cursor-col-resize justify-center"
         style={{ left: panePx }}
       >
         <span className={`h-full w-0.5 ${draggingDivider ? 'bg-accent' : 'bg-transparent group-hover/divider:bg-accent'}`} />

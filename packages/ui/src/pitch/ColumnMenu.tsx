@@ -8,7 +8,7 @@ const DISPLAY_OPTIONS: Array<{ value: StatusDisplay; label: string }> = [
   { value: 'icon', label: 'Icon only' },
 ];
 
-/** Right-click menu for a column header. Only "Display as" is wired up in the prototype. */
+/** Right-click menu for a column header. */
 export function ColumnMenu({
   x,
   y,
@@ -18,11 +18,15 @@ export function ColumnMenu({
   onConditionalFormat,
   conditionalFormatBlocked,
   onManageFields,
+  manageFieldsTitle,
   onConfigureField,
   wrap,
   onWrap,
   onSort,
   onGroupBy,
+  onSummary,
+  onHide,
+  hideBlocked,
   onClose,
 }: {
   x: number;
@@ -34,6 +38,8 @@ export function ColumnMenu({
   /** Why the viewer can't add formats here; the item shows disabled with this explanation. */
   conditionalFormatBlocked?: string;
   onManageFields?: () => void;
+  /** Where Manage fields goes, as its tooltip. */
+  manageFieldsTitle?: string;
   onConfigureField?: () => void;
   /** Whether this view wraps the column; the item shows only for text and multi-link fields. */
   wrap?: boolean;
@@ -41,6 +47,11 @@ export function ColumnMenu({
   /** Sorts this view by the column; absent where the view cannot. */
   onSort?: (direction: 'asc' | 'desc') => void;
   onGroupBy?: () => void;
+  /** Opens Page > Configure > Display with this column selected, at its Summary options. */
+  onSummary?: () => void;
+  /** Hides the column in this view; absent shows the item disabled with `hideBlocked` as the reason. */
+  onHide?: () => void;
+  hideBlocked?: string;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -77,6 +88,7 @@ export function ColumnMenu({
         role="menuitem"
         className={item}
         style={height}
+        title={manageFieldsTitle ?? `Open the fields of this table with ${columnLabel} selected`}
         onClick={() => {
           onManageFields?.();
           onClose();
@@ -89,6 +101,7 @@ export function ColumnMenu({
           role="menuitem"
           className={item}
           style={height}
+          title={`Configure ${columnLabel}`}
           onClick={() => {
             onConfigureField();
             onClose();
@@ -108,6 +121,7 @@ export function ColumnMenu({
           role="menuitem"
           className={`${item} ${onSort ? '' : 'text-fg-muted'}`}
           style={height}
+          title={onSort ? `${label} by ${columnLabel} in this view` : `This view can't be sorted by ${columnLabel}.`}
           onClick={() => {
             onSort?.(direction);
             onClose();
@@ -120,6 +134,7 @@ export function ColumnMenu({
         role="menuitem"
         className={`${item} ${onGroupBy ? '' : 'text-fg-muted'}`}
         style={height}
+        title={onGroupBy ? `Group this view by ${columnLabel}` : `This view can't be grouped by ${columnLabel}.`}
         onClick={() => {
           onGroupBy?.();
           onClose();
@@ -127,6 +142,20 @@ export function ColumnMenu({
       >
         <Icon name="group" /> Group by this column
       </button>
+      {onSummary && (
+        <button
+          role="menuitem"
+          className={item}
+          style={height}
+          title={`Open Page > Configure > Display with ${columnLabel} selected, to pick its summary: sum, average, status percentage, and more`}
+          onClick={() => {
+            onSummary();
+            onClose();
+          }}
+        >
+          <Icon name="sigma" /> Summary…
+        </button>
+      )}
       {onWrap && (
         <>
           <div className="my-1 border-t border-line" />
@@ -135,6 +164,7 @@ export function ColumnMenu({
             aria-checked={!!wrap}
             className={item}
             style={height}
+            title={wrap ? `Wrap text is on for ${columnLabel}. Click to show one line.` : `Wrap text is off for ${columnLabel}. Click to show the whole value.`}
             onClick={() => {
               onWrap();
               onClose();
@@ -156,6 +186,7 @@ export function ColumnMenu({
               aria-checked={statusDisplay === option.value}
               className={item}
               style={height}
+              title={statusDisplay === option.value ? `${columnLabel} shows as ${option.label.toLowerCase()} now` : `Show ${columnLabel} as ${option.label.toLowerCase()}`}
               onClick={() => {
                 onStatusDisplay(option.value);
                 onClose();
@@ -177,7 +208,7 @@ export function ColumnMenu({
             className={`${item} disabled:opacity-40 disabled:hover:bg-transparent`}
             style={height}
             disabled={!onConditionalFormat}
-            title={conditionalFormatBlocked}
+            title={conditionalFormatBlocked ?? `Open Page > Configure > Conditional formatting for ${columnLabel}`}
             onClick={() => {
               onConditionalFormat?.();
               onClose();
@@ -189,7 +220,17 @@ export function ColumnMenu({
         </>
       )}
       <div className="my-1 border-t border-line" />
-      <button role="menuitem" className={`${item} text-fg-muted`} style={height}>
+      <button
+        role="menuitem"
+        className={`${item} disabled:opacity-40 disabled:hover:bg-transparent`}
+        style={height}
+        disabled={!onHide}
+        title={hideBlocked ?? `Hide ${columnLabel} in this view. Show it again from the eye at the end of the headers, or Page > Configure > Display.`}
+        onClick={() => {
+          onHide?.();
+          onClose();
+        }}
+      >
         <Icon name="eye-off" /> Hide column
       </button>
     </div>

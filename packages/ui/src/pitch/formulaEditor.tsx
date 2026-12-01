@@ -10,7 +10,8 @@ export function systemName(label: string): string {
 }
 
 /** A field's system name. A record's own name field is named for its table, as in shot_name and task_name. */
-export function fieldSystemName(field: { code: string; label: string }): string {
+export function fieldSystemName(field: { code: string; label: string; related?: { linkLabel: string; field: string; fieldLabel: string } }): string {
+  if (field.related) return `${systemName(field.related.linkLabel)}.${fieldSystemName({ code: field.related.field, label: field.related.fieldLabel })}`;
   const base = systemName(field.label);
   return (field.code === 'code' || field.code === 'name') && base !== 'name' && base !== 'code' ? `${base}_name` : base;
 }

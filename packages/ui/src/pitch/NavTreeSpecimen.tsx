@@ -1,6 +1,8 @@
 import { buildNavTree, type EffectiveTable, type NavLevel, type Page } from '@sgp/mock-data';
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
+import { COMPANY_FOLDER_NAV, companyNavVisible } from './roles';
 import { VIEW_ICON } from './shotsPage';
 
 export type NavMode = 'docked' | 'undocked';
@@ -8,9 +10,11 @@ export type NavMode = 'docked' | 'undocked';
 interface NavContext {
   activePageId: string;
   onOpenPage?: (pageId: string) => void;
+  pageNames?: Record<string, string>;
+  viewerId: string;
 }
 
-const NavCtx = createContext<NavContext>({ activePageId: '' });
+const NavCtx = createContext<NavContext>({ activePageId: '', viewerId: 'p01' });
 
 /** Survives docking and undocking, so the tree reopens exactly where it was. */
 let savedScrollTop = 0;
@@ -29,6 +33,7 @@ function Row({
   count,
   strong,
   onClick,
+  title,
 }: {
   depth: number;
   icon?: string;
@@ -39,12 +44,14 @@ function Row({
   count?: number;
   strong?: boolean;
   onClick?: () => void;
+  title?: string;
 }) {
   return (
     <div
       role={onClick ? 'link' : undefined}
       tabIndex={onClick ? 0 : undefined}
       aria-current={active ? 'page' : undefined}
+      title={title}
       onClick={onClick}
       className={`flex items-center gap-1.5 rounded-sm pr-2 text-sm hover:bg-row-hover ${onClick ? 'cursor-pointer' : ''} ${
         active ? 'bg-nav-active font-medium text-fg' : strong ? 'font-semibold text-fg' : 'text-fg-muted'
@@ -61,52 +68,141 @@ function Row({
   );
 }
 
-function TableRows({ tables, depth }: { tables: EffectiveTable[]; depth: number }) {
-  return tables.map((table) => <Row key={table.code} depth={depth} icon={table.icon} label={table.label} />);
+/** Company tables that map to a left-nav permission. */
+function tableNavId(code: string): string | null {
+  if (code === 'Person' || code === 'PermissionSet' || code === 'Template' || code === 'PipelineStep' || code === 'Department') {
+    return code === 'Person' ? 'users' : null;
+  }
+  if (code === 'Table') return 'tables';
+  if (code === 'Event') return 'events';
+  if (code === 'Issue') return 'issues';
+  if (code === 'Project') return 'projects';
+  return null;
+}
+
+function TableRows({ tables, depth, viewerId }: { tables: EffectiveTable[]; depth: number; viewerId: string }) {
+  return tables
+    .filter((table) => {
+      const navId = tableNavId(table.code);
+      return !navId || companyNavVisible(viewerId, navId);
+    })
+    .map((table) => <Row key={table.code} depth={depth} icon={table.icon} label={table.label} title={table.label} />);
 }
 
 function PageRows({ pages, depth }: { pages: Page[]; depth: number }) {
-  const { activePageId, onOpenPage } = useContext(NavCtx);
+  const { activePageId, onOpenPage, pageNames } = useContext(NavCtx);
   return pages.map((page) => (
     <Row
       key={page.id}
       depth={depth}
       icon={pageIcon(page)}
-      label={page.name}
+      label={pageNames?.[page.id] ?? page.name}
       active={page.id === activePageId}
       onClick={onOpenPage ? () => onOpenPage(page.id) : undefined}
+      title={pageNames?.[page.id] ?? page.name}
     />
   ));
 }
 
-/** The contents of one level (Company or a project), starting at the given depth. */
-function LevelItems({ level, depth }: { level: NavLevel; depth: number }) {
+function CompanySystemDestinations({ depth, viewerId }: { depth: number; viewerId: string }) {
+  const items = [
+    { id: 'inbox', icon: 'inbox', label: 'Inbox', title: 'Inbox: notes addressed to you' },
+    { id: 'tasks', icon: 'square-check', label: 'Tasks', title: 'Tasks: your tasks across projects' },
+    { id: 'timecards', icon: 'clock', label: 'Timecards', title: 'Timecards: your time entries' },
+  ] as const;
   return (
     <>
-      <TableRows tables={level.tables} depth={depth} />
-      {level.folders.map(({ folder, tables, pages }) => (
-        <div key={folder.id} className="flex flex-col gap-0.5">
-          <Row depth={depth} icon="folder-open" label={folder.name} expandable expanded />
-          <TableRows tables={tables} depth={depth + 1} />
-          <PageRows pages={pages} depth={depth + 1} />
-        </div>
-      ))}
-      <PageRows pages={level.pages} depth={depth} />
-      {level.multiProject && (
+      {items.map(
+        (item) =>
+          companyNavVisible(viewerId, item.id) && (
+            <Row key={item.id} depth={depth} icon={item.icon} label={item.label} title={item.title} />
+          ),
+      )}
+    </>
+  );
+}
+
+/** The contents of one level (Company or a project), starting at the given depth. */
+function LevelItems({ level, depth, company }: { level: NavLevel; depth: number; company?: boolean }) {
+  const { viewerId } = useContext(NavCtx);
+  const showMyPages = !company || companyNavVisible(viewerId, 'myPages');
+
+  const folders = level.folders.filter(({ folder }) => {
+    if (!company) return true;
+    if (folder.id === 'f-studio') {
+      // Studio admin holds Users, Tables, and other admin tables; show when any of those are allowed.
+      return companyNavVisible(viewerId, 'users') || companyNavVisible(viewerId, 'tables');
+    }
+    const navId = COMPANY_FOLDER_NAV[folder.id];
+    return !navId || companyNavVisible(viewerId, navId);
+  });
+
+  return (
+    <>
+      {company && <CompanySystemDestinations depth={depth} viewerId={viewerId} />}
+      <TableRows tables={level.tables} depth={depth} viewerId={viewerId} />
+      {folders.map(({ folder, tables, pages }) => {
+        const studio = folder.id === 'f-studio';
+        const visibleTables = tables.filter((table) => {
+          const navId = tableNavId(table.code);
+          if (!company || !navId) return true;
+          return companyNavVisible(viewerId, navId);
+        });
+        const visiblePages = studio
+          ? pages.filter((page) => {
+              if (page.name === 'Tables' || page.id === 'pg-tables') return companyNavVisible(viewerId, 'tables');
+              return true;
+            })
+          : pages;
+        if (studio && visibleTables.length === 0 && visiblePages.length === 0) return null;
+        return (
+          <div key={folder.id} className="flex flex-col gap-0.5">
+            <Row
+              depth={depth}
+              icon="folder-open"
+              label={folder.name}
+              expandable
+              expanded
+              title={`${folder.name} folder`}
+            />
+            <TableRows tables={visibleTables} depth={depth + 1} viewerId={viewerId} />
+            <PageRows pages={visiblePages} depth={depth + 1} />
+          </div>
+        );
+      })}
+      <PageRows
+        pages={
+          company
+            ? level.pages.filter((page) => {
+                const table = page.type === 'table' ? page.query.table : null;
+                if (table === 'Issue') return companyNavVisible(viewerId, 'issues');
+                if (table === 'Event') return companyNavVisible(viewerId, 'events');
+                return true;
+              })
+            : level.pages
+        }
+        depth={depth}
+      />
+      {level.multiProject && companyNavVisible(viewerId, 'companyPages') && (
         <>
-          <Row depth={depth} icon="layers" label="Multi-project pages" expandable expanded />
+          <Row depth={depth} icon="layers" label="Multi-project pages" expandable expanded title="Pages that span projects" />
           <PageRows pages={level.multiProject} depth={depth + 1} />
         </>
       )}
-      <Row
-        depth={depth}
-        icon="user"
-        label="Personal"
-        expandable
-        expanded={level.personal.length > 0}
-        count={level.personal.length}
-      />
-      <PageRows pages={level.personal} depth={depth + 1} />
+      {showMyPages && (
+        <>
+          <Row
+            depth={depth}
+            icon="user"
+            label="My Pages"
+            expandable
+            expanded={level.personal.length > 0}
+            count={level.personal.length}
+            title="My Pages: your personal pages"
+          />
+          <PageRows pages={level.personal} depth={depth + 1} />
+        </>
+      )}
     </>
   );
 }
@@ -150,6 +246,7 @@ function NavPanel({
 }) {
   const nav = buildNavTree(viewerId, extraPages);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const showProjects = companyNavVisible(viewerId, 'projects');
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = savedScrollTop;
   }, []);
@@ -162,14 +259,18 @@ function NavPanel({
         onScroll={(event) => (savedScrollTop = event.currentTarget.scrollTop)}
       >
         <div className="flex flex-col gap-0.5">
-          <LevelItems level={nav.company} depth={0} />
-          <span className="mt-3 px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Projects</span>
-          {nav.projects.map((level, i) => (
-            <div key={level.label} className="flex flex-col gap-0.5">
-              <Row depth={0} icon="clapperboard" label={level.label} expandable expanded={i === 0} strong />
-              {i === 0 && <LevelItems level={level} depth={1} />}
-            </div>
-          ))}
+          <LevelItems level={nav.company} depth={0} company />
+          {showProjects && (
+            <>
+              <span className="mt-3 px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Projects</span>
+              {nav.projects.map((level, i) => (
+                <div key={level.label} className="flex flex-col gap-0.5">
+                  <Row depth={0} icon="clapperboard" label={level.label} expandable expanded={i === 0} strong />
+                  {i === 0 && <LevelItems level={level} depth={1} />}
+                </div>
+              ))}
+            </>
+          )}
         </div>
       </div>
     </>
@@ -183,11 +284,13 @@ function NavPanel({
 export function NavTreeSpecimen({
   activePageId,
   onOpenPage,
+  pageNames,
+  viewerId = 'p01',
   ...props
-}: NavBodyProps & NavContext) {
+}: NavBodyProps & Omit<NavContext, 'viewerId'> & { viewerId?: string }) {
   return (
-    <NavCtx.Provider value={{ activePageId, onOpenPage }}>
-      <NavBody {...props} />
+    <NavCtx.Provider value={{ activePageId, onOpenPage, pageNames, viewerId }}>
+      <NavBody {...props} viewerId={viewerId} />
     </NavCtx.Provider>
   );
 }
@@ -200,9 +303,42 @@ interface NavBodyProps {
   viewerId?: string;
   /** Pages saved during this session. */
   extraPages?: Page[];
+  /**
+   * Host after `main` for the undocked panel. Portaling here keeps sticky gantt
+   * headers from painting over the nav (Chrome sticky compositing).
+   */
+  overlayHost?: HTMLElement | null;
 }
 
-function NavBody({ mode, overlayOpen, onToggleDock, onToggleOverlay, viewerId = 'p01', extraPages = [] }: NavBodyProps) {
+function NavOverlay({
+  onToggleDock,
+  viewerId,
+  extraPages,
+}: {
+  onToggleDock: () => void;
+  viewerId: string;
+  extraPages: Page[];
+}) {
+  return (
+    <nav
+      aria-label="Navigation"
+      className="pointer-events-auto absolute top-0 bottom-0 left-10 z-50 isolate flex w-64 flex-col border-r border-line-strong bg-nav"
+      style={{ boxShadow: 'var(--sgp-shadow-overlay)', transform: 'translateZ(0)' }}
+    >
+      <NavPanel mode="undocked" onToggleDock={onToggleDock} viewerId={viewerId} extraPages={extraPages} />
+    </nav>
+  );
+}
+
+function NavBody({
+  mode,
+  overlayOpen,
+  onToggleDock,
+  onToggleOverlay,
+  viewerId = 'p01',
+  extraPages = [],
+  overlayHost = null,
+}: NavBodyProps) {
   if (mode === 'docked') {
     return (
       <nav aria-label="Navigation" className="flex w-64 shrink-0 flex-col border-r border-line bg-nav">
@@ -210,6 +346,17 @@ function NavBody({ mode, overlayOpen, onToggleDock, onToggleOverlay, viewerId = 
       </nav>
     );
   }
+
+  const overlay =
+    overlayOpen &&
+    (overlayHost ? (
+      createPortal(
+        <NavOverlay onToggleDock={onToggleDock} viewerId={viewerId} extraPages={extraPages} />,
+        overlayHost,
+      )
+    ) : (
+      <NavOverlay onToggleDock={onToggleDock} viewerId={viewerId} extraPages={extraPages} />
+    ));
 
   return (
     <>
@@ -226,15 +373,7 @@ function NavBody({ mode, overlayOpen, onToggleDock, onToggleOverlay, viewerId = 
           <Icon name="panel-left-open" size={15} />
         </button>
       </div>
-      {overlayOpen && (
-        <nav
-          aria-label="Navigation"
-          className="absolute top-0 bottom-0 left-10 z-30 flex w-64 flex-col border-r border-line-strong bg-nav"
-          style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
-        >
-          <NavPanel mode={mode} onToggleDock={onToggleDock} viewerId={viewerId} extraPages={extraPages} />
-        </nav>
-      )}
+      {overlay}
     </>
   );
 }

@@ -1,11 +1,24 @@
-import { resolveTableConfig, type ColumnSettings, type ConditionalFormat, type GroupLevel, type StatusDisplay, type TablePage, type TableView } from '@sgp/mock-data';
+import {
+  flattenFilters,
+  normalizeFilterGroups,
+  normalizeGroupMatch,
+  resolveTableConfig,
+  type ColumnSettings,
+  type ConditionalFormat,
+  type FilterGroup,
+  type FilterMatch,
+  type GroupLevel,
+  type StatusDisplay,
+  type TablePage,
+  type TableView,
+} from '@sgp/mock-data';
 import type { GanttLayout } from './Gantt';
 import { groupingFromQuery, groupingLabel } from './grouping';
 import { VIEW_LABEL } from './shotsPage';
 import { sameWrap, type WrapByPlace } from './wrap';
 import { SHOT_VIEWS, VIEW_NAME, type ViewDisplays } from './viewDisplay';
 
-/** Everything a user can change on a table page without editing its query. Saved with the page. */
+/** Everything a user can change on a table page, including its structured query. Saved with the page. */
 export interface PageLayout {
   view: TableView;
   columns: string[];
@@ -45,15 +58,24 @@ export interface PageLayout {
   viewDisplay: ViewDisplays;
   /** Views the page offers; absent means every view the table supports. */
   enabledViews?: TableView[];
-  /** Cards and kanban cards show the thumbnail in their header; only the thumbnail view always shows it. */
+  /** Cards and kanban cards show the thumbnail; only the thumbnail view always shows it. */
   cardThumb?: boolean;
   kanbanThumb?: boolean;
+  /** Where the thumbnail sits on cards and kanban cards when shown. Absent: header. */
+  cardThumbPlace?: 'header' | 'body';
+  kanbanThumbPlace?: 'header' | 'body';
+  /** Table the page queries (Configure > Data). */
+  queryTable: string;
+  /** How filter groups combine (Configure > Data). Default all. */
+  queryGroupMatch: FilterMatch;
+  /** Filter groups for the page query (Configure > Data). */
+  queryFilterGroups: FilterGroup[];
 }
 
 const DEFAULT_HEADER = ['code', 'status'];
 
 function projectIdOf(page: TablePage) {
-  const value = page.query.filters.find((filter) => filter.field === 'projectId')?.value;
+  const value = flattenFilters(page.query).find((filter) => filter.field === 'projectId')?.value;
   return typeof value === 'string' ? value : null;
 }
 
@@ -65,7 +87,7 @@ function taskGroupingFromPage(page: TablePage): GroupLevel[] {
   return [];
 }
 
-/** Fills task grouping when an in-memory layout was created before gantt grouping existed. */
+/** Fills task grouping and query fields when an in-memory layout was created before those existed. */
 export function completeLayout(layout: PageLayout, page?: TablePage): PageLayout {
   const taskGrouping = layout.taskGrouping !== undefined ? layout.taskGrouping : page ? taskGroupingFromPage(page) : [];
   const kanbanColumns = layout.kanbanColumns ?? page?.kanban?.columns ?? 4;
@@ -77,6 +99,9 @@ export function completeLayout(layout: PageLayout, page?: TablePage): PageLayout
   const kanbanOrder = layout.kanbanOrder ?? page?.kanban?.order ?? [];
   const wrap = layout.wrap ?? page?.wrapFields ?? {};
   const viewDisplay = layout.viewDisplay ?? page?.viewDisplay ?? {};
+  const queryTable = layout.queryTable ?? page?.query.table ?? 'Shot';
+  const queryGroupMatch = layout.queryGroupMatch ?? (page ? normalizeGroupMatch(page.query) : 'all');
+  const queryFilterGroups = layout.queryFilterGroups ?? (page ? normalizeFilterGroups(page.query) : []);
   if (
     layout.taskGrouping === taskGrouping &&
     layout.kanbanColumns === kanbanColumns &&
@@ -87,11 +112,29 @@ export function completeLayout(layout: PageLayout, page?: TablePage): PageLayout
     layout.kanbanHeader === kanbanHeader &&
     layout.kanbanOrder === kanbanOrder &&
     layout.wrap === wrap &&
-    layout.viewDisplay === viewDisplay
+    layout.viewDisplay === viewDisplay &&
+    layout.queryTable === queryTable &&
+    layout.queryGroupMatch === queryGroupMatch &&
+    layout.queryFilterGroups === queryFilterGroups
   ) {
     return layout;
   }
-  return { ...layout, taskGrouping, kanbanColumns, kanbanField, kanbanBody, sort, cardHeader, kanbanHeader, kanbanOrder, wrap, viewDisplay };
+  return {
+    ...layout,
+    taskGrouping,
+    kanbanColumns,
+    kanbanField,
+    kanbanBody,
+    sort,
+    cardHeader,
+    kanbanHeader,
+    kanbanOrder,
+    wrap,
+    viewDisplay,
+    queryTable,
+    queryGroupMatch,
+    queryFilterGroups,
+  };
 }
 
 export function layoutFromPage(page: TablePage, overrides: Partial<PageLayout> = {}): PageLayout {
@@ -131,6 +174,11 @@ export function layoutFromPage(page: TablePage, overrides: Partial<PageLayout> =
     enabledViews: page.enabledViews,
     cardThumb: page.cardSettings?.showThumbnail ?? true,
     kanbanThumb: page.kanban?.showThumbnail ?? true,
+    cardThumbPlace: page.cardSettings?.thumbnailPlace ?? 'header',
+    kanbanThumbPlace: page.kanban?.thumbnailPlace ?? 'header',
+    queryTable: page.query.table,
+    queryGroupMatch: normalizeGroupMatch(page.query),
+    queryFilterGroups: normalizeFilterGroups(page.query),
     ...overrides,
   };
 }
@@ -147,7 +195,17 @@ export function pageWithLayout(page: TablePage, layout: PageLayout, changes: Par
   return {
     ...page,
     view: layout.view,
-    query: { ...page.query, columns: layout.columns, grouping: layout.grouping, groupBy: layout.grouping[0]?.field, sort: layout.sort ?? [] },
+    query: {
+      ...page.query,
+      table: layout.queryTable ?? page.query.table,
+      groupMatch: layout.queryGroupMatch ?? normalizeGroupMatch(page.query),
+      filterGroups: layout.queryFilterGroups ?? normalizeFilterGroups(page.query),
+      filters: undefined,
+      columns: layout.columns,
+      grouping: layout.grouping,
+      groupBy: layout.grouping[0]?.field,
+      sort: layout.sort ?? [],
+    },
     columnSettings,
     conditionalFormats: layout.formats,
     cardSettings: page.cardSettings && {
@@ -156,6 +214,7 @@ export function pageWithLayout(page: TablePage, layout: PageLayout, changes: Par
       expandedFields: layout.cardBody,
       titleFields: layout.cardHeader ?? page.cardSettings.titleFields,
       showThumbnail: layout.cardThumb ?? true,
+      thumbnailPlace: layout.cardThumbPlace ?? 'header',
     },
     thumbSettings: page.thumbSettings && {
       ...page.thumbSettings,
@@ -183,6 +242,7 @@ export function pageWithLayout(page: TablePage, layout: PageLayout, changes: Par
       headerFields: layout.kanbanHeader,
       order: layout.kanbanOrder,
       showThumbnail: layout.kanbanThumb ?? true,
+      thumbnailPlace: layout.kanbanThumbPlace ?? 'header',
     },
     ...changes,
   };
@@ -215,6 +275,8 @@ export function layoutChanges(saved: PageLayout, draft: PageLayout, labelOf: (co
   if ((saved.enabledViews ?? []).join() !== (draft.enabledViews ?? []).join()) changes.push('Views enabled');
   if ((saved.cardThumb ?? true) !== (draft.cardThumb ?? true)) changes.push('Card thumbnail');
   if ((saved.kanbanThumb ?? true) !== (draft.kanbanThumb ?? true)) changes.push('Kanban card thumbnail');
+  if ((saved.cardThumbPlace ?? 'header') !== (draft.cardThumbPlace ?? 'header')) changes.push('Card thumbnail place');
+  if ((saved.kanbanThumbPlace ?? 'header') !== (draft.kanbanThumbPlace ?? 'header')) changes.push('Kanban thumbnail place');
   for (const view of SHOT_VIEWS) {
     if (JSON.stringify(saved.viewDisplay?.[view] ?? {}) !== JSON.stringify(draft.viewDisplay?.[view] ?? {})) changes.push(`${VIEW_NAME[view]} view display`);
   }
@@ -231,5 +293,12 @@ export function layoutChanges(saved: PageLayout, draft: PageLayout, labelOf: (co
   if ((saved.kanbanField ?? 'status') !== (draft.kanbanField ?? 'status')) changes.push(`Kanban field: ${labelOf(draft.kanbanField)}`);
   if ((saved.kanbanColumns ?? 4) !== (draft.kanbanColumns ?? 4)) changes.push(`Kanban columns: ${draft.kanbanColumns}`);
   if ((saved.kanbanBody ?? []).join() !== (draft.kanbanBody ?? []).join()) changes.push('Kanban fields');
+  if (
+    (saved.queryTable ?? '') !== (draft.queryTable ?? '') ||
+    (saved.queryGroupMatch ?? 'all') !== (draft.queryGroupMatch ?? 'all') ||
+    JSON.stringify(saved.queryFilterGroups ?? []) !== JSON.stringify(draft.queryFilterGroups ?? [])
+  ) {
+    changes.push('Data query');
+  }
   return changes;
 }

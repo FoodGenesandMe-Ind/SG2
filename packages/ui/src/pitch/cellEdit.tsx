@@ -4,13 +4,17 @@ import type { ChoiceOption } from './ChoiceEditor';
 import { formatDate, parseDateText } from './dates';
 import { DatePicker } from './DatePicker';
 import { numberEditText, parseNumberText } from './numberDisplay';
+import { linkableRecords, recordName, recordsOf, tableLabel } from './records';
 
 const EDITABLE = new Set(['text', 'number', 'date', 'status', 'list']);
-/** Link targets the cell editor can list. */
-const LINKABLE = new Set(['Asset', 'Sequence']);
+/** Tables the platform keeps for itself; nothing links to their records from a cell. */
+const NOT_LINKABLE = new Set(['Table', 'Event']);
 
 export function fieldEditable(field: EffectiveField) {
-  if (field.type === 'entity' || field.type === 'multi-entity') return (field.linkTo ?? []).some((table) => LINKABLE.has(table));
+  if (field.related || field.reverseOf || field.code === 'projectId') return false;
+  if (field.type === 'entity' || field.type === 'multi-entity') {
+    return (field.linkTo ?? []).some((table) => !NOT_LINKABLE.has(table) && recordsOf(table).length > 0);
+  }
   return EDITABLE.has(field.type);
 }
 
@@ -41,6 +45,12 @@ export function choiceOptions(field: EffectiveField, shot: Shot): ChoiceOption[]
   if (tables.includes('Asset')) {
     for (const asset of assets.filter((item) => item.projectId === null || item.projectId === shot.projectId)) {
       options.push({ id: asset.id, label: asset.name, detail: asset.type });
+    }
+  }
+  for (const table of tables.filter((code) => code !== 'Sequence' && code !== 'Asset' && !NOT_LINKABLE.has(code))) {
+    const detail = tables.length > 1 ? tableLabel(table) : undefined;
+    for (const record of linkableRecords(table, shot.projectId)) {
+      options.push({ id: record.id, label: recordName(table, record), detail });
     }
   }
   return options;

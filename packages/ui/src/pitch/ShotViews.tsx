@@ -1,4 +1,13 @@
-import { sequences, statusValues, type ConditionalFormat, type EffectiveField, type Shot, type StatusDisplay } from '@sgp/mock-data';
+import {
+  flattenFilters,
+  sequences,
+  statusValues,
+  type ConditionalFormat,
+  type EffectiveField,
+  type EntityLinkDisplay,
+  type Shot,
+  type StatusDisplay,
+} from '@sgp/mock-data';
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { formatClass, formatsFor, styleCss } from './conditionalFormat';
 import { FieldMenu, packFields, rowTracks, type FieldMenuAction, type FieldMenuWrap } from './FieldMenu';
@@ -7,19 +16,29 @@ import { placeholderThumb } from './color';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { personName } from './people';
-import { EditableShotCell, lockText, SummaryValue, useInlineEdit } from './ShotGridSpecimen';
+import { EditableShotCell, lockText, ShotCell, SummaryValue, useInlineEdit } from './ShotGridSpecimen';
+import { AddFieldsButton } from './columns';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
 import { StatusPill } from './StatusPill';
-import { allGroupIds, idsAtDepth, useOpenSet } from './grouping';
-import { getShotsPage, SELECTED_SHOT_ID, shotCellText, summariesFor, type ShotGroup, type ShotsPage } from './shotsPage';
+import { allGroupIds, groupingResetKey, idsAtDepth, useOpenSet } from './grouping';
+import { getShotsPage, shotCellText, type ShotGroup, type ShotsPage } from './shotsPage';
+import { summariesFor } from './summaries';
 import { canWrap, type WrapByPlace, type WrapPlace } from './wrap';
 
-function TotalsBar({ shotsPage, selection }: { shotsPage: ShotsPage; selection: ReturnType<typeof useRowSelection> }) {
-  const summaries = summariesFor(shotsPage, shotsPage.allShots);
+function TotalsBar({
+  shotsPage,
+  selection,
+  onAddFields,
+}: {
+  shotsPage: ShotsPage;
+  selection: ReturnType<typeof useRowSelection>;
+  onAddFields?: () => void;
+}) {
+  const summaries = summariesFor(shotsPage, shotsPage.allShots, 'total');
   return (
     <div
-      className="sticky top-0 z-10 flex items-center gap-4 border-b border-line-strong bg-surface-sunken px-3 text-sm"
-      style={{ height: 'var(--sgp-row-compact)' }}
+      className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line-strong bg-surface-sunken px-3 py-1 text-sm"
+      style={{ minHeight: 'var(--sgp-row-compact)' }}
       aria-label="Totals"
       data-block
     >
@@ -29,12 +48,17 @@ function TotalsBar({ shotsPage, selection }: { shotsPage: ShotsPage; selection: 
       <span className="font-semibold">Total</span>
       <span className="text-xs text-fg-subtle">{shotsPage.allShots.length} shots on all pages</span>
       {summaries.map((s) => (
-        <span key={s.field.code} className="flex items-baseline gap-1.5">
+        <span key={s.field.code} className="flex shrink-0 items-center gap-1.5">
           <span className="text-xs text-fg-muted">{s.field.label}</span>
-          <SummaryValue kind={s.kind} value={s.value} />
+          <SummaryValue summary={s} />
         </span>
       ))}
-      {selection.count > 0 && <span className="ml-auto text-xs text-fg-muted">{selection.count} selected</span>}
+      {(selection.count > 0 || onAddFields) && (
+        <span className="ml-auto flex items-center gap-2">
+          {selection.count > 0 && <span className="text-xs text-fg-muted">{selection.count} selected</span>}
+          {onAddFields && <AddFieldsButton onClick={onAddFields} />}
+        </span>
+      )}
     </div>
   );
 }
@@ -57,7 +81,7 @@ function GroupHeader({
   onToggle: (event: MouseEvent) => void;
 }) {
   return (
-    <div className="flex items-center gap-2 px-1 py-1 text-sm" style={{ paddingLeft: `${group.depth * 0.875}rem` }} data-block>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1 py-1 text-sm" style={{ paddingLeft: `${group.depth * 0.875}rem` }} data-block>
       <button
         className="flex size-5 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
         aria-label={expanded ? `Collapse ${group.label}` : `Expand ${group.label}`}
@@ -69,13 +93,13 @@ function GroupHeader({
       </button>
       <span className="font-semibold">{group.label}</span>
       {group.detail && <span className="text-fg-muted">{group.detail}</span>}
-      <span className="text-xs text-fg-subtle">{group.rows.length} shots</span>
-        {summariesFor(shotsPage, group.rows).map((s) => (
-        <span key={s.field.code} className="ml-2 flex items-baseline gap-1.5">
-          <span className="text-xs text-fg-subtle">{s.field.label}</span>
-          <SummaryValue kind={s.kind} value={s.value} />
-        </span>
-      ))}
+      <span className="text-xs text-fg-subtle">{group.rows.length === 1 ? '1 shot' : `${group.rows.length} shots`}</span>
+      {summariesFor(shotsPage, group.rows, 'groups').map((s) => (
+          <span key={s.field.code} className="ml-2 flex shrink-0 items-center gap-1.5">
+            <span className="text-xs text-fg-subtle">{s.field.label}</span>
+            <SummaryValue summary={s} />
+          </span>
+        ))}
     </div>
   );
 }
@@ -98,7 +122,10 @@ export function ShotCardsView({
   onCommand,
   wrap = {},
   onToggleWrap,
+  linkDisplay,
   showThumb = true,
+  thumbPlace = 'header',
+  onAddFields,
 }: {
   direction: Direction;
   statusDisplay: StatusDisplay;
@@ -124,8 +151,14 @@ export function ShotCardsView({
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
-  /** These cards show the thumbnail in their header. */
+  /** Icon / hyperlink options per multi-entity field in this view. */
+  linkDisplay?: Record<string, EntityLinkDisplay>;
+  /** These cards show the thumbnail. */
   showThumb?: boolean;
+  /** Where the thumbnail sits when shown. */
+  thumbPlace?: 'header' | 'body';
+  /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
+  onAddFields?: () => void;
 }) {
   const { groups, page, fieldByCode } = shotsPage;
   const choices = fieldChoices(shotsPage);
@@ -133,13 +166,14 @@ export function ShotCardsView({
   const fields = shown.map(fieldByCode).filter((f): f is EffectiveField => !!f);
   const headerShown = (headerFields ?? page.cardSettings?.titleFields ?? ['code', 'status']).filter((code) => choices.some((f) => f.code === code));
   const header = headerShown.map(fieldByCode).filter((f): f is EffectiveField => !!f);
-  const groupKey = allGroupIds(groups).join('\n');
+  // Reset expand/collapse only when grouping fields change — not when filters change membership.
+  const layoutKey = groupingResetKey(shotsPage.grouping);
   const cardIds = shotsPage.allShots.map((shot) => shot.id);
   // LMP_030's cards start collapsed to show both states; Cmd+click on an arrow still reaches every card.
   const startOpen = cardIds.filter((id) => !shotsLabeled(groups, 'LMP_030').some((shot) => shot.id === id));
-  const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), groupKey);
-  const [openCards, toggleCard] = useOpenSet(startOpen, groupKey);
-  const selection = useRowSelection(shotsPage.allShots.map((s) => s.id), [SELECTED_SHOT_ID], { drag: 'lasso' });
+  const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), layoutKey);
+  const [openCards, toggleCard] = useOpenSet(startOpen, layoutKey);
+  const selection = useRowSelection(shotsPage.allShots.map((s) => s.id), [], { drag: 'lasso' });
   const scrollerRef = useRef<HTMLDivElement>(null);
   const edit = useInlineEdit({ rootRef: scrollerRef, shots: shotsPage.allShots, lockOf, onEditShot, onToggleLock });
   const [cardWidth, setCardWidth] = useState(280);
@@ -180,7 +214,7 @@ export function ShotCardsView({
       }}
     >
       {selection.lasso}
-      <TotalsBar shotsPage={shotsPage} selection={selection} />
+      <TotalsBar shotsPage={shotsPage} selection={selection} onAddFields={onAddFields} />
       <div className="flex flex-col gap-3 p-3">
         {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: shotsPage.allShots, children: [] } satisfies ShotGroup] : groups).map(function renderGroup(group) {
           const leaf = group.children.length === 0;
@@ -213,7 +247,9 @@ export function ShotCardsView({
                     cellProps={edit.cellProps}
                     lockOf={lockOf}
                     headerWrap={wrap.cardHeader} bodyWrap={wrap.cardBody}
+                    linkDisplay={linkDisplay}
                     showThumb={showThumb}
+                    thumbPlace={thumbPlace}
                     notice={edit.lockedNotice(shot.id)}
                     onDoubleClick={(event) => edit.onRecordDoubleClick(shot.id, event)}
                     onToggle={(event) => toggleCard(shot.id, event, cardIds)}
@@ -276,6 +312,7 @@ function HeaderValue({
   cellProps,
   lockOf,
   wraps,
+  linkDisplay,
 }: {
   field: EffectiveField;
   shot: Shot;
@@ -287,6 +324,7 @@ function HeaderValue({
   cellProps: (shot: Shot, field: EffectiveField, slot?: string) => CellProps;
   lockOf?: LockOf;
   wraps: (field: EffectiveField) => boolean;
+  linkDisplay?: EntityLinkDisplay;
 }) {
   if (field.code === 'code') {
     return (
@@ -309,6 +347,7 @@ function HeaderValue({
         fields={fields}
         inline
         wrap={wraps(field)}
+        linkDisplay={linkDisplay}
         lock={lockOf?.(shot.id)}
         {...cellProps(shot, field, 'header')}
       >
@@ -342,7 +381,9 @@ function ShotCard({
   lockOf,
   headerWrap = [],
   bodyWrap = [],
+  linkDisplay,
   showThumb = true,
+  thumbPlace = 'header',
   dragging = false,
   notice,
   onToggle,
@@ -369,8 +410,12 @@ function ShotCard({
   /** Fields that wrap in the header, and in the body; each place has its own list. */
   headerWrap?: string[];
   bodyWrap?: string[];
-  /** The thumbnail at the left of the header; the page can turn it off for cards and kanban cards. */
+  /** Icon / hyperlink options per multi-entity field in this view. */
+  linkDisplay?: Record<string, EntityLinkDisplay>;
+  /** The thumbnail on the card; the page can turn it off for cards and kanban cards. */
   showThumb?: boolean;
+  /** Where the thumbnail sits when shown: header (default) or body. */
+  thumbPlace?: 'header' | 'body';
   /** Being moved to another kanban column. */
   dragging?: boolean;
   /** Drawn over the whole card, such as the locked notice. */
@@ -386,6 +431,18 @@ function ShotCard({
   const wraps = (field: EffectiveField) => canWrap(field) && bodyWrap.includes(field.code);
   const headerWraps = (field: EffectiveField) => canWrap(field) && headerWrap.includes(field.code);
   const valueProps = { shot, direction, statusDisplay, format, fields, onOpen, cellProps, lockOf, wraps: headerWraps };
+  const thumbInHeader = showThumb && thumbPlace !== 'body';
+  const thumbInBody = showThumb && thumbPlace === 'body';
+  const thumb = (size: 'header' | 'body') => (
+    <span
+      className={size === 'header' ? 'block h-9 w-16 shrink-0 rounded-sm' : 'aspect-video w-full rounded-sm'}
+      style={{ background: placeholderThumb(shot.code) }}
+      role="img"
+      aria-label={`${shot.code} thumbnail`}
+      title={size === 'header' ? `${shot.code} thumbnail in the header` : `${shot.code} thumbnail in the body`}
+    />
+  );
+  const bodyOpen = open && (packed.length > 0 || thumbInBody);
   return (
     <article
       aria-selected={selected}
@@ -411,30 +468,23 @@ function ShotCard({
         >
           <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
         </button>
-        {showThumb && (
-          <span
-            className="hidden h-9 w-16 shrink-0 rounded-sm @[15rem]:block"
-            style={{ background: placeholderThumb(shot.code) }}
-            role="img"
-            aria-label={`${shot.code} thumbnail`}
-            title={`${shot.code} thumbnail`}
-          />
-        )}
+        {thumbInHeader && thumb('header')}
         <span className="flex w-4 shrink-0 justify-center">
           <RowTypeIcon icon="film" selected={selected} label={`Shot ${shot.code}`} />
         </span>
-        {lead && <HeaderValue field={lead} {...valueProps} />}
+        {lead && <HeaderValue field={lead} {...valueProps} linkDisplay={linkDisplay?.[lead.code]} />}
         {rest.length > 0 && (
           // Extra header fields share the right side; when they do not fit beside the code they wrap to a second line.
           <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
             {rest.map((field) => (
-              <HeaderValue key={field.code} field={field} {...valueProps} />
+              <HeaderValue key={field.code} field={field} {...valueProps} linkDisplay={linkDisplay?.[field.code]} />
             ))}
           </span>
         )}
       </div>
-      {open && packed.length > 0 && (
+      {bodyOpen && (
         <div className="flex flex-col gap-y-1 border-t border-line pt-2 text-sm">
+          {thumbInBody && thumb('body')}
           {packed.map((row, rowIndex) => (
             <div key={row.map((field) => field.code).join('-')} className="grid items-baseline gap-x-4" style={{ gridTemplateColumns: tracks[rowIndex] }}>
               {row.map((field) => (
@@ -453,6 +503,7 @@ function ShotCard({
                       onOpenShot={onOpen}
                       inline
                       wrap={wraps(field)}
+                      linkDisplay={linkDisplay?.[field.code]}
                       lock={lockOf?.(shot.id)}
                       {...cellProps(shot, field, 'body')}
                     />
@@ -497,7 +548,7 @@ function kanbanColumnsFor(field: EffectiveField, page: ShotsPage): KanbanColumn[
     return columns;
   }
   if (field.code === 'sequenceId') {
-    const projectId = page.page.query.filters.find((filter) => filter.field === 'projectId')?.value;
+    const projectId = flattenFilters(page.page.query).find((filter) => filter.field === 'projectId')?.value;
     return sequences
       .filter((seq) => seq.projectId === projectId)
       .map((seq) => ({ id: seq.id, label: seq.code, detail: seq.name, shots: shots.filter((shot) => shot.sequenceId === seq.id) }));
@@ -511,6 +562,20 @@ function kanbanColumnsFor(field: EffectiveField, page: ShotsPage): KanbanColumn[
   const blank = shots.filter((shot) => !valueOf(shot));
   if (blank.length) columns.push({ id: 'none', label: 'None', shots: blank });
   return columns;
+}
+
+/** Groups that still have shots in this column, with rows and counts trimmed to those shots. */
+function groupsInColumn(groups: ShotGroup[], columnIds: Set<string>): ShotGroup[] {
+  const clip = (group: ShotGroup): ShotGroup | null => {
+    if (group.children.length === 0) {
+      const rows = group.rows.filter((shot) => columnIds.has(shot.id));
+      return rows.length ? { ...group, rows } : null;
+    }
+    const children = group.children.map(clip).filter((child): child is ShotGroup => !!child);
+    if (!children.length) return null;
+    return { ...group, children, rows: children.flatMap((child) => child.rows) };
+  };
+  return groups.map(clip).filter((group): group is ShotGroup => !!group);
 }
 
 /**
@@ -535,7 +600,8 @@ function useKanbanMove({
 
   /** The gap under the pointer among the column's other cards, and where its hairline sits. */
   const landing = (list: HTMLElement, ids: string[], y: number) => {
-    const all = [...list.querySelectorAll<HTMLElement>(':scope > [data-shot-id]')];
+    // Descendants, not only direct children: grouping wraps cards in sections inside the list.
+    const all = [...list.querySelectorAll<HTMLElement>('[data-shot-id]')];
     const cards = all.filter((card) => !ids.includes(card.dataset.shotId!));
     const rects = cards.map((card) => card.getBoundingClientRect());
     let index = rects.findIndex((rect) => y < rect.top + rect.height / 2);
@@ -666,7 +732,10 @@ export function ShotKanbanView({
   onCommand,
   wrap = {},
   onToggleWrap,
+  linkDisplay,
   showThumb = true,
+  thumbPlace = 'header',
+  onAddFields,
 }: {
   direction: Direction;
   statusDisplay: StatusDisplay;
@@ -692,10 +761,16 @@ export function ShotKanbanView({
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
-  /** These cards show the thumbnail in their header. */
+  /** Icon / hyperlink options per multi-entity field in this view. */
+  linkDisplay?: Record<string, EntityLinkDisplay>;
+  /** These cards show the thumbnail. */
   showThumb?: boolean;
+  /** Where the thumbnail sits when shown. */
+  thumbPlace?: 'header' | 'body';
+  /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
+  onAddFields?: () => void;
 }) {
-  const { page, fieldByCode } = shotsPage;
+  const { page, fieldByCode, groups } = shotsPage;
   const choices = fieldChoices(shotsPage);
   const shown = (bodyFields ?? page.cardSettings?.expandedFields ?? []).filter((code) => choices.some((field) => field.code === code));
   const fields = shown.map(fieldByCode).filter((field): field is EffectiveField => !!field);
@@ -706,17 +781,20 @@ export function ShotKanbanView({
   const sortedIds = shotsPage.allShots.map((shot) => shot.id);
   const rank = [...cardOrder.filter((id) => sortedIds.includes(id)), ...sortedIds.filter((id) => !cardOrder.includes(id))];
   const rankOf = new Map(rank.map((id, index) => [id, index]));
+  const byRank = (a: Shot, b: Shot) => (rankOf.get(a.id) ?? 0) - (rankOf.get(b.id) ?? 0);
   const columns = kanbanColumnsFor(field, shotsPage).map((column) => ({
     ...column,
-    shots: [...column.shots].sort((a, b) => (rankOf.get(a.id) ?? 0) - (rankOf.get(b.id) ?? 0)),
+    shots: [...column.shots].sort(byRank),
   }));
   const visible = Math.min(Math.max(1, visibleColumns), Math.max(1, columns.length));
   const [start, setStart] = useState(0);
   const offset = Math.min(start, Math.max(0, columns.length - visible));
   const windowColumns = columns.slice(offset, offset + visible);
   const cardIds = shotsPage.allShots.map((shot) => shot.id);
-  const [openCards, toggleCard] = useOpenSet(cardIds, field.code);
-  const selection = useRowSelection(cardIds, [SELECTED_SHOT_ID], { drag: 'lasso' });
+  const layoutKey = `${field.code}\n${groupingResetKey(shotsPage.grouping)}`;
+  const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), layoutKey);
+  const [openCards, toggleCard] = useOpenSet(cardIds, layoutKey);
+  const selection = useRowSelection(cardIds, [], { drag: 'lasso' });
   const boardRef = useRef<HTMLDivElement>(null);
   const edit = useInlineEdit({ rootRef: boardRef, shots: shotsPage.allShots, lockOf, onEditShot, onToggleLock });
   const [cardWidth, setCardWidth] = useState(220);
@@ -775,7 +853,7 @@ export function ShotKanbanView({
     >
       {selection.lasso}
       {move.ghost}
-      <TotalsBar shotsPage={shotsPage} selection={selection} />
+      <TotalsBar shotsPage={shotsPage} selection={selection} onAddFields={onAddFields} />
       <div className="flex min-h-0 flex-1 items-stretch gap-1 p-3">
         {columns.length > visible && (
           <button
@@ -806,44 +884,81 @@ export function ShotKanbanView({
                 {column.detail && <span className="min-w-0 truncate text-fg-muted">{column.detail}</span>}
                 <span className="ml-auto shrink-0 text-xs text-fg-subtle">{column.shots.length}</span>
               </header>
+              {column.shots.length > 0 && summariesFor(shotsPage, column.shots, 'columns').length > 0 && (
+                <div className="flex flex-col gap-1 px-1 text-sm" aria-label={`${column.label} summaries`}>
+                  {summariesFor(shotsPage, column.shots, 'columns').map((s) => (
+                    <span key={s.field.code} className="flex min-w-0 items-center gap-1.5">
+                      <span className="shrink-0 text-xs text-fg-subtle">{s.field.label}</span>
+                      <SummaryValue summary={s} fill />
+                    </span>
+                  ))}
+                </div>
+              )}
               {/* Cards keep their full height; a column that runs out of room scrolls instead. */}
-              <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto [&>article]:shrink-0" data-kanban-list={column.id}>
+              <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto [&_article]:shrink-0" data-kanban-list={column.id}>
                 {move.indicator(column.id)}
                 {column.shots.length === 0 && <p className="px-1 text-sm text-fg-subtle">No shots</p>}
-                {column.shots.map((shot) => (
-                  <ShotCard
-                    key={shot.id}
-                    shot={shot}
-                    open={openCards.has(shot.id)}
-                    selected={selection.isSelected(shot.id)}
-                    direction={direction}
-                    statusDisplay={statusDisplay}
-                    format={formatsFor(formats, shot as unknown as Record<string, unknown>, shotsPage.fields)}
-                    headerFields={header}
-                    packed={packed}
-                    tracks={tracks}
-                    fields={shotsPage.fields}
-                    cellProps={edit.cellProps}
-                    lockOf={lockOf}
-                    headerWrap={wrap.kanbanHeader} bodyWrap={wrap.kanbanBody}
-                    showThumb={showThumb}
-                    notice={edit.lockedNotice(shot.id)}
-                    onDoubleClick={(event) => edit.onRecordDoubleClick(shot.id, event)}
-                    onToggle={(event) => toggleCard(shot.id, event, cardIds)}
-                    onOpen={onOpenShot}
-                    onSelect={(id, event) => {
-                      if (!move.takeClick()) selection.onRowClick(id, event);
-                    }}
-                    onMouseDown={selection.onRowMouseDown}
-                    dragging={move.isDragging(shot.id)}
-                    itemProps={{
-                      ...selection.itemProps(shot.id),
-                      // Pressing a card and dragging moves it to another column, instead of drawing a selection box.
-                      onPointerDown: (event: React.PointerEvent<HTMLElement>) => onEditShot && move.startDrag(shot.id, event),
-                      title: onEditShot ? 'Drag to another column to change it' : undefined,
-                    }}
-                  />
-                ))}
+                {(groups.length === 0
+                  ? [{ id: 'all', label: '', detail: '', depth: 0, rows: column.shots, children: [] } satisfies ShotGroup]
+                  : groupsInColumn(groups, new Set(column.shots.map((shot) => shot.id)))
+                ).map(function renderGroup(group) {
+                  const leaf = group.children.length === 0;
+                  const shotsHere = leaf ? [...group.rows].sort(byRank) : [];
+                  return (
+                    <section key={group.id} className="flex flex-col gap-2">
+                      {group.id !== 'all' && (
+                        <GroupHeader
+                          group={group}
+                          shotsPage={shotsPage}
+                          expanded={openGroups.has(group.id)}
+                          onToggle={(event) => toggleGroup(group.id, event, idsAtDepth(groups, group.depth))}
+                        />
+                      )}
+                      {(group.id === 'all' || openGroups.has(group.id)) &&
+                        (leaf ? (
+                          shotsHere.map((shot) => (
+                            <ShotCard
+                              key={shot.id}
+                              shot={shot}
+                              open={openCards.has(shot.id)}
+                              selected={selection.isSelected(shot.id)}
+                              direction={direction}
+                              statusDisplay={statusDisplay}
+                              format={formatsFor(formats, shot as unknown as Record<string, unknown>, shotsPage.fields)}
+                              headerFields={header}
+                              packed={packed}
+                              tracks={tracks}
+                              fields={shotsPage.fields}
+                              cellProps={edit.cellProps}
+                              lockOf={lockOf}
+                              headerWrap={wrap.kanbanHeader}
+                              bodyWrap={wrap.kanbanBody}
+                              linkDisplay={linkDisplay}
+                              showThumb={showThumb}
+                              thumbPlace={thumbPlace}
+                              notice={edit.lockedNotice(shot.id)}
+                              onDoubleClick={(event) => edit.onRecordDoubleClick(shot.id, event)}
+                              onToggle={(event) => toggleCard(shot.id, event, cardIds)}
+                              onOpen={onOpenShot}
+                              onSelect={(id, event) => {
+                                if (!move.takeClick()) selection.onRowClick(id, event);
+                              }}
+                              onMouseDown={selection.onRowMouseDown}
+                              dragging={move.isDragging(shot.id)}
+                              itemProps={{
+                                ...selection.itemProps(shot.id),
+                                // Pressing a card and dragging moves it to another column, instead of drawing a selection box.
+                                onPointerDown: (event: React.PointerEvent<HTMLElement>) => onEditShot && move.startDrag(shot.id, event),
+                                title: onEditShot ? 'Drag to another column to change it' : undefined,
+                              }}
+                            />
+                          ))
+                        ) : (
+                          <div className="flex flex-col gap-2">{group.children.map(renderGroup)}</div>
+                        ))}
+                    </section>
+                  );
+                })}
               </div>
             </section>
           ))}
@@ -896,6 +1011,8 @@ export function ShotThumbsView({
   onCommand,
   wrap = {},
   onToggleWrap,
+  linkDisplay,
+  onAddFields,
 }: {
   direction: Direction;
   statusDisplay: StatusDisplay;
@@ -919,6 +1036,10 @@ export function ShotThumbsView({
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
+  /** Icon / hyperlink options per multi-entity field in this view. */
+  linkDisplay?: Record<string, EntityLinkDisplay>;
+  /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
+  onAddFields?: () => void;
 }) {
   const { groups, fieldByCode } = shotsPage;
   const choices = fieldChoices(shotsPage);
@@ -928,9 +1049,9 @@ export function ShotThumbsView({
   const insideRoom = Math.max(48, size - 12);
   const belowFirst = Math.max(48, size - 24);
   const belowRest = Math.max(48, size - 4);
-  const groupKey = allGroupIds(groups).join('\n');
-  const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), groupKey);
-  const selection = useRowSelection(shotsPage.allShots.map((s) => s.id), [SELECTED_SHOT_ID], { drag: 'lasso' });
+  const layoutKey = groupingResetKey(shotsPage.grouping);
+  const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), layoutKey);
+  const selection = useRowSelection(shotsPage.allShots.map((s) => s.id), [], { drag: 'lasso' });
   const [menu, setMenu] = useState<{ x: number; y: number; shots: Shot[]; zone: Zone } | null>(null);
   const wallRef = useRef<HTMLDivElement>(null);
   const edit = useInlineEdit({ rootRef: wallRef, shots: shotsPage.allShots, lockOf, onEditShot, onToggleLock });
@@ -957,7 +1078,7 @@ export function ShotThumbsView({
       }}
     >
       {selection.lasso}
-      <TotalsBar shotsPage={shotsPage} selection={selection} />
+      <TotalsBar shotsPage={shotsPage} selection={selection} onAddFields={onAddFields} />
       <div className="flex flex-col gap-3 p-3">
         {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: shotsPage.allShots, children: [] } satisfies ShotGroup] : groups).map(function renderGroup(group) {
           const leaf = group.children.length === 0;
@@ -1012,11 +1133,19 @@ export function ShotThumbsView({
                                     className={`min-w-0 rounded-sm bg-surface-sunken/80 px-1 text-left font-mono text-xs tabular-nums text-fg ${wrapsInside(field) ? 'whitespace-normal break-words' : insideLayout.clips.get(field.code) ? 'truncate' : 'whitespace-nowrap'} ${formatClass(format.cells[field.code])}`}
                                     style={styleCss(format.cells[field.code])}
                                   >
-                                    {field.code === 'locked'
-                                      ? lockText(lockOf?.(shot.id))
-                                      : field.code === 'totalFrames' && !field.display
-                                        ? `${shotCellText(field, shot, statusDisplay, shotsPage.fields)}f`
-                                        : shotCellText(field, shot, statusDisplay, shotsPage.fields)}
+                                    {field.code === 'locked' ? (
+                                      lockText(lockOf?.(shot.id))
+                                    ) : (
+                                      <ShotCell
+                                        field={field}
+                                        shot={shot}
+                                        direction={direction}
+                                        statusDisplay={statusDisplay}
+                                        fields={shotsPage.fields}
+                                        wrap={wrapsInside(field)}
+                                        linkDisplay={linkDisplay?.[field.code]}
+                                      />
+                                    )}
                                   </span>
                                 ))}
                               </span>
@@ -1038,10 +1167,40 @@ export function ShotThumbsView({
                             )}
                             {rowIndex === 0 ? (
                               <span className="grid min-w-0 items-center gap-x-2" style={{ gridTemplateColumns: belowLayout.tracks[0] }}>
-                                {row.map((field) => thumbField(field, shot, direction, statusDisplay, format, belowLayout.clips, onOpenShot, edit.cellProps, lockOf, shotsPage.fields, wrapsBelow(field)))}
+                                {row.map((field) =>
+                                  thumbField(
+                                    field,
+                                    shot,
+                                    direction,
+                                    statusDisplay,
+                                    format,
+                                    belowLayout.clips,
+                                    onOpenShot,
+                                    edit.cellProps,
+                                    lockOf,
+                                    shotsPage.fields,
+                                    wrapsBelow(field),
+                                    linkDisplay?.[field.code],
+                                  ),
+                                )}
                               </span>
                             ) : (
-                              row.map((field) => thumbField(field, shot, direction, statusDisplay, format, belowLayout.clips, onOpenShot, edit.cellProps, lockOf, shotsPage.fields, wrapsBelow(field)))
+                              row.map((field) =>
+                                thumbField(
+                                  field,
+                                  shot,
+                                  direction,
+                                  statusDisplay,
+                                  format,
+                                  belowLayout.clips,
+                                  onOpenShot,
+                                  edit.cellProps,
+                                  lockOf,
+                                  shotsPage.fields,
+                                  wrapsBelow(field),
+                                  linkDisplay?.[field.code],
+                                ),
+                              )
                             )}
                           </span>
                         ))}
@@ -1156,6 +1315,7 @@ function thumbField(
   lockOf: LockOf | undefined,
   fields: EffectiveField[],
   wrap: boolean,
+  linkDisplay?: EntityLinkDisplay,
 ) {
   const clip = wrap ? 'whitespace-normal break-words' : clips.get(field.code) ? 'truncate' : 'whitespace-nowrap';
   const value =
@@ -1169,12 +1329,19 @@ function thumbField(
       </button>
     ) : (
       <span className={`min-w-0 text-left ${clip} ${formatClass(format.cells[field.code])}`} style={styleCss(format.cells[field.code])}>
-        <EditableShotCell field={field} shot={shot} direction={direction} statusDisplay={statusDisplay} fields={fields} inline wrap={wrap} lock={lockOf?.(shot.id)} {...cellProps(shot, field, 'below')}>
-          {field.code === 'status' ? (
-            <StatusPill code={shot.status} pillStyle={direction.pillStyle} display={statusDisplay} />
-          ) : field.code === 'locked' ? undefined : (
-            <span className={`min-w-0 ${clip}`}>{shotCellText(field, shot, statusDisplay, fields)}</span>
-          )}
+        <EditableShotCell
+          field={field}
+          shot={shot}
+          direction={direction}
+          statusDisplay={statusDisplay}
+          fields={fields}
+          inline
+          wrap={wrap}
+          linkDisplay={linkDisplay}
+          lock={lockOf?.(shot.id)}
+          {...cellProps(shot, field, 'below')}
+        >
+          {field.code === 'status' ? <StatusPill code={shot.status} pillStyle={direction.pillStyle} display={statusDisplay} /> : undefined}
         </EditableShotCell>
       </span>
     );

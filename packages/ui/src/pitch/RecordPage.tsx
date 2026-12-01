@@ -1,4 +1,4 @@
-import type { EffectiveField, GroupLevel, TableView } from '@sgp/mock-data';
+import { statusValues, type EffectiveField, type GroupLevel, type TableView } from '@sgp/mock-data';
 import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { placeholderThumb } from './color';
 import { nextSort, SortArrow, trackWidth, useColumnLayout } from './columns';
@@ -7,10 +7,11 @@ import { Gantt, GanttZoomSlider, type GanttColumn, type GanttRow } from './Gantt
 import { GroupDialog, type GroupField } from './GroupDialog';
 import { ColumnMenu } from './ColumnMenu';
 import { ConfigureFieldDialog, ManageFieldsDialog } from './ManageFieldsDialog';
-import { allGroupIds, groupByLevels, groupingLabel, idsAtDepth, useOpenSet, type DataGroup, type GroupBucket } from './grouping';
+import { allGroupIds, groupByLevels, groupingLabel, groupingResetKey, idsAtDepth, useOpenSet, type DataGroup, type GroupBucket } from './grouping';
 import { Icon } from './Icon';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
-import { AddButton, CardColumnsPicker, clampColumns, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
+import { StatusPill } from './StatusPill';
+import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
 
 export interface RecordColumn<T> {
   key: string;
@@ -176,7 +177,8 @@ function RecordTable<T>({
       setOrder(next);
       onColumnKeys?.(next);
     },
-    onWidth: (key, width) => setWidths((w) => ({ ...w, [key]: width })),
+    onWidth: (key, width, pinned) => setWidths((w) => ({ ...w, ...pinned, [key]: width })),
+    flexible: columns.filter((c) => trackWidth(widths, c.key, c.width).includes('fr')).map((c) => c.key),
   });
   return (
     <div className="min-w-0 flex-1 overflow-auto bg-surface" {...selection.containerProps}>
@@ -304,57 +306,60 @@ function SelectionBar<T>({ spec, selection }: { spec: RecordSpec<T>; selection: 
   );
 }
 
+/** One record as a card: the default card (media, title, status, fields) or the spec's own. Shared by Cards and Kanban. */
+function recordCard<T>(spec: RecordSpec<T>, row: T, selection: ReturnType<typeof useRowSelection>) {
+  const id = spec.rowId(row);
+  const selected = selection.isSelected(id);
+  const select = {
+    'aria-selected': selected,
+    onClick: (event: MouseEvent) => selection.onRowClick(id, event),
+    onMouseDown: selection.onRowMouseDown,
+    ...selection.itemProps(id),
+    onDoubleClick: spec.onOpen ? () => spec.onOpen!(row) : undefined,
+  };
+  const icon = <RowTypeIcon icon={spec.icon} selected={selected} label={spec.noun} />;
+  return spec.card.render ? (
+    <div key={id} {...select} className={`flex min-w-0 cursor-default gap-1.5 rounded-lg ${selected ? 'bg-row-selected ring-1 ring-accent' : ''}`}>
+      <span className="mt-2 flex w-5 shrink-0 justify-center">{icon}</span>
+      <div className="min-w-0 flex-1">{spec.card.render(row)}</div>
+    </div>
+  ) : (
+    <article
+      key={id}
+      {...select}
+      className={`@container flex min-w-0 shrink-0 cursor-default flex-col gap-2 overflow-hidden rounded-lg border p-2 ${
+        selected ? 'border-accent bg-row-selected' : 'border-line bg-surface-raised hover:border-line-strong'
+      }`}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        {spec.card.media && (
+          <span className="hidden h-9 w-16 shrink-0 rounded-sm @[15rem]:block" style={{ background: placeholderThumb(spec.card.media(row)) }} />
+        )}
+        <span className="flex w-4 shrink-0 justify-center">{icon}</span>
+        <span className="min-w-0 truncate font-medium">{spec.card.title?.(row)}</span>
+        {spec.card.status && <span className="ml-auto shrink-0">{spec.card.status(row)}</span>}
+      </div>
+      {spec.card.fields && (
+        <dl className="grid grid-cols-1 gap-x-3 gap-y-0.5 border-t border-line pt-2 text-sm @[17rem]:grid-cols-[6.5rem_minmax(0,1fr)] @[17rem]:gap-y-1">
+          {spec.card.fields.map((f) => (
+            <div key={f.label} className="contents">
+              <dt className="text-xs text-fg-subtle @[17rem]:text-sm">{f.label}</dt>
+              <dd className="mb-1 flex min-w-0 items-center overflow-hidden @[17rem]:mb-0">{f.render(row)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </article>
+  );
+}
+
 export function RecordCards<T>({ spec, columns, grouping = [] }: { spec: RecordSpec<T>; columns: number; grouping?: GroupLevel[] }) {
   const selection = useRowSelection(spec.rows.map(spec.rowId), [], { drag: 'lasso' });
   const groups = spec.group && grouping.length ? groupByLevels(spec.rows, grouping, spec.group.value) : null;
-  const [open, toggle] = useOpenSet(groups ? allGroupIds(groups) : [], grouping.map((level) => `${level.field}:${level.direction}`).join('\n') || 'flat');
+  const [open, toggle] = useOpenSet(groups ? allGroupIds(groups) : [], groupingResetKey(grouping));
   const cardsOf = (rows: T[]) => (
     <div className="grid items-start gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-      {rows.map((row) => {
-        const id = spec.rowId(row);
-        const selected = selection.isSelected(id);
-        const select = {
-          'aria-selected': selected,
-          onClick: (event: MouseEvent) => selection.onRowClick(id, event),
-          onMouseDown: selection.onRowMouseDown,
-          ...selection.itemProps(id),
-          onDoubleClick: spec.onOpen ? () => spec.onOpen!(row) : undefined,
-        };
-        const icon = <RowTypeIcon icon={spec.icon} selected={selected} label={spec.noun} />;
-        return spec.card.render ? (
-          <div key={id} {...select} className={`flex min-w-0 cursor-default gap-1.5 rounded-lg ${selected ? 'bg-row-selected ring-1 ring-accent' : ''}`}>
-            <span className="mt-2 flex w-5 shrink-0 justify-center">{icon}</span>
-            <div className="min-w-0 flex-1">{spec.card.render(row)}</div>
-          </div>
-        ) : (
-          <article
-            key={id}
-            {...select}
-            className={`@container flex min-w-0 cursor-default flex-col gap-2 overflow-hidden rounded-lg border p-2 ${
-              selected ? 'border-accent bg-row-selected' : 'border-line bg-surface-raised hover:border-line-strong'
-            }`}
-          >
-            <div className="flex min-w-0 items-center gap-2">
-              {spec.card.media && (
-                <span className="hidden h-9 w-16 shrink-0 rounded-sm @[15rem]:block" style={{ background: placeholderThumb(spec.card.media(row)) }} />
-              )}
-              <span className="flex w-4 shrink-0 justify-center">{icon}</span>
-              <span className="min-w-0 truncate font-medium">{spec.card.title?.(row)}</span>
-              {spec.card.status && <span className="ml-auto shrink-0">{spec.card.status(row)}</span>}
-            </div>
-            {spec.card.fields && (
-              <dl className="grid grid-cols-1 gap-x-3 gap-y-0.5 border-t border-line pt-2 text-sm @[17rem]:grid-cols-[6.5rem_minmax(0,1fr)] @[17rem]:gap-y-1">
-                {spec.card.fields.map((f) => (
-                  <div key={f.label} className="contents">
-                    <dt className="text-xs text-fg-subtle @[17rem]:text-sm">{f.label}</dt>
-                    <dd className="mb-1 flex min-w-0 items-center overflow-hidden @[17rem]:mb-0">{f.render(row)}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </article>
-        );
-      })}
+      {rows.map((row) => recordCard(spec, row, selection))}
     </div>
   );
   return (
@@ -372,10 +377,133 @@ export function RecordCards<T>({ spec, columns, grouping = [] }: { spec: RecordS
   );
 }
 
+/** Which field makes the Kanban columns. */
+export function KanbanFieldSelect({ fields, value, onChange }: { fields: GroupField[]; value: string; onChange: (code: string) => void }) {
+  const label = fields.find((field) => field.code === value)?.label ?? value;
+  return (
+    <select
+      aria-label="Kanban field"
+      title={`Kanban columns are one per ${label}. Pick another field to make the columns from it.`}
+      className="mr-2 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none"
+      style={rowHeight}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {fields.map((field) => (
+        <option key={field.code} value={field.code}>
+          {field.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** The Kanban field a page opens on: Status when the records have one, else the first field they group by. */
+export function defaultKanbanField<T>(spec: RecordSpec<T>, wanted?: string) {
+  const fields = spec.group?.fields ?? [];
+  if (wanted && fields.some((field) => field.code === wanted)) return wanted;
+  return fields.find((field) => field.code === 'status')?.code ?? fields[0]?.code ?? '';
+}
+
+/**
+ * Kanban for any records: one column per value of `field` (a field the records group by), each holding the same cards
+ * as Cards view. Grouping stacks the cards inside every column. Arrows page through columns when there are more than fit.
+ */
+export function RecordKanban<T>({
+  spec,
+  field,
+  visibleColumns,
+  direction,
+  grouping = [],
+}: {
+  spec: RecordSpec<T>;
+  field: string;
+  visibleColumns: number;
+  direction: Direction;
+  grouping?: GroupLevel[];
+}) {
+  const selection = useRowSelection(spec.rows.map(spec.rowId), [], { drag: 'lasso' });
+  const value = spec.group?.value;
+  const buckets = new Map<string, { bucket: GroupBucket; rows: T[] }>();
+  for (const row of spec.rows) {
+    const bucket = value && field ? value(row, field) : { key: 'all', label: `All ${spec.plural}`, detail: '', sort: 0 };
+    const entry = buckets.get(bucket.key) ?? { bucket, rows: [] };
+    entry.rows.push(row);
+    buckets.set(bucket.key, entry);
+  }
+  const columns = [...buckets.values()].sort((a, b) =>
+    typeof a.bucket.sort === 'number' && typeof b.bucket.sort === 'number'
+      ? a.bucket.sort - b.bucket.sort
+      : String(a.bucket.sort).localeCompare(String(b.bucket.sort)),
+  );
+  const allGroups = value && grouping.length ? groupByLevels(spec.rows, grouping, value) : null;
+  const [open, toggle] = useOpenSet(allGroups ? allGroupIds(allGroups) : [], `${field}\n${groupingResetKey(grouping)}`);
+  const visible = Math.min(Math.max(1, visibleColumns), Math.max(1, columns.length));
+  const [start, setStart] = useState(0);
+  const offset = Math.min(start, Math.max(0, columns.length - visible));
+  const nudge = (delta: number) => setStart(Math.min(Math.max(0, columns.length - visible), offset + delta));
+  const fieldLabel = spec.group?.fields.find((item) => item.code === field)?.label ?? field;
+  const arrow = (side: 'earlier' | 'later') => {
+    const enabled = side === 'earlier' ? offset > 0 : offset + visible < columns.length;
+    return (
+      <button
+        className="flex w-7 shrink-0 items-center justify-center rounded-md border border-line text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40"
+        aria-label={side === 'earlier' ? 'Show earlier columns' : 'Show later columns'}
+        title={
+          enabled
+            ? `Show ${side} ${fieldLabel} columns`
+            : `No ${side} columns: the ${side === 'earlier' ? 'first' : 'last'} ${fieldLabel} column is showing`
+        }
+        disabled={!enabled}
+        onClick={() => nudge(side === 'earlier' ? -1 : 1)}
+      >
+        <Icon name={side === 'earlier' ? 'chevron-left' : 'chevron-right'} />
+      </button>
+    );
+  };
+  const cardsOf = (rows: T[]) => <div className="flex flex-col gap-2">{rows.map((row) => recordCard(spec, row, selection))}</div>;
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface" {...selection.containerProps}>
+      {selection.lasso}
+      <SelectionBar spec={spec} selection={selection} />
+      <div className="flex min-h-0 flex-1 items-stretch gap-1 p-3">
+        {columns.length > visible && arrow('earlier')}
+        <div className="grid min-h-0 min-w-0 flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${visible}, minmax(0, 1fr))` }}>
+          {columns.slice(offset, offset + visible).map(({ bucket, rows }) => {
+            const groups = value && grouping.length ? groupByLevels(rows, grouping, value) : null;
+            const status = field === 'status' && statusValues.some((item) => item.code === bucket.key);
+            return (
+              <section key={bucket.key} className="flex min-h-0 min-w-0 flex-col gap-2 rounded-md bg-surface-sunken p-2" aria-label={bucket.label}>
+                <header className="flex items-center gap-2 px-1 text-sm">
+                  {status ? (
+                    <StatusPill code={bucket.key} pillStyle={direction.pillStyle} display="long" />
+                  ) : (
+                    <span className="min-w-0 truncate font-semibold">{bucket.label}</span>
+                  )}
+                  {bucket.detail && <span className="min-w-0 truncate text-fg-muted">{bucket.detail}</span>}
+                  <span className="ml-auto shrink-0 text-xs text-fg-subtle">{rows.length}</span>
+                </header>
+                <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+                  {groups ? (
+                    <GroupSections groups={groups} root={groups} noun={spec.noun} plural={spec.plural} open={open} toggle={toggle} leaf={cardsOf} />
+                  ) : (
+                    cardsOf(rows)
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+        {columns.length > visible && arrow('later')}
+      </div>
+    </div>
+  );
+}
+
 export function RecordThumbs<T>({ spec, size, grouping = [] }: { spec: RecordSpec<T>; size: number; grouping?: GroupLevel[] }) {
   const selection = useRowSelection(spec.rows.map(spec.rowId), [], { drag: 'lasso' });
   const groups = spec.group && grouping.length ? groupByLevels(spec.rows, grouping, spec.group.value) : null;
-  const [open, toggle] = useOpenSet(groups ? allGroupIds(groups) : [], grouping.map((level) => `${level.field}:${level.direction}`).join('\n') || 'flat');
+  const [open, toggle] = useOpenSet(groups ? allGroupIds(groups) : [], groupingResetKey(grouping));
   const thumbsOf = (rows: T[]) => (
     <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, ${size}px)` }}>
       {rows.map((row) => {
@@ -453,6 +581,8 @@ export function RecordPage<T>({
   const [view, setView] = useState<TableView>(spec.defaultView);
   const [columns, setColumns] = useState(spec.card.columns ?? 3);
   const [thumbSize, setThumbSize] = useState(192);
+  const [kanbanField, setKanbanField] = useState(() => defaultKanbanField(spec));
+  const [kanbanColumns, setKanbanColumns] = useState(4);
   const [zoom, setZoom] = useState(spec.gantt?.zoom ?? 25);
   const [ownGrouping, setOwnGrouping] = useState<GroupLevel[]>(spec.group?.initial ?? []);
   const grouping = groupingProp ?? ownGrouping;
@@ -474,7 +604,7 @@ export function RecordPage<T>({
   const groups = spec.group && grouping.length ? groupByLevels(spec.rows, grouping, spec.group.value) : null;
   const [openGroups, toggleGroup] = useOpenSet(
     groups ? allGroupIds(groups) : [],
-    grouping.map((level) => `${level.field}:${level.direction}`).join('\n') || 'flat',
+    groupingResetKey(grouping),
   );
 
   const controls =
@@ -482,6 +612,17 @@ export function RecordPage<T>({
       <ThumbSizeSlider size={thumbSize} onSize={setThumbSize} />
     ) : view === 'card' ? (
       <CardColumnsPicker columns={columns} onStep={(d) => setColumns((c) => clampColumns(c + d))} />
+    ) : view === 'kanban' ? (
+      <>
+        <KanbanFieldSelect fields={spec.group?.fields ?? []} value={kanbanField} onChange={setKanbanField} />
+        <CardColumnsPicker
+          columns={kanbanColumns}
+          min={KANBAN_COLUMNS.min}
+          max={KANBAN_COLUMNS.max}
+          countLabel="Kanban columns"
+          onStep={(delta) => setKanbanColumns((n) => clampKanbanColumns(n + delta))}
+        />
+      </>
     ) : view === 'gantt' ? (
       <GanttZoomSlider zoom={zoom} onZoom={setZoom} />
     ) : null;
@@ -504,6 +645,8 @@ export function RecordPage<T>({
   }
   else if (view === 'card') body = <RecordCards spec={spec} columns={columns} grouping={grouping} />;
   else if (view === 'thumb') body = <RecordThumbs spec={spec} size={thumbSize} grouping={grouping} />;
+  else if (view === 'kanban')
+    body = <RecordKanban spec={spec} field={kanbanField} visibleColumns={kanbanColumns} direction={direction} grouping={grouping} />;
   else if (spec.gantt && 'render' in spec.gantt) {
     body = spec.gantt.render(zoom, ganttSeparate ? taskGrouping : grouping, (event, column) =>
       setHeaderMenu({ x: event.clientX, y: event.clientY, key: column.key, label: column.label }),

@@ -1,14 +1,23 @@
-import type { ConditionalFormat, EffectiveField, GroupLevel, NumberDisplay, Shot, StatusDisplay } from '@sgp/mock-data';
+import {
+  tables,
+  type ConditionalFormat,
+  type EffectiveField,
+  type EntityLinkDisplay,
+  type GroupLevel,
+  type NumberDisplay,
+  type Shot,
+  type StatusDisplay,
+} from '@sgp/mock-data';
 import { formatNumber } from './numberDisplay';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { CellEditor, choiceKind, choiceOptions, choiceValue, commitField, fieldEditable, fieldEditText } from './cellEdit';
 import { ChoiceEditor } from './ChoiceEditor';
 import { onShotSurfaceContextMenu } from './recordActions';
 import { placeholderThumb } from './color';
-import { SortArrow, trackWidth, useColumnLayout } from './columns';
+import { AddFieldsButton, SortArrow, trackWidth, useColumnLayout } from './columns';
 import { formatClass, formatsFor, kindOf, styleCss } from './conditionalFormat';
 import { calculateField, formulaText } from './formulaValue';
-import { allGroupIds, idsAtDepth, useOpenSet } from './grouping';
+import { allGroupIds, groupingResetKey, idsAtDepth, useOpenSet } from './grouping';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
@@ -17,17 +26,18 @@ import { useToast } from './Toast';
 import { FitList } from './FitList';
 import { canWrap } from './wrap';
 import { PersonChip } from './people';
+import { useRecordNav } from './recordNav';
 import {
-  assetNameList,
+  linkedNameList,
+  linkedTable,
+  linkIdsOf,
   shotCellText,
   formatDate,
   getShotsPage,
-  SELECTED_SHOT_ID,
-  summariesFor,
-  SUMMARY_LABEL,
   type ShotGroup,
   type ShotsPage,
 } from './shotsPage';
+import { summariesFor, summaryShowsIn, type SummaryPlace, type SummaryResult } from './summaries';
 
 /** Default thumbnail column width; widening the column enlarges the thumbnail, and the rows grow to keep it 16:9. */
 const THUMB_COLUMN = '3.5rem';
@@ -42,9 +52,96 @@ const COLUMN_WIDTH: Record<string, string> = {
   dueDate: '7rem',
   animationDue: '7.5rem',
   assetIds: '11rem',
+  taskIds: '14rem',
   locked: '7.5rem',
 };
 const STATUS_WIDTH: Record<StatusDisplay, string> = { long: '8.5rem', short: '5rem', icon: '4rem' };
+
+const PREVIEW_ONLY = 'Links open from the page, not from this preview.';
+
+export function MultiLinkCell({
+  field,
+  ids,
+  names,
+  wrap,
+  linkDisplay,
+  owner,
+}: {
+  field: EffectiveField;
+  ids: string[];
+  names: string[];
+  wrap: boolean;
+  linkDisplay?: EntityLinkDisplay;
+  /** The record that holds the links, named on the list page a count opens ("Tasks linked to 010_0010"). */
+  owner: string;
+}) {
+  const nav = useRecordNav();
+  if (linkDisplay?.countOnly && field.type === 'multi-entity') {
+    if (ids.length === 0) return null;
+    const noun = field.label;
+    return (
+      <button
+        type="button"
+        className="truncate text-left text-accent hover:underline"
+        title={`${ids.length} linked in ${noun}: ${names.join(', ')}. ${nav ? 'Click to open them as a list.' : PREVIEW_ONLY}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          nav?.openLinked({ field, ids, owner });
+        }}
+      >
+        {ids.length} {noun}
+      </button>
+    );
+  }
+  const showIcon = !!linkDisplay?.icon;
+  const showLink = !!linkDisplay?.hyperlink;
+  if (!showIcon && !showLink) {
+    return wrap ? (
+      <span className="min-w-0 whitespace-normal break-words">{names.join(', ')}</span>
+    ) : (
+      <FitList names={names} />
+    );
+  }
+  return (
+    <span
+      className={`flex min-w-0 items-center gap-x-1 ${wrap ? 'flex-wrap whitespace-normal' : 'truncate'}`}
+      title={names.join(', ')}
+    >
+      {ids.map((id, index) => {
+        const name = names[index] ?? id;
+        const table = tables.find((item) => item.code === linkedTable(field, id));
+        const iconName = table?.icon ?? 'box';
+        const label = showLink ? (
+          <button
+            type="button"
+            className="text-accent hover:underline"
+            title={nav ? `Open ${name} (${table?.label ?? 'linked record'}) on its own page.` : `${name}. ${PREVIEW_ONLY}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              const target = linkedTable(field, id);
+              if (target) nav?.openRecord(target, id);
+            }}
+          >
+            {name}
+          </button>
+        ) : (
+          <span>{name}</span>
+        );
+        return (
+          <span key={id} className="inline-flex max-w-full items-center gap-1">
+            {showIcon && (
+              <span className="flex shrink-0" title={`${name} is a record in ${table?.label ?? 'another table'}`}>
+                <Icon name={iconName} size={12} className="text-fg-subtle" />
+              </span>
+            )}
+            {label}
+            {index < ids.length - 1 && <span className="text-fg-subtle">,</span>}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
 
 export function ShotCell({
   field,
@@ -54,6 +151,7 @@ export function ShotCell({
   onOpenShot,
   fields,
   wrap = false,
+  linkDisplay,
 }: {
   field: EffectiveField;
   shot: Shot;
@@ -64,6 +162,8 @@ export function ShotCell({
   fields?: EffectiveField[];
   /** The whole value shows over several lines (a view setting for text and multi-link fields). */
   wrap?: boolean;
+  /** Icon / hyperlink options for multi-entity fields in this view. */
+  linkDisplay?: EntityLinkDisplay;
 }) {
   if (field.type === 'calculated') {
     const value = calculateField(field, shot as unknown as Record<string, unknown>, fields ?? [field]);
@@ -103,14 +203,15 @@ export function ShotCell({
       return <span className="tabular-nums">{formatDate(shot.dueDate, field.dateFormat)}</span>;
     case 'animationDue':
       return <span className="tabular-nums">{formatDate(shot.animationDue, field.dateFormat)}</span>;
-    case 'assetIds':
-      return wrap ? (
-        <span className="min-w-0 whitespace-normal break-words">{assetNameList(shot.assetIds).join(', ')}</span>
-      ) : (
-        <FitList names={assetNameList(shot.assetIds)} />
-      );
     default: {
+      if (field.type === 'multi-entity') {
+        const ids = linkIdsOf(shot, field);
+        return <MultiLinkCell field={field} ids={ids} names={linkedNameList(field, ids)} wrap={wrap} linkDisplay={linkDisplay} owner={shot.code} />;
+      }
       const raw = shot[field.code as keyof Shot];
+      if (field.type === 'entity' && typeof raw === 'string' && raw && (linkDisplay?.icon || linkDisplay?.hyperlink)) {
+        return <MultiLinkCell field={field} ids={[raw]} names={linkedNameList(field, [raw])} wrap={wrap} linkDisplay={linkDisplay} owner={shot.code} />;
+      }
       if (field.type === 'user' && typeof raw === 'string' && raw) return <PersonChip personId={raw} />;
       return (
         <span className={`${wrap ? 'min-w-0 whitespace-normal break-words' : 'truncate'} ${field.type === 'date' ? 'tabular-nums' : ''}`}>
@@ -136,13 +237,27 @@ function DisplayedNumber({ value, display }: { value: number; display: NumberDis
   return <span className="tabular-nums">{text}</span>;
 }
 
-export function SummaryValue({ kind, value, display }: { kind: keyof typeof SUMMARY_LABEL; value: number; display?: NumberDisplay }) {
-  return (
-    <span className="flex items-baseline gap-1.5">
-      <span className="text-xs text-fg-subtle">{SUMMARY_LABEL[kind]}</span>
-      <span className="font-mono text-xs font-semibold tabular-nums">
-        {display && kind !== 'count' ? formatNumber(value, display) : value.toLocaleString('en-US')}
+/** One summary: its short name and value, or for a status breakdown a bar in the status colors. Hover for the working. */
+export function SummaryValue({ summary, fill = false }: { summary: SummaryResult; fill?: boolean }) {
+  if (summary.segments) {
+    const total = summary.segments.reduce((sum, segment) => sum + segment.count, 0);
+    return (
+      <span
+        className={`flex h-1.5 overflow-hidden rounded-full bg-line ${fill ? 'w-full' : 'w-24'}`}
+        role="img"
+        aria-label={summary.title}
+        title={summary.title}
+      >
+        {summary.segments.map((segment) => (
+          <span key={segment.code} className="h-full" style={{ width: `${(segment.count / Math.max(total, 1)) * 100}%`, background: segment.color }} />
+        ))}
       </span>
+    );
+  }
+  return (
+    <span className={`flex items-baseline gap-1.5 ${fill ? 'min-w-0' : 'shrink-0'}`} title={summary.title}>
+      {summary.short && <span className={`text-xs text-fg-subtle ${fill ? 'min-w-0 shrink-[1000] truncate' : 'shrink-0'}`}>{summary.short}</span>}
+      <span className={`font-mono text-xs font-semibold tabular-nums ${fill ? 'min-w-0 truncate' : 'whitespace-nowrap'}`}>{summary.text}</span>
     </span>
   );
 }
@@ -355,6 +470,7 @@ export function EditableShotCell({
   alignEnd = false,
   inline = false,
   wrap = false,
+  linkDisplay,
   lock,
   children,
   slot = 'cell',
@@ -374,6 +490,7 @@ export function EditableShotCell({
   inline?: boolean;
   /** The view wraps this field: the whole value shows over several lines. */
   wrap?: boolean;
+  linkDisplay?: EntityLinkDisplay;
   /** The record's lock, shown when this is the Locked field. */
   lock?: LockState;
   /** Replaces the plain value, for example a status pill that changes with the card's width. */
@@ -399,7 +516,18 @@ export function EditableShotCell({
     field.code === 'locked' ? (
       <LockValue state={lock ?? 'open'} />
     ) : (
-      children ?? <ShotCell field={field} shot={shot} direction={direction} statusDisplay={statusDisplay} onOpenShot={onOpenShot} fields={fields} wrap={wrap} />
+      children ?? (
+        <ShotCell
+          field={field}
+          shot={shot}
+          direction={direction}
+          statusDisplay={statusDisplay}
+          onOpenShot={onOpenShot}
+          fields={fields}
+          wrap={wrap}
+          linkDisplay={linkDisplay}
+        />
+      )
     );
   return (
     <span
@@ -468,7 +596,9 @@ export function ShotGridSpecimen({
   onEditShot,
   sort = [],
   wrapFields = [],
+  linkDisplay,
   onSortColumn,
+  onAddFields,
 }: {
   direction: Direction;
   statusDisplay?: StatusDisplay;
@@ -479,7 +609,7 @@ export function ShotGridSpecimen({
   columnOrder?: string[];
   columnWidths?: Record<string, number>;
   onColumnOrder?: (order: string[]) => void;
-  onColumnWidth?: (code: string, width: number) => void;
+  onColumnWidth?: (code: string, width: number, pinned: Record<string, number>) => void;
   /** The page's conditional formats, in order. */
   formats?: ConditionalFormat[];
   recordActions?: { onRecords: (event: MouseEvent, shots: Shot[]) => void; onBlank: (event: MouseEvent) => void };
@@ -492,8 +622,12 @@ export function ShotGridSpecimen({
   sort?: GroupLevel[];
   /** Text and multi-link fields this table view wraps. */
   wrapFields?: string[];
+  /** Icon / hyperlink options per multi-entity field in this view. */
+  linkDisplay?: Record<string, EntityLinkDisplay>;
   /** A click on a column header: sort by it, or reverse it. */
   onSortColumn?: (code: string) => void;
+  /** The eye after the last header: opens Page > Configure > Display for the Table view. */
+  onAddFields?: () => void;
 }) {
   const { settings, groups, allShots } = shotsPage;
   const tableRef = useRef<HTMLDivElement>(null);
@@ -509,8 +643,9 @@ export function ShotGridSpecimen({
     order: columns.map((c) => c.code),
     onOrder: onColumnOrder,
     onWidth: onColumnWidth,
+    flexible: columns.filter((c) => widthOf(c.code).includes('fr')).map((c) => c.code),
   });
-  const template = `1.75rem ${columns.map((c) => widthOf(c.code)).join(' ')}`;
+  const template = `1.75rem ${columns.map((c) => widthOf(c.code)).join(' ')}${onAddFields ? ' 2rem' : ''}`;
   const thumbColumn = columns.find((c) => c.type === 'media');
   const thumbTrack = thumbColumn ? trackWidth(columnWidths, thumbColumn.code, THUMB_COLUMN) : '0px';
   // Cells have 0.5rem padding on each side; the thumbnail fills the rest at 16:9 with 2px above and below.
@@ -529,25 +664,36 @@ export function ShotGridSpecimen({
   const align = (code: string) => (numeric(code) ? 'justify-end text-right' : '');
   const rowHeight = { height: 'var(--sgp-row-compact)' };
 
-  const firstSummaryIndex = columns.findIndex((c) => settings[c.code]?.summary);
-  const labelSpan = 1 + (firstSummaryIndex >= 0 ? firstSummaryIndex : columns.length);
-  const trailingColumns = firstSummaryIndex >= 0 ? columns.slice(firstSummaryIndex) : [];
+  /** The Total row and group rows each lay out around the summaries that show in them. */
+  const rowLayout = (place: SummaryPlace) => {
+    const first = columns.findIndex((c) => summaryShowsIn(shotsPage, c.code, place));
+    return {
+      place,
+      any: first >= 0,
+      labelSpan: 1 + (first >= 0 ? first : columns.length),
+      trailing: first >= 0 ? columns.slice(first) : [],
+      // A summary in the first three columns leaves no room for the row's name, so the name gets a line of its own above them.
+      stacked: first >= 0 && first <= 2,
+    };
+  };
+  const totalLayout = rowLayout('total');
+  const groupLayout = rowLayout('groups');
+  const twoLines = { gridTemplateRows: 'var(--sgp-row-compact) var(--sgp-row-compact)' };
 
-  const summaryCells = (rows: Shot[]) => {
-    const summaries = summariesFor(shotsPage, rows);
-    return trailingColumns.map((col) => {
+  const summaryCells = (rows: Shot[], layout: ReturnType<typeof rowLayout>) => {
+    const summaries = summariesFor(shotsPage, rows, layout.place);
+    return layout.trailing.map((col) => {
       const summary = summaries.find((s) => s.field.code === col.code);
       return (
-        <span key={col.code} className={`flex h-full items-center px-2 ${cellLine} ${align(col.code)}`}>
-          {summary && <SummaryValue kind={summary.kind} value={summary.value} display={(shotsPage.fieldByCode(col.code) ?? col).display} />}
+        <span key={col.code} className={`flex h-full min-w-0 items-center overflow-hidden px-2 ${cellLine} ${align(col.code)}`}>
+          {summary && <SummaryValue summary={summary} fill />}
         </span>
       );
     });
   };
 
-  const selection = useRowSelection(allShots.map((s) => s.id), [SELECTED_SHOT_ID]);
-  const groupKey = allGroupIds(groups).join('\n');
-  const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), groupKey || 'flat');
+  const selection = useRowSelection(allShots.map((s) => s.id));
+  const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), groupingResetKey(shotsPage.grouping));
   let rowIndex = 0;
 
   return (
@@ -594,20 +740,29 @@ export function ShotGridSpecimen({
               {layout.handle(col.code, col.label)}
             </span>
           ))}
+          {onAddFields && (
+            <span className="flex h-full items-center justify-center">
+              <AddFieldsButton onClick={onAddFields} />
+            </span>
+          )}
         </div>
 
-        {trailingColumns.length > 0 && (
+        {totalLayout.any && (
           <div
             className="sticky z-10 grid items-center border-b border-line-strong bg-surface-sunken text-sm"
-            style={{ gridTemplateColumns: template, top: 'var(--sgp-row-compact)', ...rowHeight }}
+            style={{ gridTemplateColumns: template, top: 'var(--sgp-row-compact)', ...(totalLayout.stacked ? twoLines : rowHeight) }}
             aria-label="Totals"
             data-block
           >
-            <span className="flex min-w-0 items-center gap-2 overflow-hidden px-2 font-semibold whitespace-nowrap" style={{ gridColumn: `1 / span ${labelSpan}` }}>
+            <span
+              className="flex h-full min-w-0 items-center gap-2 overflow-hidden px-2 font-semibold whitespace-nowrap"
+              style={{ gridColumn: totalLayout.stacked ? '1 / -1' : `1 / span ${totalLayout.labelSpan}` }}
+            >
               Total
               <span className="text-xs font-normal text-fg-subtle">{allShots.length} shots on all pages</span>
             </span>
-            {summaryCells(allShots)}
+            {totalLayout.stacked && <span style={{ gridColumn: `1 / span ${totalLayout.labelSpan}` }} />}
+            {summaryCells(allShots, totalLayout)}
           </div>
         )}
 
@@ -653,6 +808,7 @@ export function ShotGridSpecimen({
                         fields={shotsPage.fields}
                         alignEnd={numeric(col.code)}
                         wrap={wrapped(col)}
+                        linkDisplay={linkDisplay?.[col.code]}
                         lock={lockOf?.(shot.id)}
                         {...edit.cellProps(shot, col)}
                       />
@@ -666,10 +822,17 @@ export function ShotGridSpecimen({
             {group.id !== 'all' && (
             <div
               className="grid items-center border-b border-line bg-surface-raised text-sm"
-              style={{ gridTemplateColumns: template, ...rowHeight }}
+              style={{
+                gridTemplateColumns: template,
+                ...(groupLayout.stacked ? twoLines : rowHeight),
+              }}
               data-block
             >
-              <span className="flex items-center gap-2 px-2" style={{ gridColumn: `1 / span ${labelSpan}`, paddingLeft: `${0.5 + group.depth * 0.875}rem` }}>
+              <span
+                className="flex h-full min-w-0 items-center gap-2 overflow-hidden px-2 whitespace-nowrap"
+                style={{ gridColumn: groupLayout.stacked || !groupLayout.any ? '1 / -1' : `1 / span ${groupLayout.labelSpan}`, paddingLeft: `${0.5 + group.depth * 0.875}rem` }}
+                title={`${group.label}${group.detail ? ` ${group.detail}` : ''}, ${group.rows.length === 1 ? '1 shot' : `${group.rows.length} shots`}`}
+              >
                 <button
                   className="flex size-5 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
                   aria-label={open ? `Collapse ${group.label}` : `Expand ${group.label}`}
@@ -679,11 +842,12 @@ export function ShotGridSpecimen({
                 >
                   <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
                 </button>
-                <span className="font-semibold">{group.label}</span>
-                {group.detail && <span className="text-fg-muted">{group.detail}</span>}
-                <span className="text-xs text-fg-subtle">{group.rows.length} shots</span>
+                <span className="shrink-0 font-semibold">{group.label}</span>
+                {group.detail && <span className="min-w-0 truncate text-fg-muted">{group.detail}</span>}
+                <span className="shrink-0 text-xs text-fg-subtle">{group.rows.length === 1 ? '1 shot' : `${group.rows.length} shots`}</span>
               </span>
-              {summaryCells(group.rows)}
+              {groupLayout.stacked && <span style={{ gridColumn: `1 / span ${groupLayout.labelSpan}` }} />}
+              {groupLayout.any && summaryCells(group.rows, groupLayout)}
             </div>
             )}
             {open && (group.children.length > 0 ? group.children.map(renderGroup) : group.rows.map(shotRow))}
