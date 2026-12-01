@@ -2093,80 +2093,11 @@ function FieldHeading({ table, field, noun, flash = 0, action }: { table?: strin
   );
 }
 
-const COUNT_WORDS: Record<number, string> = { 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six' };
-
-/** Asks before a link field accepts records from more than one table. */
-function MoreTablesAsk({
-  fieldName,
-  type,
-  picked,
-  adding,
-  onCancel,
-  onConfirm,
-}: {
-  fieldName: string;
-  type: FieldType;
-  picked: string[];
-  adding: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const next = [...picked, adding];
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/70 p-4" role="presentation" onClick={onCancel}>
-      <div
-        role="dialog"
-        aria-label="Link to more than one table"
-        className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-line-strong bg-surface-raised p-4 text-fg"
-        style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
-        onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}
-      >
-        <h2 className="text-lg font-semibold">Link to {COUNT_WORDS[next.length] ?? next.length} tables?</h2>
-        <p className="text-sm text-fg">
-          {type === 'entity'
-            ? `${fieldName} will hold one record, from ${tableOr(next)}. Is this really what you want?`
-            : `${fieldName} will accept links to records in ${tableOr(next)}. Is this really what you want?`}
-        </p>
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
-            style={height}
-            title={`Keep links to ${tableOr(picked)} only`}
-            autoFocus
-            onClick={onCancel}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                onCancel();
-              }
-            }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
-            style={height}
-            title={`Let ${fieldName} link to ${tableOr(next)}`}
-            onClick={onConfirm}
-          >
-            Add {tableName(adding)}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /**
  * The tables a link field can point to: one or any number. A Link holds one record from any of them; Multiple links
- * hold any number. Adding a second table or more asks first.
+ * hold any number.
  */
 function LinkTablePickers({ type, fieldName, tables: picked, onTables }: { type: FieldType; fieldName: string; tables: string[]; onTables: (next: string[]) => void }) {
-  const [ask, setAsk] = useState<string | null>(null);
   if (!isLinkType(type)) return null;
   const left = LINK_TARGETS.filter((table) => !picked.includes(table.code));
   return (
@@ -2203,9 +2134,7 @@ function LinkTablePickers({ type, fieldName, tables: picked, onTables }: { type:
         }
         onChange={(event) => {
           const code = event.target.value;
-          if (!code) return;
-          if (picked.length === 0) onTables([code]);
-          else setAsk(code);
+          if (code) onTables([...picked, code]);
         }}
       >
         <option value="">{picked.length ? 'Add a table…' : 'Pick a table…'}</option>
@@ -2217,19 +2146,6 @@ function LinkTablePickers({ type, fieldName, tables: picked, onTables }: { type:
       </select>
       {type === 'entity' && picked.length > 1 && (
         <p className="text-xs text-fg-subtle">Each record links to one record, from {tableOr(picked)}.</p>
-      )}
-      {ask && (
-        <MoreTablesAsk
-          fieldName={fieldName}
-          type={type}
-          picked={picked}
-          adding={ask}
-          onCancel={() => setAsk(null)}
-          onConfirm={() => {
-            onTables([...picked, ask]);
-            setAsk(null);
-          }}
-        />
       )}
     </div>
   );
