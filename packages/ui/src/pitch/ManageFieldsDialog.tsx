@@ -10,7 +10,7 @@ import {
   type ListValue,
   type TableView,
 } from '@sgp/mock-data';
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useReorder } from './reorder';
 import { FlipList } from './FlipList';
 import { RulesBoard } from './FieldFormats';
@@ -348,6 +348,54 @@ export function ManageFieldsDialog({
     setSaved({ fields: stored, shown: visible, views: nextViews, pageName });
     setViews(nextViews);
   };
+  /** Writes page fields straight through, as if saved; the dialog's other unsaved changes stay pending. */
+  const persistFields = (nextFields: EffectiveField[], nextShown = saved.shown, nextViews = saved.views) => {
+    onSave(nextShown, nextFields, nextViews);
+    setSaved((current) => ({ ...current, fields: nextFields, shown: nextShown, views: nextViews }));
+  };
+  const persistTaskFields = (next: EffectiveField[]) => {
+    onSaveTaskFields?.(next);
+    setSavedTaskFields(next);
+  };
+  /** An Edit field form with changes not yet updated; leaving it asks whether to keep them. */
+  const pendingEdit = useRef<PendingEdit | null>(null);
+  const [leaveAsk, setLeaveAsk] = useState<{ edit: PendingEdit; then: () => void } | null>(null);
+  const replaying = useRef(false);
+  const leave = (then: () => void) => {
+    const edit = pendingEdit.current;
+    if (edit) setLeaveAsk({ edit, then });
+    else then();
+  };
+  const requestClose = () => leave(onClose);
+  /** Clicking a control outside the open field (another field, a tab, Save, Close) leaves it. */
+  const guardLeave = (event: ReactMouseEvent) => {
+    if (!pendingEdit.current || replaying.current) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('[data-field-detail], [data-leave-ask]')) return;
+    const control = target.closest<HTMLElement>('button, a, input, select, label, [role="option"], [role="tab"], [role="button"]');
+    if (!control) return;
+    event.preventDefault();
+    event.stopPropagation();
+    leave(() => {
+      if (!control.isConnected) return;
+      replaying.current = true;
+      control.click();
+      replaying.current = false;
+    });
+  };
+  const answerLeave = (keep: boolean) => {
+    if (!leaveAsk) return;
+    if (keep) leaveAsk.edit.keep();
+    else leaveAsk.edit.discard();
+    pendingEdit.current = null;
+    setLeaveAsk(null);
+    // After the kept change renders, so what follows (Save, another field) sees it.
+    const { then } = leaveAsk;
+    setTimeout(then, 0);
+  };
+  const trackPending = (edit: PendingEdit | null) => {
+    pendingEdit.current = edit;
+  };
   const commitPageName = () => {
     const next = nameDraft.trim() || pageName;
     const changed = next !== pageName;
@@ -360,7 +408,7 @@ export function ManageFieldsDialog({
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       // Conditional formatting can open over this dialog; Escape closes that one first.
-      if (event.key === 'Escape' && document.querySelectorAll('[role="dialog"]').length === 1) onClose();
+      if (event.key === 'Escape' && document.querySelectorAll('[role="dialog"]').length === 1) leave(onClose);
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
@@ -385,6 +433,21 @@ export function ManageFieldsDialog({
     }
     setDraftFields((all) => all.map((item) => (item.code === code ? { ...item, ...change } : item)));
   };
+  /** Update field: the change applies to the draft and is saved at once, like adding a field. */
+  const updateField = (code: string, change: Partial<DraftField>) => {
+    patch(code, change);
+    const into = (stored: EffectiveField[], draft: EffectiveField[]) => {
+      const current = stored.find((item) => item.code === code) ?? draft.find((item) => item.code === code);
+      if (!current) return stored;
+      const next = { ...current, ...change };
+      return stored.some((item) => item.code === code) ? stored.map((item) => (item.code === code ? next : item)) : [...stored, next];
+    };
+    if (dataSchemaTable === 'Task' && topTab === 'data') persistTaskFields(into(savedTaskFields, draftTaskFields));
+    else {
+      const shownNow = !saved.shown.includes(code) && visible.includes(code) ? [...saved.shown, code] : saved.shown;
+      persistFields(into(saved.fields, draftFields), shownNow);
+    }
+  };
 
   const toggleShown = (code: string) =>
     setVisible((current) => (current.includes(code) ? current.filter((item) => item !== code) : [...current, code]));
@@ -397,15 +460,19 @@ export function ManageFieldsDialog({
   /** The table whose fields the open pane edits: Task when Data has Task selected, else the page's table. */
   const fieldTable = () => (dataSchemaTable === 'Task' && topTab === 'data' ? 'Task' : views?.queryTable);
   /** A new field starts with the access each permission has to the table's name field. */
-  const seedAccess = (table: string, code: string) =>
-    setDraftRoles((roles) =>
+  const seedAccess = (table: string, code: string) => {
+    const seed = (roles: RoleDraft[]) =>
       roles.map((role) => {
         const own = role.tables[table] ?? {};
         if (own[code]) return role;
         const base = own.code ?? own.name ?? Object.values(own)[0] ?? HIDDEN;
         return { ...role, tables: { ...role.tables, [table]: { ...own, [code]: structuredClone(base) } } };
-      }),
-    );
+      });
+    // A new field is saved as soon as it is added, with its access.
+    setDraftRoles(seed);
+    setSavedRoles(seed);
+    setSharedRoles((current) => seed(current));
+  };
   const createReady = !!name.trim() && (!isLinkType(type) || linkTables.length > 0);
   const resetCreate = () => {
     setCreating(null);
@@ -431,8 +498,10 @@ export function ManageFieldsDialog({
     };
     const table = fieldTable();
     if (table) seedAccess(table, code);
+    // Adding a field saves it at once; the dialog's other unsaved changes stay pending.
     if (dataSchemaTable === 'Task' && topTab === 'data') {
       setDraftTaskFields((all) => [...all, next]);
+      persistTaskFields([...savedTaskFields, next]);
       setTaskSelected(code);
       resetCreate();
       return;
@@ -440,9 +509,16 @@ export function ManageFieldsDialog({
     setDraftFields((all) => [...all, next]);
     setVisible((current) => [...current, code]);
     // A field created from a card, thumbnail, or kanban section also shows in that view's body.
-    if (creating === 'card') setView((current) => ({ cardBody: [...current.cardBody, code] }));
-    if (creating === 'kanban') setView((current) => ({ kanbanBody: [...current.kanbanBody, code] }));
-    if (creating === 'thumb') setView((current) => ({ thumbBelow: [...current.thumbBelow, code] }));
+    const inBody = (current: ViewFields): Partial<ViewFields> =>
+      creating === 'card'
+        ? { cardBody: [...current.cardBody, code] }
+        : creating === 'kanban'
+          ? { kanbanBody: [...current.kanbanBody, code] }
+          : creating === 'thumb'
+            ? { thumbBelow: [...current.thumbBelow, code] }
+            : {};
+    setView(inBody);
+    persistFields([...saved.fields, next], [...saved.shown, code], saved.views ? { ...saved.views, ...inBody(saved.views) } : saved.views);
     setSelected(code);
     resetCreate();
   };
@@ -665,8 +741,8 @@ export function ManageFieldsDialog({
   };
   const tableNoun = tables.find((item) => item.code === views?.queryTable)?.label ?? noun;
   const summaryColumnDetail = (section: FieldsSection, field: EffectiveField, zoneId?: string) => (
-    <>
-      <CustomFieldEditor key={field.code} field={field} noun={noun} hasData={false} fixedType="Column" onPatch={(change) => patch(field.code, change)} />
+    <div data-field-detail className="contents">
+      <CustomFieldEditor key={field.code} field={field} noun={noun} hasData={false} fixedType="Column" onPatch={(change) => updateField(field.code, change)} onPending={trackPending} />
       {displayDisplay(section, field, zoneId)}
       <section className="flex flex-col gap-3 border-t border-line pt-4" aria-label="What it shows">
         <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">What it shows</h4>
@@ -706,7 +782,7 @@ export function ManageFieldsDialog({
           Remove column
         </button>
       </div>
-    </>
+    </div>
   );
 
   /** Display options for one field in the open view: wrap, status / number / date display. */
@@ -939,7 +1015,7 @@ export function ManageFieldsDialog({
     const configDetail = creating === section ? (
       newFieldForm
     ) : schemaField ? (
-      <>
+      <div data-field-detail className="contents">
         {canManage && !schemaField.system && !schemaField.related && schemaField.code !== 'locked' ? (
           <CustomFieldEditor
             key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
@@ -949,7 +1025,8 @@ export function ManageFieldsDialog({
             noun={configuringTasks ? 'task' : noun}
             fixedType={schemaField.reverseOf ? 'Field' : undefined}
             hasData={configuringTasks ? (taskHasData?.(schemaField.code) ?? false) : (hasData?.(schemaField.code) ?? false)}
-            onPatch={(change) => patch(schemaField.code, change)}
+            onPatch={(change) => updateField(schemaField.code, change)}
+            onPending={trackPending}
           />
         ) : (
           <FieldHeading table={configuringTasks ? 'Task' : undefined} field={schemaField} noun={configuringTasks ? 'task' : noun} />
@@ -991,7 +1068,7 @@ export function ManageFieldsDialog({
             })()}
           />
         </ConfigurationSection>
-      </>
+      </div>
     ) : (
       <p className="text-sm text-fg-subtle">Select a field.</p>
     );
@@ -1528,12 +1605,13 @@ export function ManageFieldsDialog({
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center overflow-hidden overscroll-none bg-canvas/60 pt-12"
-      onMouseDown={onClose}
+      onMouseDown={requestClose}
       onWheel={(event) => event.stopPropagation()}
     >
       <div
         role="dialog"
         aria-label={mode === 'view' ? 'Configure views' : 'Manage fields'}
+        onClickCapture={guardLeave}
         className="flex h-[calc(100vh-6rem)] max-h-[calc(100vh-6rem)] w-[calc(100vw-4rem)] max-w-[calc(100vw-4rem)] flex-col overflow-hidden overscroll-contain rounded-lg border border-line-strong bg-surface-raised text-fg"
         style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
         onMouseDown={(event) => event.stopPropagation()}
@@ -1800,7 +1878,7 @@ export function ManageFieldsDialog({
               ? 'No unsaved changes.'
               : mode === 'view'
                 ? 'Unsaved changes. Save keeps them on this page; field configuration in Data also changes the table for everyone.'
-                : 'Unsaved changes. A new field, a formula, a status list, or a uniqueness rule changes the table for everyone.'}
+                : 'Unsaved changes. A formula, a status list, or a uniqueness rule changes the table for everyone.'}
           </span>
           <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onClose}>
             Close
@@ -1814,6 +1892,57 @@ export function ManageFieldsDialog({
             Save
           </button>
         </footer>
+        {leaveAsk && <LeaveFieldAsk edit={leaveAsk.edit} onAnswer={answerLeave} onStay={() => setLeaveAsk(null)} />}
+      </div>
+    </div>
+  );
+}
+
+/** An Edit field form left with changes not yet updated. */
+type PendingEdit = { label: string; changes: string[]; keep: () => void; discard: () => void };
+
+/** Asks whether to keep the changes in an Edit field form that is being left. Escape goes back to the form. */
+function LeaveFieldAsk({ edit, onAnswer, onStay }: { edit: PendingEdit; onAnswer: (keep: boolean) => void; onStay: () => void }) {
+  return (
+    <div data-leave-ask className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/70 p-4" role="presentation" onClick={onStay}>
+      <div
+        role="dialog"
+        aria-label={`Keep the changes to ${edit.label}?`}
+        className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-line-strong bg-surface-raised p-4 text-fg"
+        style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Escape') onStay();
+        }}
+      >
+        <h2 className="text-lg font-semibold">Do you want to keep the changes you made to {edit.label}?</h2>
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg">
+          {edit.changes.map((change) => (
+            <li key={change}>{change}</li>
+          ))}
+        </ul>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
+            style={height}
+            title={`Drop these changes; ${edit.label} stays as it was`}
+            onClick={() => onAnswer(false)}
+          >
+            No
+          </button>
+          <button
+            type="button"
+            className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
+            style={height}
+            title={`Update ${edit.label} with these changes`}
+            autoFocus
+            onClick={() => onAnswer(true)}
+          >
+            Yes
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -2152,9 +2281,10 @@ function LinkTablePickers({ type, fieldName, tables: picked, onTables }: { type:
 }
 
 /**
- * A custom field's heading, plain until Edit field: then its name, type, and linked tables. Keep (or Enter) saves to
- * the dialog's draft with the green flash; Escape cancels. When the field holds values, Keep asks first and says what
- * happens to them.
+ * A custom field's heading, plain until Edit field: then its name, type, and linked tables. Update field (or Enter)
+ * saves the change at once with the green flash, and is lit only once something changed; Escape cancels. When the
+ * field holds values, Update field asks first and says what happens to them. Leaving the form with changes reports
+ * them through onPending so the dialog can ask whether to keep them.
  */
 function CustomFieldEditor({
   table,
@@ -2164,6 +2294,7 @@ function CustomFieldEditor({
   hasData,
   fixedType,
   onPatch,
+  onPending,
 }: {
   table?: string;
   /** System code of the table the field is on, for a new query field's starting point. */
@@ -2174,6 +2305,7 @@ function CustomFieldEditor({
   /** Only the name can change, as for a summary column. */
   fixedType?: string;
   onPatch: (change: Partial<DraftField>) => void;
+  onPending?: (edit: PendingEdit | null) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState(field.label);
@@ -2186,6 +2318,7 @@ function CustomFieldEditor({
   const typeChanged = type !== field.type;
   const tablesChanged = isLinkType(type) && !typeChanged && before.join('|') !== linkTo.join('|');
   const ready = !!label.trim() && (!isLinkType(type) || linkTo.length > 0);
+  const changed = nameChanged || typeChanged || tablesChanged;
   const open = () => {
     setLabel(field.label);
     setType(field.type);
@@ -2232,6 +2365,16 @@ function CustomFieldEditor({
         ? `${field.label} has values on records. Every link stays, and it will also accept links to ${tableList(linkTo.filter((code) => !before.includes(code)))}.`
         : `${field.label} has values on records. Renaming it to ${label.trim()} keeps every value.`;
   const destructive = typeChanged || removed.length > 0;
+  const changes = [
+    nameChanged && `Rename it to ${label.trim()}.`,
+    typeChanged && `Change its type from ${fieldTypeText(field)} to ${fieldTypeText({ type, linkTo })}.`,
+    tablesChanged && `Link to ${tableOr(linkTo)} instead of ${tableOr(before)}.`,
+    hasData && (typeChanged || tablesChanged) && warning,
+  ].filter((item): item is string => !!item);
+  useEffect(() => {
+    onPending?.(editing && changed && ready ? { label: field.label, changes, keep: commit, discard: cancel } : null);
+  });
+  useEffect(() => () => onPending?.(null), []);
   const onKeyDown = (event: ReactKeyboardEvent) => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -2277,7 +2420,7 @@ function CustomFieldEditor({
               style={height}
               value={label}
               aria-label="Field name"
-              title="Type the new field name. Press Enter to keep, or Escape to cancel."
+              title="Type the new field name. Press Enter to update the field, or Escape to cancel."
               autoFocus
               onFocus={(event) => event.currentTarget.select()}
               onChange={(event) => setLabel(event.target.value)}
@@ -2342,13 +2485,21 @@ function CustomFieldEditor({
             <div className="flex gap-2">
               <button
                 type="button"
-                className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+                className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${ready && changed ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
                 style={height}
-                disabled={!ready}
-                title={!label.trim() ? 'Type a name for the field first' : !ready ? 'Pick the table this field links to first' : 'Keep these changes (Enter)'}
+                disabled={!ready || !changed}
+                title={
+                  !label.trim()
+                    ? 'Type a name for the field first'
+                    : !ready
+                      ? 'Pick the table this field links to first'
+                      : !changed
+                        ? `Nothing to update yet. Change the name${fixedType ? '' : ', type, or tables'} first.`
+                        : `Update ${field.label} with these changes (Enter)`
+                }
                 onClick={keep}
               >
-                Keep
+                Update field
               </button>
               <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title="Cancel (Escape)" onClick={cancel}>
                 Cancel

@@ -182,3 +182,8 @@ Switching tools is scary. AI-assisted migration: ask for existing schema or API 
 **Bring your own agent:** clients use preferred agents and existing subscriptions; we also offer in-app agents with Auto mode or pick-a-major-provider, all with transparent pricing. Shared brain / free agent / BYOA / MCP plan: [App_Brains_and_Agents_plan.md](App_Brains_and_Agents_plan.md) (roadmap Phase 7).
 
 **Voice:** help studios with quick voice-over / voices (connected tech or in-app). Integral: employees use their own voice (or voice models), and agents create / manipulate lines with that voice—"that line is perfect but needs to be half a second faster," or "almost perfect, just a little more raspiness for this character."
+
+
+**Nephi Notes**
+- Some system Tables are not eligible to be a 'link' -- e.g. when creating fields of type 'link' or 'multiple link'.  Those tables are:  Permissions, 
+- If configuring a table from scratch, here are a list of all the options / legos that can be added: project based? has Tasks? 
