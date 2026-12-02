@@ -949,6 +949,7 @@ export function ManageFieldsDialog({
             term={LIST_TERM}
             look={createIcons ? 'icons' : 'names'}
             minValues={0}
+            onDeleteValue={(code) => setCreateOptions((all) => all.filter((item) => item.code !== code))}
             onEditValue={(value) => setCreateOptions((all) => all.map((item) => (item.code === value.code ? value : item)))}
             onChange={(values) => setCreateValues(values)}
             onCreateValue={(value, values) => {
@@ -2445,7 +2446,8 @@ function CustomFieldEditor({
     return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
   };
   const added = linkTo.filter((code) => !before.includes(code));
-  const valueName = (code: string) => `'${listOptions.find((value) => value.code === code)?.label ?? code}'`;
+  const valueName = (code: string) =>
+    `'${(listOptions.find((value) => value.code === code) ?? field.options?.find((value) => value.code === code))?.label ?? code}'`;
   const valueNames = (codes: string[]) => {
     const names = codes.map(valueName);
     return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
@@ -2610,6 +2612,7 @@ function CustomFieldEditor({
                 term={LIST_TERM}
                 look={listIcons ? 'icons' : 'names'}
                 minValues={field.type === 'list' ? 1 : 0}
+                onDeleteValue={(code) => setListOptions((all) => all.filter((item) => item.code !== code))}
                 onEditValue={(value) => setListOptions((all) => all.map((item) => (item.code === value.code ? value : item)))}
                 appliedWhen="when you update the field"
                 onChange={(values, moves) => {
@@ -2766,6 +2769,7 @@ function FieldConfig({
                 pool: field.options ?? [],
                 term: LIST_TERM,
                 look: field.listIcons ? ('icons' as const) : ('names' as const),
+                onDeleteValue: (code: string) => onPatch({ options: (field.options ?? []).filter((item) => item.code !== code) }),
                 onEditValue: (value: ListValue) => onPatch({ options: (field.options ?? []).map((item) => (item.code === value.code ? value : item)) }),
                 onCreateValue: (value: ListValue, validValues: string[]) => onPatch({ options: [...(field.options ?? []), value], validValues }),
               }
@@ -2992,9 +2996,9 @@ export function ConfigureFieldDialog({
             usage={usage}
             noun={noun}
             onPatch={(change) => {
-              const next = { ...draft, ...change };
-              setDraft(next);
-              if (change.formula) onSave(next);
+              // Functional, since one action can patch twice (removing a value and deleting it).
+              setDraft((current) => ({ ...current, ...change }));
+              if (change.formula) onSave({ ...draft, ...change });
             }}
             onDelete={canManage && !draft.system ? onDelete : undefined}
           />

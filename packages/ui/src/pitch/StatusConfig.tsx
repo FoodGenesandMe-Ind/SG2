@@ -18,6 +18,9 @@ export interface ValueTerm {
 
 const STATUS_TERM: ValueTerm = { one: 'status', many: 'statuses' };
 export const LIST_TERM: ValueTerm = { one: 'value', many: 'values' };
+/** Statuses made in this session: removing one nothing uses deletes it, so its name is free again. */
+const madeHere = new Set<string>();
+
 const cap = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /** Follows hidden-status replacements to the status records finally move to. */
@@ -54,7 +57,8 @@ export function StatusOptions({
   appliedWhen = 'when you save',
   look: lookProp,
   minValues = 1,
-  onEditValue,
+  onEditValue: onEditProp,
+  onDeleteValue: onDeleteProp,
 }: {
   values: string[];
   /** Hidden status → the status its records move to, applied when the change is saved. */
@@ -78,11 +82,30 @@ export function StatusOptions({
   minValues?: number;
   /** A value's name or look changed; it keeps its code. Absent: values cannot be edited here. */
   onEditValue?: (value: ListValue) => void;
+  /** A removed value nothing uses is deleted, so its name can be used again. Absent for statuses: see madeHere. */
+  onDeleteValue?: (code: string) => void;
 }) {
   const look: ValueLook = lookProp ?? (term === STATUS_TERM ? 'status' : 'names');
   const labelOf = (code: string) => pool.find((value) => value.code === code)?.label ?? code;
   const [hiding, setHiding] = useState<{ code: string; to: string } | null>(null);
   const [creating, setCreating] = useState(false);
+  // Statuses are the studio's: an edit changes the shared status, everywhere it shows.
+  const onEditValue =
+    onEditProp ??
+    (look === 'status'
+      ? (value: ListValue) => {
+          const shared = pool.find((item) => item.code === value.code);
+          if (shared) Object.assign(shared, value);
+          onChange([...values], replacements);
+        }
+      : undefined);
+  const deleteValue = (code: string) => {
+    if (onDeleteProp) return onDeleteProp(code);
+    if (look !== 'status' || !madeHere.has(code)) return;
+    const at = pool.findIndex((item) => item.code === code);
+    if (at >= 0) pool.splice(at, 1);
+    madeHere.delete(code);
+  };
   const [editing, setEditing] = useState<string | null>(null);
   // An edit to a value records hold, waiting for "are you sure".
   const [confirmEdit, setConfirmEdit] = useState<ListValue | null>(null);
@@ -104,6 +127,7 @@ export function StatusOptions({
     if (values.length <= minValues) return;
     if (usedBy(code) === 0) {
       onChange(values.filter((item) => item !== code), replacements);
+      deleteValue(code);
       return;
     }
     setHiding({ code, to: values.find((item) => item !== code) ?? '' });
@@ -150,7 +174,7 @@ export function StatusOptions({
                   <Icon name="grip-vertical" size={14} />
                 </button>
                 <span className="min-w-0 flex-1 truncate">
-                  <StatusPill code={code} value={status} pillStyle={look === 'icons' ? 'icon' : 'tint'} display="long" />
+                  <StatusPill code={code} value={status} pillStyle={look === 'names' ? 'tint' : 'icon'} display="long" />
                 </span>
                 <span className="w-10 shrink-0 font-mono text-xs text-fg-subtle">{status?.shortLabel}</span>
                 <span className="w-20 shrink-0 text-right text-xs text-fg-subtle">{count ? plural(count) : 'Not used'}</span>
@@ -177,7 +201,15 @@ export function StatusOptions({
                   type="button"
                   className="w-14 shrink-0 text-right text-xs text-accent hover:underline disabled:cursor-default disabled:text-fg-subtle disabled:no-underline"
                   aria-label={`Remove ${labelOf(code)}`}
-                  title={values.length <= minValues ? `This field needs at least one ${term.one}, so its last ${term.one} can't be removed.` : `Remove ${labelOf(code)} from this field.`}
+                  title={
+                    values.length <= minValues
+                      ? `This field needs at least one ${term.one}, so its last ${term.one} can't be removed.`
+                      : count
+                        ? `Remove ${labelOf(code)} from this field. ${plural(count)} ${count === 1 ? 'uses' : 'use'} it; you pick the ${term.one} they move to.`
+                        : onDeleteProp || (look === 'status' && madeHere.has(code))
+                          ? `Delete ${labelOf(code)}. Nothing uses it, so its name is free to use again.`
+                          : `Remove ${labelOf(code)} from this field. The studio keeps it, so you can add it back.`
+                  }
                   disabled={values.length <= minValues}
                   onClick={() => requestHide(code)}
                 >
@@ -202,8 +234,9 @@ export function StatusOptions({
               {editing === code && status && confirmEdit && (
                 <div className="mb-1 ml-8 flex flex-col gap-2 rounded-md border border-warning p-2" role="alert">
                   <span className="flex flex-wrap items-center gap-1 text-sm">
-                    <ValueName value={status} look={look} /> will be changed to <ValueName value={confirmEdit} look={look} /> on {plural(count)}. Are you sure
-                    you want to proceed?
+                    <ValueName value={status} look={look} /> will be changed to <ValueName value={confirmEdit} look={look} /> on {plural(count)}.{' '}
+                    {look === 'status' && 'Statuses are shared by every project, so it changes everywhere the studio uses it. '}Are you sure you want to
+                    proceed?
                   </span>
                   <span className="flex gap-2">
                     <button
@@ -295,7 +328,10 @@ export function StatusOptions({
           onCreate={(status) => {
             if (onCreateValue) onCreateValue(status, [...values, status.code]);
             else {
-              if (!pool.some((item) => item.code === status.code)) pool.push(status);
+              if (!pool.some((item) => item.code === status.code)) {
+                pool.push(status);
+                madeHere.add(status.code);
+              }
               onChange([...values, status.code], replacements);
             }
             setCreating(false);
@@ -312,7 +348,7 @@ export function StatusOptions({
 function ValueName({ value, look }: { value: ListValue; look: ValueLook }) {
   return (
     <span className="inline-flex items-center gap-1">
-      <StatusPill code={value.code} value={value} pillStyle={look === 'icons' ? 'icon' : 'tint'} display="long" />
+      <StatusPill code={value.code} value={value} pillStyle={look === 'names' ? 'tint' : 'icon'} display="long" />
       {value.shortLabel && <span className="font-mono text-xs text-fg-subtle">({value.shortLabel})</span>}
     </span>
   );
@@ -432,8 +468,8 @@ function CreateStatus({
             </Suspense>
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-fg-muted">{look === 'icons' ? 'Icon color' : 'Color'}</span>
-            <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label={look === 'icons' ? 'Icon color' : 'Color'}>
+            <span className="text-fg-muted">Icon color</span>
+            <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Icon color">
               {swatches.map((swatch) => (
                 <button
                   key={swatch}
@@ -441,7 +477,7 @@ function CreateStatus({
                   role="radio"
                   aria-checked={color === swatch}
                   aria-label={swatch}
-                  title={color === swatch ? `${swatch} is the ${look === 'icons' ? 'icon color' : 'color'}` : `Use ${swatch}${look === 'icons' ? ' for the icon' : ''}`}
+                  title={color === swatch ? `${swatch} is the icon color` : `Use ${swatch} for the icon`}
                   className={`size-6 rounded-sm border-2 ${color === swatch ? 'border-fg' : 'border-transparent'}`}
                   style={{ background: swatch }}
                   onClick={() => setColor(swatch)}
@@ -457,7 +493,7 @@ function CreateStatus({
       )}
       <div className="flex items-center gap-3">
         <span className="text-xs text-fg-subtle">Preview</span>
-        {look === 'status' ? <PreviewPill status={preview} /> : <PreviewValue status={preview} icons={look === 'icons'} />}
+        <PreviewValue status={preview} icons={look !== 'names'} />
         {taken && label.trim() && !alreadyListed && !existing.some((status) => status.label.toLowerCase() === needle) && (
           <span className="text-xs text-danger">A {term.one} with that name already exists.</span>
         )}
@@ -500,21 +536,3 @@ function PreviewValue({ status, icons }: { status: StatusValue; icons: boolean }
   );
 }
 
-/** The pill for a status that is not saved yet, drawn the same way as StatusPill's tint style. */
-function PreviewPill({ status }: { status: StatusValue }) {
-  const color = status.color || 'var(--sgp-color-text-muted)';
-  return (
-    <span
-      className="inline-flex items-center gap-1 rounded-md border px-1.5 text-xs font-medium leading-5 whitespace-nowrap"
-      style={{
-        background: `color-mix(in srgb, ${color} 16%, transparent)`,
-        borderColor: `color-mix(in srgb, ${color} 38%, transparent)`,
-        color: `color-mix(in srgb, ${color} 72%, var(--sgp-color-text))`,
-      }}
-    >
-      {status.icon && <Icon name={status.icon} size={12} />}
-      {status.label}
-      <span className="font-mono opacity-70">{status.shortLabel}</span>
-    </span>
-  );
-}
