@@ -25,7 +25,7 @@ The UI is organized around this hierarchy. Some tables are **system** (Company, 
 
 Projects are where clients create work, each with a distinct pipeline **type**—film, animation, manga, design, video games, etc. We ship several pipeline-type templates to start from, and clients can create their own.
 
-Same system table, different meaning per project: in "Nemo" the Shots Status field (system, but customizable) might be Not Ready → Ready to Start → In Story → In Layout → In Animation → In Comp/Light → Final; in "Pirates" they only want Ready to Start, In Progress, and Final Render Complete. Statuses represent progress in *that* pipeline.
+Same system table, different meaning per project: in "Nemo" the Shots Status field (system, but customizable) might be Not Ready → Ready to Start → In Story → In Layout → In Animation → In Comp/Light → Final; in "Pirates" they only want Ready to Start, In Progress, and Final Render Complete. Statuses represent progress in *that* pipeline. Each project owns its statuses and List values: a new project copies its template's, and changing them never reaches another project. People, exports, and the API use the names, never a hidden code.
 
 Related: the app must hide/show fields and their nuances based on project, template, and permissions. That means a robust platform that tracks a lot of **meta** about tables, fields, and data—not hard-coded screens.
 

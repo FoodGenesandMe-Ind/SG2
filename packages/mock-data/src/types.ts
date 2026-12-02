@@ -229,6 +229,11 @@ export interface FieldConfigLayer {
   label?: string;
   /** Status or list codes allowed at this layer, in display order. */
   validValues?: string[];
+  /**
+   * Status and List fields: the values this project (or template) owns, with their names and looks. A project's
+   * values are its own; editing or deleting one never reaches another project.
+   */
+  options?: ListValue[];
   /** Link fields: the tables this layer lets the field link to, from the field's own tables. */
   linkTo?: string[];
   /** Table-level layers only: table-type traits for this template or project. */

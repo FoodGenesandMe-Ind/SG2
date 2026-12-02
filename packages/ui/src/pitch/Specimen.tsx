@@ -404,8 +404,10 @@ export function Specimen({
   const basePage = getTablePage(dataPage);
   const kind = basePage.kind;
   const projectId = basePage.projectId ?? PROJECT_ID;
-  const customFields = customFieldsBy[table] ?? [];
-  const fieldPatches = fieldPatchesBy[table] ?? {};
+  // Field changes belong to one project: its values, formulas, and custom fields never reach another project.
+  const scoped = (code: string) => `${projectId}:${code}`;
+  const customFields = customFieldsBy[scoped(table)] ?? [];
+  const fieldPatches = fieldPatchesBy[scoped(table)] ?? {};
   const removedFieldCodes = removedFieldsBy[table] ?? [];
   const projectFormats =
     projectFormatsBy[table] ??
@@ -543,8 +545,8 @@ export function Specimen({
   const wrapColumn = !!menu && page === 'table' && draft.view === 'table' && canWrap(manageFields.find((field) => field.code === menu.field));
   // The gantt always draws Task records: the page's own (a Tasks table) or the tasks of its records (has tasks).
   const taskFields = [
-    ...(resolveTableConfig('Task', projectId)?.fields ?? []).map((field) => ({ ...field, hidden: false, ...fieldPatchesBy.Task?.[field.code] })),
-    ...(customFieldsBy.Task ?? []),
+    ...(resolveTableConfig('Task', projectId)?.fields ?? []).map((field) => ({ ...field, hidden: false, ...fieldPatchesBy[scoped('Task')]?.[field.code] })),
+    ...(customFieldsBy[scoped('Task')] ?? []),
   ];
   const ganttTasks: Task[] =
     kind.gantt === 'records'
@@ -1205,8 +1207,8 @@ export function Specimen({
           onSaveTaskFields={(fields) => {
             setFieldPatchesBy((all) => ({
               ...all,
-              Task: {
-                ...all.Task,
+              [scoped('Task')]: {
+                ...all[scoped('Task')],
                 ...Object.fromEntries(
                   fields
                     .filter((field) => !field.code.startsWith('cf-') && !field.related)
@@ -1216,7 +1218,7 @@ export function Specimen({
             }));
             setCustomFieldsBy((all) => ({
               ...all,
-              Task: fields.filter((field) => field.code.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
+              [scoped('Task')]: fields.filter((field) => field.code.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
             }));
           }}
           relatedOf={(link) => relatedFields(link, projectId)}
@@ -1230,10 +1232,10 @@ export function Specimen({
           }}
           onFormula={(code, formula) => {
             if (code.startsWith('cf-')) {
-              setCustomFieldsBy((all) => ({ ...all, [table]: (all[table] ?? []).map((item) => (item.code === code ? { ...item, formula } : item)) }));
+              setCustomFieldsBy((all) => ({ ...all, [scoped(table)]: (all[scoped(table)] ?? []).map((item) => (item.code === code ? { ...item, formula } : item)) }));
               return;
             }
-            setFieldPatchesBy((all) => ({ ...all, [table]: { ...all[table], [code]: { ...all[table]?.[code], formula } } }));
+            setFieldPatchesBy((all) => ({ ...all, [scoped(table)]: { ...all[scoped(table)], [code]: { ...all[scoped(table)]?.[code], formula } } }));
           }}
           onSave={(shown, fields, views) => {
             const dropped = [
@@ -1291,8 +1293,8 @@ export function Specimen({
             }
             setFieldPatchesBy((all) => ({
               ...all,
-              [table]: {
-                ...all[table],
+              [scoped(table)]: {
+                ...all[scoped(table)],
                 ...Object.fromEntries(
                   fields
                     .filter((field) => !field.code.startsWith('cf-') && field.code !== 'locked' && !field.related)
@@ -1322,7 +1324,7 @@ export function Specimen({
             }
             setCustomFieldsBy((all) => ({
               ...all,
-              [table]: fields.filter((field) => field.code.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
+              [scoped(table)]: fields.filter((field) => field.code.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
             }));
             setRemovedFieldsBy((all) => ({ ...all, [table]: dropped.filter((code) => model.fields.some((field) => field.code === code)) }));
           }}

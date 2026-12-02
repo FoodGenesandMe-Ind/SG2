@@ -53,7 +53,10 @@ export const permissionSets: PermissionSet[] = [
   { id: 'ps-story', name: 'Story room', starter: false, canApprove: false, seesFinancials: false, managesSchema: false, createsSharedPages: true, readOnly: false },
 ];
 
-/** Company-wide pool of status values. Colors and icons are client data. */
+/**
+ * The studio's starter statuses. Each project gets its own copy, through its template, and changes it freely; this
+ * list only seeds new projects. Colors and icons are client data.
+ */
 export const statusValues: StatusValue[] = [
   // Task, version, and asset workflow
   { code: 'wtg', label: 'Waiting to start', shortLabel: 'WTG', color: '#6f7378', icon: 'circle-dashed' },

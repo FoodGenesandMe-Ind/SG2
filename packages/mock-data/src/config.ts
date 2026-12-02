@@ -1,4 +1,4 @@
-import { changeDecisions, fieldConfigLayers, permissionSets, templates } from './company';
+import { changeDecisions, fieldConfigLayers, permissionSets, statusValues, templates } from './company';
 import { folders, pages, tablePlacements } from './pages';
 import { people } from './people';
 import { projects } from './project';
@@ -92,7 +92,12 @@ export function resolveTableConfig(tableCode: string, projectId: string | null):
 
   const fields = table.fields.map((field): EffectiveField => {
     const effective: EffectiveField = { ...field, hidden: false };
+    // Status and List values are the project's own copy, so editing one never reaches another project.
+    if (field.type === 'status' || field.type === 'list') {
+      effective.options = (field.options ?? (field.type === 'status' ? statusValues : [])).map((value) => ({ ...value }));
+    }
     for (const layer of layers.filter((l) => l.field === field.code)) {
+      if (layer.options) effective.options = layer.options.map((value) => ({ ...value }));
       if (layer.label) effective.label = layer.label;
       if (layer.hidden !== undefined) effective.hidden = layer.hidden;
       if (layer.validValues) effective.validValues = layer.validValues;

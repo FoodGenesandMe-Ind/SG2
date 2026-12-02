@@ -3,9 +3,9 @@ import type { FieldDef, ListValue } from './types';
 
 type ChoiceField = Pick<FieldDef, 'type' | 'options' | 'validValues'>;
 
-/** Status fields draw on the company's status pool; List fields carry their own options. */
+/** A field's values, for its project. A Status field not yet resolved for a project falls back to the starter statuses. */
 function poolOf(field: ChoiceField): ListValue[] {
-  return field.type === 'status' ? statusValues : (field.options ?? []);
+  return field.options ?? (field.type === 'status' ? statusValues : []);
 }
 
 /** One Status or List value with its look. Unknown codes read as themselves, in a neutral color. */

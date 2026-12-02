@@ -26,7 +26,7 @@ import { findRecord, idsOfValue, nameKey, recordById, recordName, recordsOf, tab
 import { DetailTabs, HeaderButton } from './detailParts';
 import { MultiLinkCell } from './TableGrid';
 import { linkedNameList, viewsFor } from './tablePage';
-import { ChoicePill, isChoiceField, StatusPill } from './StatusPill';
+import { ChoicePill, isChoiceField } from './StatusPill';
 import { QueryCell, walkVia } from './queryFields';
 import { tableKind } from './tableKind';
 
@@ -375,7 +375,7 @@ export function RecordDetail({
               >
                 <Icon name="chevron-right" />
               </button>
-              {status && <StatusPill code={String(record[status.code])} pillStyle={direction.pillStyle} display="long" />}
+              {status && <ChoicePill field={status} code={String(record[status.code] ?? '')} pillStyle={direction.pillStyle} display="long" />}
               <span className="ml-auto flex items-center gap-2">
                 {(kind?.hasTasks || kind?.isTasks) && <HeaderButton icon="box">Open in Blender</HeaderButton>}
                 <HeaderButton icon="bell">Follow</HeaderButton>

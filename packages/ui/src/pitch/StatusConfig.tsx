@@ -18,9 +18,6 @@ export interface ValueTerm {
 
 const STATUS_TERM: ValueTerm = { one: 'status', many: 'statuses' };
 export const LIST_TERM: ValueTerm = { one: 'value', many: 'values' };
-/** Statuses made in this session: removing one nothing uses deletes it, so its name is free again. */
-const madeHere = new Set<string>();
-
 const cap = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /** Follows hidden-status replacements to the status records finally move to. */
@@ -57,8 +54,8 @@ export function StatusOptions({
   appliedWhen = 'when you save',
   look: lookProp,
   minValues = 1,
-  onEditValue: onEditProp,
-  onDeleteValue: onDeleteProp,
+  onEditValue,
+  onDeleteValue,
 }: {
   values: string[];
   /** Hidden status → the status its records move to, applied when the change is saved. */
@@ -82,30 +79,13 @@ export function StatusOptions({
   minValues?: number;
   /** A value's name or look changed; it keeps its code. Absent: values cannot be edited here. */
   onEditValue?: (value: ListValue) => void;
-  /** A removed value nothing uses is deleted, so its name can be used again. Absent for statuses: see madeHere. */
+  /** A removed value nothing uses is deleted, so its name can be used again. */
   onDeleteValue?: (code: string) => void;
 }) {
   const look: ValueLook = lookProp ?? (term === STATUS_TERM ? 'status' : 'names');
   const labelOf = (code: string) => pool.find((value) => value.code === code)?.label ?? code;
   const [hiding, setHiding] = useState<{ code: string; to: string } | null>(null);
   const [creating, setCreating] = useState(false);
-  // Statuses are the studio's: an edit changes the shared status, everywhere it shows.
-  const onEditValue =
-    onEditProp ??
-    (look === 'status'
-      ? (value: ListValue) => {
-          const shared = pool.find((item) => item.code === value.code);
-          if (shared) Object.assign(shared, value);
-          onChange([...values], replacements);
-        }
-      : undefined);
-  const deleteValue = (code: string) => {
-    if (onDeleteProp) return onDeleteProp(code);
-    if (look !== 'status' || !madeHere.has(code)) return;
-    const at = pool.findIndex((item) => item.code === code);
-    if (at >= 0) pool.splice(at, 1);
-    madeHere.delete(code);
-  };
   const [editing, setEditing] = useState<string | null>(null);
   // An edit to a value records hold, waiting for "are you sure".
   const [confirmEdit, setConfirmEdit] = useState<ListValue | null>(null);
@@ -127,7 +107,7 @@ export function StatusOptions({
     if (values.length <= minValues) return;
     if (usedBy(code) === 0) {
       onChange(values.filter((item) => item !== code), replacements);
-      deleteValue(code);
+      onDeleteValue?.(code);
       return;
     }
     setHiding({ code, to: values.find((item) => item !== code) ?? '' });
@@ -206,9 +186,9 @@ export function StatusOptions({
                       ? `This field needs at least one ${term.one}, so its last ${term.one} can't be removed.`
                       : count
                         ? `Remove ${labelOf(code)} from this field. ${plural(count)} ${count === 1 ? 'uses' : 'use'} it; you pick the ${term.one} they move to.`
-                        : onDeleteProp || (look === 'status' && madeHere.has(code))
+                        : onDeleteValue
                           ? `Delete ${labelOf(code)}. Nothing uses it, so its name is free to use again.`
-                          : `Remove ${labelOf(code)} from this field. The studio keeps it, so you can add it back.`
+                          : `Remove ${labelOf(code)} from this field.`
                   }
                   disabled={values.length <= minValues}
                   onClick={() => requestHide(code)}
@@ -234,9 +214,7 @@ export function StatusOptions({
               {editing === code && status && confirmEdit && (
                 <div className="mb-1 ml-8 flex flex-col gap-2 rounded-md border border-warning p-2" role="alert">
                   <span className="flex flex-wrap items-center gap-1 text-sm">
-                    <ValueName value={status} look={look} /> will be changed to <ValueName value={confirmEdit} look={look} /> on {plural(count)}.{' '}
-                    {look === 'status' && 'Statuses are shared by every project, so it changes everywhere the studio uses it. '}Are you sure you want to
-                    proceed?
+                    <ValueName value={status} look={look} /> will be changed to <ValueName value={confirmEdit} look={look} /> on {plural(count)}. Are you sure you want to proceed?
                   </span>
                   <span className="flex gap-2">
                     <button
@@ -328,10 +306,7 @@ export function StatusOptions({
           onCreate={(status) => {
             if (onCreateValue) onCreateValue(status, [...values, status.code]);
             else {
-              if (!pool.some((item) => item.code === status.code)) {
-                pool.push(status);
-                madeHere.add(status.code);
-              }
+              if (!pool.some((item) => item.code === status.code)) pool.push(status);
               onChange([...values, status.code], replacements);
             }
             setCreating(false);
@@ -388,10 +363,15 @@ function CreateStatus({
   const taken = pool.some(
     (status) => status.code !== initial?.code && (status.code === code || status.label.toLowerCase() === label.trim().toLowerCase()),
   );
+  // Names are how people, exports, and the API refer to a value, so long and short names are unique in the field.
+  const shortTaken =
+    !!shortLabel && pool.some((status) => status.code !== code && status.shortLabel?.toLowerCase() === shortLabel.toLowerCase());
   const missing = !label.trim()
     ? `Type a long name for the ${term.one} first`
     : taken
       ? `A ${term.one} with that name already exists`
+      : shortTaken
+        ? `Another ${term.one} already has the short name ${shortLabel}`
       : look === 'icons' && !icon
         ? `Pick an icon for the ${term.one} first`
         : look === 'icons' && !color

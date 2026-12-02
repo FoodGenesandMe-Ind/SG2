@@ -108,6 +108,8 @@ Python methods / REST equivalents:
 
 **Data types (must round-trip):** text, number, float, checkbox, currency, date, date_time, duration, timecode, footage, status_list, entity, multi_entity, addressing, tag_list, url / file link (local + remote), image / filmstrip (read), password, serializable, color/status display metadata.
 
+**Status and List values by name:** reads, writes, filters, and exports use a value's long name ("In Progress"); writes and filters also accept the short name ("IP"). Values are per project, so the same name may differ in look between projects, and cross-project queries match by name. The internal id that keeps renames safe is never required and need not be exposed.
+
 ### 2.3 Schema as API
 
 | Job | Flow |

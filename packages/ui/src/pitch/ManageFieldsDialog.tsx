@@ -2764,14 +2764,14 @@ function FieldConfig({
           onChange={(validValues, statusReplacements) =>
             onPatch({ validValues, statusReplacements: Object.keys(statusReplacements).length ? statusReplacements : undefined })
           }
+          pool={field.options ?? []}
+          onCreateValue={(value: ListValue, validValues: string[]) => onPatch({ options: [...(field.options ?? []), value], validValues })}
+          onDeleteValue={(code: string) => onPatch({ options: (field.options ?? []).filter((item) => item.code !== code) })}
+          onEditValue={(value: ListValue) => onPatch({ options: (field.options ?? []).map((item) => (item.code === value.code ? value : item)) })}
           {...(field.type === 'list'
             ? {
-                pool: field.options ?? [],
                 term: LIST_TERM,
                 look: field.listIcons ? ('icons' as const) : ('names' as const),
-                onDeleteValue: (code: string) => onPatch({ options: (field.options ?? []).filter((item) => item.code !== code) }),
-                onEditValue: (value: ListValue) => onPatch({ options: (field.options ?? []).map((item) => (item.code === value.code ? value : item)) }),
-                onCreateValue: (value: ListValue, validValues: string[]) => onPatch({ options: [...(field.options ?? []), value], validValues }),
               }
             : {})}
         />
