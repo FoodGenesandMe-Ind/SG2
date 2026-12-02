@@ -1,4 +1,4 @@
-import { choiceOf, choiceOptions as fieldChoices, type EffectiveField } from '@sgp/mock-data';
+import { choiceOf, choiceOptions as fieldChoices, tables, type EffectiveField } from '@sgp/mock-data';
 import { useEffect, useRef, useState } from 'react';
 import type { ChoiceOption } from './ChoiceEditor';
 import { formatDate, parseDateText } from './dates';
@@ -8,7 +8,7 @@ import { linkableRecords, recordName, recordsOf, tableLabel, type AnyRecord } fr
 
 const EDITABLE = new Set(['text', 'number', 'date', 'status', 'list']);
 /** Tables the platform keeps for itself; nothing links to their records from a cell. */
-const NOT_LINKABLE = new Set(['Table', 'Event']);
+const NOT_LINKABLE = new Set(tables.filter((table) => table.linkable === false).map((table) => table.code));
 
 export function fieldEditable(field: EffectiveField) {
   if (field.related || field.reverseOf || field.code === 'projectId') return false;

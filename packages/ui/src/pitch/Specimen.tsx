@@ -46,7 +46,7 @@ import { nextSort } from './columns';
 import { notes, tasks as allTasks } from '@sgp/mock-data';
 import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
 import { RecordNavContext, type RecordNav } from './recordNav';
-import { findRecord, recordById, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
+import { findRecord, idsOfValue, recordById, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 import { QuerySourceContext, type QuerySource } from './queryFields';
 import { conditionBlock, EditBlockContext, type EditBlock } from './editRules';
 import { useProjectRoles } from './roleStore';
@@ -555,6 +555,11 @@ export function Specimen({
       : kind.gantt === 'tasks'
         ? allTasks.filter((task) => model.allRecords.some((record) => record.id === task.entityId))
         : [];
+  /** Links a field holds to records in one table. */
+  const linksTo = (records: ReadonlyArray<object>, code: string, linked: string) => {
+    const ids = new Set(recordsOf(linked).map((record) => record.id));
+    return records.reduce((count: number, record) => count + idsOfValue((record as Record<string, unknown>)[code]).filter((id) => ids.has(id)).length, 0);
+  };
   const fieldHasValue = (records: ReadonlyArray<object>, code: string) =>
     records.some((record) => {
       const value = (record as Record<string, unknown>)[code];
@@ -1137,6 +1142,8 @@ export function Specimen({
           canManage={canManageSchema}
           hasData={(code) => fieldHasValue(patchedPage.allRecords, code)}
           taskHasData={(code) => fieldHasValue(allTasks, code)}
+          linkCount={(code, linked) => linksTo(patchedPage.allRecords, code, linked)}
+          taskLinkCount={(code, linked) => linksTo(allTasks, code, linked)}
           usage={(code, value) => valueCount(model.allRecords, code, value)}
           taskUsage={(code, value) => valueCount(allTasks, code, value)}
           noun={kind.noun}

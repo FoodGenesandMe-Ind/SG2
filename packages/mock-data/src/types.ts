@@ -126,6 +126,8 @@ export interface TableDef {
   displayClass?: 'standard' | 'threaded';
   /** Table-type traits; usually set per template or project through configuration layers. */
   traits?: TableTraits;
+  /** False for tables the platform keeps for itself: no link field can point to them. */
+  linkable?: false;
   /** The field that names each record: the first table column (never hidden), card and kanban titles, links, breadcrumbs. Absent means `name`. */
   nameField?: string;
   /** Sub-rows: a link to a record of this same table that each record sits under (sub-tasks under their task). */

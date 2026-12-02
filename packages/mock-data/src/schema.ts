@@ -102,6 +102,7 @@ const catalog: TableDef[] = [
     label: 'Permissions',
     scope: 'company',
     system: true,
+    linkable: false,
     icon: 'shield',
     fields: [
       { code: 'name', label: 'Permission set', type: 'text', system: true },
@@ -131,6 +132,7 @@ const catalog: TableDef[] = [
     label: 'Events',
     scope: 'company',
     system: true,
+    linkable: false,
     icon: 'activity',
     nameField: 'description',
     fields: [
@@ -152,7 +154,8 @@ const catalog: TableDef[] = [
     label: 'Tables',
     scope: 'company',
     system: true,
-      icon: 'layout-list',
+    linkable: false,
+    icon: 'layout-list',
     fields: [
       { code: 'code', label: 'Code', type: 'text', system: true },
       { code: 'name', label: 'Table', type: 'text', system: true },

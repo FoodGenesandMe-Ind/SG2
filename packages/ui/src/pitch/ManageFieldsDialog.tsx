@@ -56,11 +56,11 @@ const SYSTEM_TYPE_LABELS: Partial<Record<FieldType, string>> = { status: 'Status
 
 /** Tables a new link field can point to, by display name. */
 const LINK_TARGETS = tables
-  .filter((table) => table.code !== 'Event')
+  .filter((table) => table.linkable !== false)
   .map((table) => ({ code: table.code, label: table.label }))
   .sort((a, b) => a.label.localeCompare(b.label));
 
-const tableName = (code: string) => LINK_TARGETS.find((table) => table.code === code)?.label ?? code;
+const tableName = (code: string) => tables.find((table) => table.code === code)?.label ?? code;
 
 function binaryFormula(left: string, op: 'add' | 'subtract' | 'multiply' | 'divide', right: string, rightKind: 'field' | 'number' | 'weeks'): Expr {
   const rhs: Expr = rightKind === 'field' ? { field: right } : rightKind === 'weeks' ? { duration: { weeks: Number(right) || 0 } } : { value: Number(right) || 0 };
@@ -158,6 +158,8 @@ export function ManageFieldsDialog({
   canManage,
   hasData,
   taskHasData,
+  linkCount,
+  taskLinkCount,
   usage,
   taskUsage,
   noun = 'record',
@@ -196,6 +198,10 @@ export function ManageFieldsDialog({
   hasData?: (code: string) => boolean;
   /** True when a Task record stores a value in this Task field (Data → Task). */
   taskHasData?: (code: string) => boolean;
+  /** How many links this field holds to records in a table. */
+  linkCount?: (code: string, table: string) => number;
+  /** The same for a Task field (Data → Task). */
+  taskLinkCount?: (code: string, table: string) => number;
   /** How many records hold this value in this field, for status lists. */
   usage?: (field: string, value: string) => number;
   /** How many Task records hold this value (Data → Task status lists). */
@@ -1027,6 +1033,7 @@ export function ManageFieldsDialog({
             hasData={configuringTasks ? (taskHasData?.(schemaField.code) ?? false) : (hasData?.(schemaField.code) ?? false)}
             onPatch={(change) => updateField(schemaField.code, change)}
             onPending={trackPending}
+            linkCount={(linked) => (configuringTasks ? taskLinkCount : linkCount)?.(schemaField.code, linked) ?? 0}
           />
         ) : (
           <FieldHeading table={configuringTasks ? 'Task' : undefined} field={schemaField} noun={configuringTasks ? 'task' : noun} />
@@ -2226,7 +2233,20 @@ function FieldHeading({ table, field, noun, flash = 0, action }: { table?: strin
  * The tables a link field can point to: one or any number. A Link holds one record from any of them; Multiple links
  * hold any number.
  */
-function LinkTablePickers({ type, fieldName, tables: picked, onTables }: { type: FieldType; fieldName: string; tables: string[]; onTables: (next: string[]) => void }) {
+function LinkTablePickers({
+  type,
+  fieldName,
+  tables: picked,
+  linkCount,
+  onTables,
+}: {
+  type: FieldType;
+  fieldName: string;
+  tables: string[];
+  /** Links the field already holds to records in a table; a table with any cannot be removed. */
+  linkCount?: (table: string) => number;
+  onTables: (next: string[]) => void;
+}) {
   if (!isLinkType(type)) return null;
   const left = LINK_TARGETS.filter((table) => !picked.includes(table.code));
   return (
@@ -2234,10 +2254,26 @@ function LinkTablePickers({ type, fieldName, tables: picked, onTables }: { type:
       <span className="text-fg-muted">Tables it can link to</span>
       {picked.length > 0 && (
         <ul className="flex flex-wrap gap-1" aria-label={`Tables ${fieldName} links to`}>
-          {picked.map((code) => (
+          {picked.map((code) => {
+            const links = linkCount?.(code) ?? 0;
+            return (
             <li key={code} className="flex items-center gap-1 rounded-sm border border-line-strong bg-surface-sunken pr-0.5 pl-1.5">
               <Icon name={tableIcon(code)} size={12} className="text-fg-subtle" />
               {tableName(code)}
+              {links > 0 ? (
+                <span
+                  className="flex size-5 items-center justify-center text-fg-subtle"
+                  role="img"
+                  aria-label={`${tableName(code)} cannot be removed`}
+                  title={
+                    links === 1
+                      ? `There is 1 link to ${tableName(code)}. It must be removed before you can remove this table.`
+                      : `There are ${links} links to ${tableName(code)}. They must all be removed before you can remove this table.`
+                  }
+                >
+                  <Icon name="lock" size={12} />
+                </span>
+              ) : (
               <button
                 type="button"
                 className="flex size-5 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
@@ -2247,8 +2283,10 @@ function LinkTablePickers({ type, fieldName, tables: picked, onTables }: { type:
               >
                 <Icon name="x" size={12} />
               </button>
+              )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       <select
@@ -2295,6 +2333,7 @@ function CustomFieldEditor({
   fixedType,
   onPatch,
   onPending,
+  linkCount,
 }: {
   table?: string;
   /** System code of the table the field is on, for a new query field's starting point. */
@@ -2306,6 +2345,8 @@ function CustomFieldEditor({
   fixedType?: string;
   onPatch: (change: Partial<DraftField>) => void;
   onPending?: (edit: PendingEdit | null) => void;
+  /** Links the field holds to records in a table. */
+  linkCount?: (table: string) => number;
 }) {
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState(field.label);
@@ -2455,7 +2496,13 @@ function CustomFieldEditor({
               </select>
             </label>
           )}
-          <LinkTablePickers type={type} fieldName={label.trim() || field.label} tables={linkTo} onTables={setLinkTo} />
+          <LinkTablePickers
+            type={type}
+            fieldName={label.trim() || field.label}
+            tables={linkTo}
+            linkCount={type === field.type ? linkCount : undefined}
+            onTables={setLinkTo}
+          />
           {confirming ? (
             <div className={`flex flex-col gap-2 rounded-md border p-3 ${destructive ? 'border-danger' : 'border-line-strong'}`} role="alert">
               <p className="text-sm">{warning}</p>

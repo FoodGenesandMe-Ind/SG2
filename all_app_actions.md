@@ -349,7 +349,7 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | List fields (effective + layers) | Read schema or Manage fields | `schema.fields.list` |
 | Open a field's configuration from its column header (Page > Configure > Data, field selected; Task fields from the gantt open with Task selected) | Read schema or Manage fields | UI only (no tool) |
 | Create custom field (saved as soon as it is added; including a Link or Multiple links to one table or any number of tables; a Link to several holds one record from any of them) | Manage fields | `schema.fields.create` |
-| Edit custom field (rename, change type, change linked tables; Update field saves at once; leaving with changes asks whether to keep them; asks first when it holds values: a type change clears them, a table change drops links outside the new tables) | Manage fields | `schema.fields.update` |
+| Edit custom field (rename, change type, change linked tables, except removing a table the field still holds links to; Update field saves at once; leaving with changes asks whether to keep them; asks first when it holds values: a type change clears them, a table change drops links outside the new tables) | Manage fields | `schema.fields.update` |
 | Configure field (uniqueness, required, defaults) | Manage fields | `schema.fields.configure` |
 | Edit status list (add/reorder/remove/replace-in-use); Status is a system field, only its values change | Manage fields | `schema.status_list.edit` |
 | Edit List field values (add with a long name and optional short name, icon, and color; reorder; remove; replace-in-use), per project | Manage fields | `schema.list_values.edit` |
