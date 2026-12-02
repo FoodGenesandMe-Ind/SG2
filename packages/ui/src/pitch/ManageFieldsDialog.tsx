@@ -319,6 +319,7 @@ export function ManageFieldsDialog({
   // New List fields: their values, made in the create form.
   const [createOptions, setCreateOptions] = useState<ListValue[]>([]);
   const [createValues, setCreateValues] = useState<string[]>([]);
+  const [createIcons, setCreateIcons] = useState<boolean | undefined>(undefined);
   const [createUnique, setCreateUnique] = useState<'project' | 'table' | undefined>(undefined);
   // New link fields: the tables they can point to.
   const [linkTables, setLinkTables] = useState<string[]>([]);
@@ -491,9 +492,11 @@ export function ManageFieldsDialog({
       ? 'Pick a type for the field first'
       : isLinkType(type) && linkTables.length === 0
         ? 'Pick the table this field links to first'
-        : type === 'list' && createValues.length === 0
-          ? 'Add at least one value first'
-          : null;
+        : type === 'list' && createIcons === undefined
+          ? 'Choose whether its values have icons first'
+          : type === 'list' && createValues.length === 0
+            ? 'Add at least one value first'
+            : null;
   const createReady = !createMissing;
   const resetCreate = () => {
     setCreating(null);
@@ -501,6 +504,7 @@ export function ManageFieldsDialog({
     setType('');
     setCreateOptions([]);
     setCreateValues([]);
+    setCreateIcons(undefined);
     setCreateUnique(undefined);
     setLinkTables([]);
   };
@@ -515,7 +519,7 @@ export function ManageFieldsDialog({
       hidden: false,
       ...(type === 'text' && createUnique ? { unique: createUnique } : {}),
       ...(type === 'calculated' ? { formula: binaryFormula('frameOut', 'subtract', 'frameIn', 'field') } : {}),
-      ...(type === 'list' ? { options: createOptions, validValues: createValues } : {}),
+      ...(type === 'list' ? { options: createOptions, validValues: createValues, listIcons: createIcons } : {}),
       ...(type === 'query' ? { query: defaultQuery(fieldTable() ?? '', null) } : {}),
       ...(isLinkType(type) ? { linkTo: linkTables } : {}),
     };
@@ -1013,7 +1017,19 @@ export function ManageFieldsDialog({
         </label>
         {type && <LinkTablePickers type={type} fieldName={name.trim() || 'This field'} tables={linkTables} onTables={setLinkTables} />}
         {type === 'list' && (
+          <ListIconsChoice
+            fieldName={name.trim() || 'This field'}
+            value={createIcons}
+            hasValues={createValues.length > 0}
+            onChange={(icons) => {
+              setCreateIcons(icons);
+              if (!icons) setCreateOptions(namesOnly);
+            }}
+          />
+        )}
+        {type === 'list' && createIcons !== undefined && (
           <StatusOptions
+            key={String(createIcons)}
             values={createValues}
             replacements={{}}
             usage={() => 0}
@@ -1021,6 +1037,8 @@ export function ManageFieldsDialog({
             noun={noun}
             pool={createOptions}
             term={LIST_TERM}
+            look={createIcons ? 'icons' : 'names'}
+            minValues={0}
             onChange={(values) => setCreateValues(values)}
             onCreateValue={(value, values) => {
               setCreateOptions((all) => [...all, value]);
@@ -2272,6 +2290,58 @@ function FieldHeading({ table, field, noun, flash = 0, action }: { table?: strin
   );
 }
 
+/** Strips the icon and color from List values: names only. */
+const namesOnly = (values: ListValue[]) => values.map(({ icon: _icon, color: _color, ...value }) => value);
+
+/**
+ * Whether a List field's values have icons: all or nothing. With icons, every value needs an icon and an icon color.
+ * Turning icons on once values exist is not offered, since those values have none.
+ */
+function ListIconsChoice({
+  fieldName,
+  value,
+  hasValues,
+  onChange,
+}: {
+  fieldName: string;
+  value: boolean | undefined;
+  hasValues: boolean;
+  onChange: (icons: boolean) => void;
+}) {
+  const yesBlocked = hasValues && value !== true;
+  return (
+    <fieldset className="flex flex-col gap-1 text-sm">
+      <legend className="mb-1 text-fg-muted">Do its values have icons?</legend>
+      <label
+        className={`flex items-center gap-2 ${yesBlocked ? 'text-fg-subtle' : ''}`}
+        title={
+          yesBlocked
+            ? `${fieldName} already has values without icons. With icons, every value needs an icon and an icon color, so remove the values first.`
+            : value === true
+              ? `On: every value of ${fieldName} has an icon and an icon color.`
+              : `Every value of ${fieldName} gets an icon and an icon color, both required.`
+        }
+      >
+        <input type="radio" className="accent-accent" checked={value === true} disabled={yesBlocked} onChange={() => onChange(true)} />
+        Yes: each value has an icon and an icon color
+      </label>
+      <label
+        className="flex items-center gap-2"
+        title={
+          value === false
+            ? `On: the values of ${fieldName} are names only.`
+            : hasValues
+              ? `Values become names only; their icons and colors are removed.`
+              : `The values of ${fieldName} are names only, with no icon or color.`
+        }
+      >
+        <input type="radio" className="accent-accent" checked={value === false} onChange={() => onChange(false)} />
+        No: names only
+      </label>
+    </fieldset>
+  );
+}
+
 /**
  * The tables a link field can point to: one or any number. A Link holds one record from any of them; Multiple links
  * hold any number.
@@ -2402,6 +2472,7 @@ function CustomFieldEditor({
   const [listOptions, setListOptions] = useState<ListValue[]>(field.options ?? []);
   const [listValues, setListValues] = useState<string[]>(field.type === 'list' ? (field.validValues ?? []) : []);
   const [listMoves, setListMoves] = useState<Record<string, string>>(field.statusReplacements ?? {});
+  const [listIcons, setListIcons] = useState<boolean | undefined>(field.listIcons);
   const [confirming, setConfirming] = useState(false);
   const [flash, setFlash] = useState(0);
   const before = field.linkTo ?? [];
@@ -2413,8 +2484,10 @@ function CustomFieldEditor({
     (typeChanged ||
       JSON.stringify(listValues) !== JSON.stringify(field.validValues ?? []) ||
       JSON.stringify(listOptions) !== JSON.stringify(field.options ?? []) ||
-      JSON.stringify(listMoves) !== JSON.stringify(field.statusReplacements ?? {}));
-  const ready = !!label.trim() && (!isLinkType(type) || linkTo.length > 0) && (type !== 'list' || listValues.length > 0);
+      JSON.stringify(listMoves) !== JSON.stringify(field.statusReplacements ?? {}) ||
+      listIcons !== field.listIcons);
+  const ready =
+    !!label.trim() && (!isLinkType(type) || linkTo.length > 0) && (type !== 'list' || (listIcons !== undefined && listValues.length > 0));
   const changed = nameChanged || typeChanged || tablesChanged || valuesChanged;
   const open = () => {
     setLabel(field.label);
@@ -2423,6 +2496,7 @@ function CustomFieldEditor({
     setListOptions(field.options ?? []);
     setListValues(field.type === 'list' ? (field.validValues ?? []) : []);
     setListMoves(field.statusReplacements ?? {});
+    setListIcons(field.listIcons);
     setConfirming(false);
     setEditing(true);
   };
@@ -2441,13 +2515,14 @@ function CustomFieldEditor({
             unique: undefined,
             validValues: undefined,
             options: undefined,
+            listIcons: undefined,
             statusReplacements: undefined,
             formula: type === 'calculated' ? binaryFormula('frameOut', 'subtract', 'frameIn', 'field') : undefined,
             query: type === 'query' ? defaultQuery(ownerTable ?? table ?? '', null) : undefined,
           }
         : {}),
       ...(type === 'list'
-        ? { options: listOptions, validValues: listValues, statusReplacements: Object.keys(listMoves).length ? listMoves : undefined }
+        ? { options: listOptions, validValues: listValues, listIcons, statusReplacements: Object.keys(listMoves).length ? listMoves : undefined }
         : {}),
       ...(hasData && typeChanged ? { valuesReset: 'all' as const } : hasData && tablesChanged ? { valuesReset: field.valuesReset ?? ('links' as const) } : {}),
     });
@@ -2488,6 +2563,7 @@ function CustomFieldEditor({
     const kept = listValues.filter((code) => was.includes(code));
     const reordered = kept.join('|') !== was.filter((code) => listValues.includes(code)).join('|');
     return [
+      listIcons === false && field.listIcons !== false && `You turned off icons for its values; their icons and colors are removed.`,
       gained.length > 0 && `You added ${valueNames(gained)} to 'Values, in order'.`,
       ...lost.map((code) => {
         const moving = usage?.(code) ?? 0;
@@ -2599,9 +2675,21 @@ function CustomFieldEditor({
             onTables={setLinkTo}
           />
           {type === 'list' && (
+            <ListIconsChoice
+              fieldName={label.trim() || field.label}
+              value={listIcons}
+              hasValues={listValues.length > 0}
+              onChange={(icons) => {
+                setListIcons(icons);
+                if (!icons) setListOptions(namesOnly);
+              }}
+            />
+          )}
+          {type === 'list' && listIcons !== undefined && (
             // Enter and Escape belong to the value form here, not to Update field and Cancel.
             <div onKeyDown={(event) => event.stopPropagation()}>
               <StatusOptions
+                key={String(listIcons)}
                 values={listValues}
                 replacements={listMoves}
                 usage={usage ?? (() => 0)}
@@ -2609,6 +2697,8 @@ function CustomFieldEditor({
                 noun={noun}
                 pool={listOptions}
                 term={LIST_TERM}
+                look={listIcons ? 'icons' : 'names'}
+                minValues={field.type === 'list' ? 1 : 0}
                 appliedWhen="when you update the field"
                 onChange={(values, moves) => {
                   setListValues(values);
@@ -2658,7 +2748,9 @@ function CustomFieldEditor({
                     ? 'Type a name for the field first'
                     : !ready
                       ? type === 'list'
-                        ? 'Add at least one value first'
+                        ? listIcons === undefined
+                          ? 'Choose whether its values have icons first'
+                          : 'Add at least one value first'
                         : 'Pick the table this field links to first'
                       : !changed
                         ? `Nothing to update yet. Change the name${fixedType ? '' : type === 'list' ? ', type, or values' : ', type, or tables'} first.`
@@ -2761,6 +2853,7 @@ function FieldConfig({
             ? {
                 pool: field.options ?? [],
                 term: LIST_TERM,
+                look: field.listIcons ? ('icons' as const) : ('names' as const),
                 onCreateValue: (value: ListValue, validValues: string[]) => onPatch({ options: [...(field.options ?? []), value], validValues }),
               }
             : {})}

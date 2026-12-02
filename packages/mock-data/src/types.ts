@@ -55,6 +55,8 @@ export interface FieldDef {
   formula?: Expr;
   /** All possible status or list codes; layers narrow and order them. */
   validValues?: string[];
+  /** List fields: true when every value has an icon and an icon color; false when values are names only. */
+  listIcons?: boolean;
   /**
    * List fields only: every option the field offers across the company, with its look. Each project picks and
    * orders the ones it uses through `validValues` on its layers. Order carries the only workflow meaning.

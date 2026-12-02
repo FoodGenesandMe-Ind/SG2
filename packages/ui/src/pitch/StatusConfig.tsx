@@ -35,6 +35,12 @@ export function resolveReplacement(code: string, replacements: Record<string, st
  * The values a Status or List field offers, in order. Order drives sorting, kanban columns, and the pick list, and is
  * the only workflow meaning a value has. Hiding a value that records use asks for the value those records move to.
  */
+/**
+ * How a value looks. status: icon, color, and short name, always. icons: a List whose values each have an icon and an
+ * icon color, both required. names: a List whose values are names only.
+ */
+export type ValueLook = 'status' | 'icons' | 'names';
+
 export function StatusOptions({
   values,
   replacements,
@@ -46,6 +52,8 @@ export function StatusOptions({
   term = STATUS_TERM,
   onCreateValue,
   appliedWhen = 'when you save',
+  look: lookProp,
+  minValues = 1,
 }: {
   values: string[];
   /** Hidden status → the status its records move to, applied when the change is saved. */
@@ -63,7 +71,12 @@ export function StatusOptions({
   onCreateValue?: (value: ListValue, values: string[]) => void;
   /** When pending moves happen: "when you save", "when you update the field". */
   appliedWhen?: string;
+  /** Absent: status for Status, names for a List. */
+  look?: ValueLook;
+  /** Fewest values the field can be left with: 1 once it exists, 0 while it is being made. */
+  minValues?: number;
 }) {
+  const look: ValueLook = lookProp ?? (term === STATUS_TERM ? 'status' : 'names');
   const labelOf = (code: string) => pool.find((value) => value.code === code)?.label ?? code;
   const [hiding, setHiding] = useState<{ code: string; to: string } | null>(null);
   const [creating, setCreating] = useState(false);
@@ -77,7 +90,7 @@ export function StatusOptions({
   };
 
   const requestHide = (code: string) => {
-    if (values.length <= 1) return;
+    if (values.length <= minValues) return;
     if (usedBy(code) === 0) {
       onChange(values.filter((item) => item !== code), replacements);
       return;
@@ -126,7 +139,7 @@ export function StatusOptions({
                   <Icon name="grip-vertical" size={14} />
                 </button>
                 <span className="min-w-0 flex-1 truncate">
-                  <StatusPill code={code} value={status} pillStyle="tint" display="long" />
+                  <StatusPill code={code} value={status} pillStyle={look === 'icons' ? 'icon' : 'tint'} display="long" />
                 </span>
                 <span className="w-10 shrink-0 font-mono text-xs text-fg-subtle">{status?.shortLabel}</span>
                 <span className="w-20 shrink-0 text-right text-xs text-fg-subtle">{count ? plural(count) : 'Not used'}</span>
@@ -134,8 +147,8 @@ export function StatusOptions({
                   type="button"
                   className="w-14 shrink-0 text-right text-xs text-accent hover:underline disabled:cursor-default disabled:text-fg-subtle disabled:no-underline"
                   aria-label={`Remove ${labelOf(code)}`}
-                  title={values.length <= 1 ? `This field needs at least one ${term.one}, so its last ${term.one} can't be removed.` : `Remove ${labelOf(code)} from this field.`}
-                  disabled={values.length <= 1}
+                  title={values.length <= minValues ? `This field needs at least one ${term.one}, so its last ${term.one} can't be removed.` : `Remove ${labelOf(code)} from this field.`}
+                  disabled={values.length <= minValues}
                   onClick={() => requestHide(code)}
                 >
                   Remove
@@ -200,6 +213,7 @@ export function StatusOptions({
           listed={values}
           pool={pool}
           term={term}
+          look={look}
           onAddExisting={(code) => {
             show(code);
             setCreating(false);
@@ -224,6 +238,7 @@ function CreateStatus({
   listed,
   pool,
   term,
+  look,
   onAddExisting,
   onCreate,
   onCancel,
@@ -232,25 +247,38 @@ function CreateStatus({
   listed: string[];
   pool: ListValue[];
   term: ValueTerm;
+  look: ValueLook;
   /** Bring back a status the studio already has. */
   onAddExisting: (code: string) => void;
   onCreate: (status: StatusValue) => void;
   onCancel: () => void;
 }) {
-  // A List value needs only its long name; a status always carries an icon and a color.
-  const optionalLook = term !== STATUS_TERM;
+  // A status starts with an icon and a color to change; a List value with icons needs both picked; names only, neither.
+  const optionalLook = look !== 'status';
   const swatches = [...new Set([...pool, ...statusValues].map((status) => status.color).filter((swatch): swatch is string => !!swatch))];
   const [label, setLabel] = useState('');
   const [short, setShort] = useState('');
-  const [icon, setIcon] = useState(optionalLook ? '' : 'circle');
-  const [picking, setPicking] = useState(!optionalLook);
-  const [color, setColor] = useState(optionalLook ? '' : (swatches[0] ?? '#6f7378'));
+  const [icon, setIcon] = useState(look === 'status' ? 'circle' : '');
+  const [color, setColor] = useState(look === 'status' ? (swatches[0] ?? '#6f7378') : '');
   const shortLabel = optionalLook ? short.trim() : (short || label.replace(/[^A-Za-z0-9]/g, '').slice(0, 3)).toUpperCase().slice(0, 4);
   const code = `${term === STATUS_TERM ? 'cs-' : ''}${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
   const taken = pool.some((status) => status.code === code || status.label.toLowerCase() === label.trim().toLowerCase());
-  const ready = label.trim().length > 0 && !taken;
-  const look = { ...(shortLabel ? { shortLabel } : optionalLook ? {} : { shortLabel: 'NEW' }), ...(color ? { color } : {}), ...(icon ? { icon } : {}) };
-  const preview: StatusValue = { code: '__preview', label: label || `New ${term.one}`, ...look };
+  const missing = !label.trim()
+    ? `Type a long name for the ${term.one} first`
+    : taken
+      ? `A ${term.one} with that name already exists`
+      : look === 'icons' && !icon
+        ? `Pick an icon for the ${term.one} first`
+        : look === 'icons' && !color
+          ? 'Pick a color for its icon first'
+          : null;
+  const ready = !missing;
+  const shape = {
+    ...(shortLabel ? { shortLabel } : optionalLook ? {} : { shortLabel: 'NEW' }),
+    ...(look !== 'names' && color ? { color } : {}),
+    ...(look !== 'names' && icon ? { icon } : {}),
+  };
+  const preview: StatusValue = { code: '__preview', label: label || `New ${term.one}`, ...shape };
   const needle = label.trim().toLowerCase();
   const existing = needle
     ? pool.filter(
@@ -299,71 +327,41 @@ function CreateStatus({
           />
         </label>
       </div>
-      <div className="flex flex-col gap-1">
-        <span className="flex items-center gap-2">
-          <span className="text-fg-muted">Icon{optionalLook ? ' (optional)' : ''}</span>
-          {optionalLook &&
-            (picking ? (
-              <button
-                type="button"
-                className="text-xs text-accent hover:underline"
-                title={`Show this ${term.one} without an icon`}
-                onClick={() => {
-                  setIcon('');
-                  setPicking(false);
-                }}
-              >
-                No icon
-              </button>
-            ) : (
-              <button type="button" className="text-xs text-accent hover:underline" title={`Pick an icon for this ${term.one}`} onClick={() => setPicking(true)}>
-                Add an icon
-              </button>
-            ))}
-        </span>
-        {picking && (
-          <Suspense fallback={<p className="text-xs text-fg-subtle">Loading icons…</p>}>
-            <IconPicker value={icon} color={color || 'currentColor'} onChange={setIcon} />
-          </Suspense>
-        )}
-      </div>
-      <div className="flex flex-col gap-1">
-        <span className="text-fg-muted">Color{optionalLook ? ' (optional)' : ''}</span>
-        <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Color">
-          {optionalLook && (
-            <button
-              type="button"
-              role="radio"
-              aria-checked={!color}
-              aria-label="No color"
-              title={!color ? `No color is selected: the ${term.one} shows in the plain text color.` : `Click to show the ${term.one} in the plain text color, with no color of its own`}
-              className={`flex size-6 items-center justify-center rounded-sm border-2 bg-surface-sunken text-fg-subtle ${!color ? 'border-fg' : 'border-line-strong'}`}
-              onClick={() => setColor('')}
-            >
-              <Icon name="ban" size={12} />
-            </button>
-          )}
-          {swatches.map((swatch) => (
-            <button
-              key={swatch}
-              type="button"
-              role="radio"
-              aria-checked={color === swatch}
-              aria-label={swatch}
-              className={`size-6 rounded-sm border-2 ${color === swatch ? 'border-fg' : 'border-transparent'}`}
-              style={{ background: swatch }}
-              onClick={() => setColor(swatch)}
-            />
-          ))}
-          <label className="ml-1 flex items-center gap-1 text-xs text-fg-subtle">
-            Other
-            <input type="color" aria-label="Other color" value={color || '#6f7378'} onChange={(event) => setColor(event.target.value)} className="size-6 cursor-pointer rounded-sm bg-transparent" />
-          </label>
-        </div>
-      </div>
+      {look !== 'names' && (
+        <>
+          <div className="flex flex-col gap-1">
+            <span className="text-fg-muted">Icon</span>
+            <Suspense fallback={<p className="text-xs text-fg-subtle">Loading icons…</p>}>
+              <IconPicker value={icon} color={color || 'currentColor'} onChange={setIcon} />
+            </Suspense>
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-fg-muted">{look === 'icons' ? 'Icon color' : 'Color'}</span>
+            <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label={look === 'icons' ? 'Icon color' : 'Color'}>
+              {swatches.map((swatch) => (
+                <button
+                  key={swatch}
+                  type="button"
+                  role="radio"
+                  aria-checked={color === swatch}
+                  aria-label={swatch}
+                  title={color === swatch ? `${swatch} is the ${look === 'icons' ? 'icon color' : 'color'}` : `Use ${swatch}${look === 'icons' ? ' for the icon' : ''}`}
+                  className={`size-6 rounded-sm border-2 ${color === swatch ? 'border-fg' : 'border-transparent'}`}
+                  style={{ background: swatch }}
+                  onClick={() => setColor(swatch)}
+                />
+              ))}
+              <label className="ml-1 flex items-center gap-1 text-xs text-fg-subtle" title="Pick any other color">
+                Other
+                <input type="color" aria-label="Other color" value={color || '#6f7378'} onChange={(event) => setColor(event.target.value)} className="size-6 cursor-pointer rounded-sm bg-transparent" />
+              </label>
+            </div>
+          </div>
+        </>
+      )}
       <div className="flex items-center gap-3">
         <span className="text-xs text-fg-subtle">Preview</span>
-        <PreviewPill status={preview} />
+        {look === 'status' ? <PreviewPill status={preview} /> : <PreviewValue status={preview} icons={look === 'icons'} />}
         {taken && label.trim() && !alreadyListed && !existing.some((status) => status.label.toLowerCase() === needle) && (
           <span className="text-xs text-danger">A {term.one} with that name already exists.</span>
         )}
@@ -376,14 +374,33 @@ function CreateStatus({
             className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
             style={height}
             disabled={!ready}
-            title={!label.trim() ? `Type a long name for the ${term.one} first` : taken ? `A ${term.one} with that name already exists` : `Add ${label.trim()}`}
-            onClick={() => onCreate({ code, label: label.trim(), ...look })}
+            title={missing ?? `Add ${label.trim()}`}
+            onClick={() => onCreate({ code, label: label.trim(), ...shape })}
           >
             Add {term.one}
           </button>
         </span>
       </div>
     </div>
+  );
+}
+
+/** A List value not saved yet, as it shows in a view: its colored icon (when it has icons) beside its name in plain text. */
+function PreviewValue({ status, icons }: { status: StatusValue; icons: boolean }) {
+  return (
+    <span className="flex items-center gap-3">
+      <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-fg">
+        {icons &&
+          (status.icon ? (
+            <Icon name={status.icon} size={14} strokeWidth={2} className="shrink-0" style={{ color: status.color || 'var(--sgp-color-text-subtle)' }} />
+          ) : (
+            <span className="size-3.5 shrink-0 rounded-sm border border-dashed border-line-strong" title="No icon picked yet" />
+          ))}
+        {status.label}
+        {status.shortLabel && <span className="font-mono text-xs text-fg-subtle">{status.shortLabel}</span>}
+      </span>
+      {icons && <span className="text-xs text-fg-subtle">The color applies to the icon only; the name stays in the plain text color.</span>}
+    </span>
   );
 }
 
