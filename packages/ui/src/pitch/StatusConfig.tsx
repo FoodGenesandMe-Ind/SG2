@@ -54,6 +54,7 @@ export function StatusOptions({
   appliedWhen = 'when you save',
   look: lookProp,
   minValues = 1,
+  onEditValue,
 }: {
   values: string[];
   /** Hidden status → the status its records move to, applied when the change is saved. */
@@ -75,11 +76,21 @@ export function StatusOptions({
   look?: ValueLook;
   /** Fewest values the field can be left with: 1 once it exists, 0 while it is being made. */
   minValues?: number;
+  /** A value's name or look changed; it keeps its code. Absent: values cannot be edited here. */
+  onEditValue?: (value: ListValue) => void;
 }) {
   const look: ValueLook = lookProp ?? (term === STATUS_TERM ? 'status' : 'names');
   const labelOf = (code: string) => pool.find((value) => value.code === code)?.label ?? code;
   const [hiding, setHiding] = useState<{ code: string; to: string } | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  // An edit to a value records hold, waiting for "are you sure".
+  const [confirmEdit, setConfirmEdit] = useState<ListValue | null>(null);
+  const finishEdit = (value: ListValue) => {
+    onEditValue?.(value);
+    setEditing(null);
+    setConfirmEdit(null);
+  };
   const reorder = useReorder({ ids: values, onReorder: (next) => onChange(next, replacements) });
   const plural = (n: number) => `${n} ${n === 1 ? noun : `${noun}s`}`;
   const usedBy = (code: string) => {
@@ -143,6 +154,25 @@ export function StatusOptions({
                 </span>
                 <span className="w-10 shrink-0 font-mono text-xs text-fg-subtle">{status?.shortLabel}</span>
                 <span className="w-20 shrink-0 text-right text-xs text-fg-subtle">{count ? plural(count) : 'Not used'}</span>
+                {onEditValue && (
+                  <button
+                    type="button"
+                    className="shrink-0 text-xs text-accent hover:underline"
+                    aria-label={`Edit ${labelOf(code)}`}
+                    aria-expanded={editing === code}
+                    title={
+                      count
+                        ? `Edit ${labelOf(code)}: its name, short name${look === 'names' ? '' : ', icon, and color'}. ${plural(count)} ${count === 1 ? 'uses' : 'use'} it and change with it; you are asked first.`
+                        : `Edit ${labelOf(code)}: its name, short name${look === 'names' ? '' : ', icon, and color'}.`
+                    }
+                    onClick={() => {
+                      setEditing((current) => (current === code ? null : code));
+                      setConfirmEdit(null);
+                    }}
+                  >
+                    Edit
+                  </button>
+                )}
                 <button
                   type="button"
                   className="w-14 shrink-0 text-right text-xs text-accent hover:underline disabled:cursor-default disabled:text-fg-subtle disabled:no-underline"
@@ -154,6 +184,50 @@ export function StatusOptions({
                   Remove
                 </button>
               </div>
+              {editing === code && status && !confirmEdit && (
+                <div className="mb-1 ml-8">
+                  <CreateStatus
+                    key={code}
+                    initial={status}
+                    listed={values}
+                    pool={pool}
+                    term={term}
+                    look={look}
+                    onAddExisting={() => {}}
+                    onCreate={(next) => (count ? setConfirmEdit(next) : finishEdit(next))}
+                    onCancel={() => setEditing(null)}
+                  />
+                </div>
+              )}
+              {editing === code && status && confirmEdit && (
+                <div className="mb-1 ml-8 flex flex-col gap-2 rounded-md border border-warning p-2" role="alert">
+                  <span className="flex flex-wrap items-center gap-1 text-sm">
+                    <ValueName value={status} look={look} /> will be changed to <ValueName value={confirmEdit} look={look} /> on {plural(count)}. Are you sure
+                    you want to proceed?
+                  </span>
+                  <span className="flex gap-2">
+                    <button
+                      type="button"
+                      className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
+                      style={height}
+                      autoFocus
+                      title={`Change ${status.label} on ${plural(count)}`}
+                      onClick={() => finishEdit(confirmEdit)}
+                    >
+                      Change it
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
+                      style={height}
+                      title="Go back to editing without changing anything"
+                      onClick={() => setConfirmEdit(null)}
+                    >
+                      Go back
+                    </button>
+                  </span>
+                </div>
+              )}
               {hiding?.code === code && (
                 <div className="mb-1 ml-8 flex flex-wrap items-center gap-2 rounded-md border border-warning p-2">
                   <span className="text-sm">
@@ -234,15 +308,28 @@ export function StatusOptions({
   );
 }
 
+/** A value as it shows, with its short name, for "Old will be changed to New". */
+function ValueName({ value, look }: { value: ListValue; look: ValueLook }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <StatusPill code={value.code} value={value} pillStyle={look === 'icons' ? 'icon' : 'tint'} display="long" />
+      {value.shortLabel && <span className="font-mono text-xs text-fg-subtle">({value.shortLabel})</span>}
+    </span>
+  );
+}
+
 function CreateStatus({
   listed,
   pool,
   term,
   look,
+  initial,
   onAddExisting,
   onCreate,
   onCancel,
 }: {
+  /** Editing this value instead of making a new one: it keeps its code, so records holding it change with it. */
+  initial?: ListValue;
   /** Values already on this field. */
   listed: string[];
   pool: ListValue[];
@@ -256,13 +343,15 @@ function CreateStatus({
   // A status starts with an icon and a color to change; a List value with icons needs both picked; names only, neither.
   const optionalLook = look !== 'status';
   const swatches = [...new Set([...pool, ...statusValues].map((status) => status.color).filter((swatch): swatch is string => !!swatch))];
-  const [label, setLabel] = useState('');
-  const [short, setShort] = useState('');
-  const [icon, setIcon] = useState(look === 'status' ? 'circle' : '');
-  const [color, setColor] = useState(look === 'status' ? (swatches[0] ?? '#6f7378') : '');
+  const [label, setLabel] = useState(initial?.label ?? '');
+  const [short, setShort] = useState(initial?.shortLabel ?? '');
+  const [icon, setIcon] = useState(initial ? (initial.icon ?? '') : look === 'status' ? 'circle' : '');
+  const [color, setColor] = useState(initial ? (initial.color ?? '') : look === 'status' ? (swatches[0] ?? '#6f7378') : '');
   const shortLabel = optionalLook ? short.trim() : (short || label.replace(/[^A-Za-z0-9]/g, '').slice(0, 3)).toUpperCase().slice(0, 4);
-  const code = `${term === STATUS_TERM ? 'cs-' : ''}${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
-  const taken = pool.some((status) => status.code === code || status.label.toLowerCase() === label.trim().toLowerCase());
+  const code = initial?.code ?? `${term === STATUS_TERM ? 'cs-' : ''}${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+  const taken = pool.some(
+    (status) => status.code !== initial?.code && (status.code === code || status.label.toLowerCase() === label.trim().toLowerCase()),
+  );
   const missing = !label.trim()
     ? `Type a long name for the ${term.one} first`
     : taken
@@ -272,22 +361,29 @@ function CreateStatus({
         : look === 'icons' && !color
           ? 'Pick a color for its icon first'
           : null;
-  const ready = !missing;
   const shape = {
     ...(shortLabel ? { shortLabel } : optionalLook ? {} : { shortLabel: 'NEW' }),
     ...(look !== 'names' && color ? { color } : {}),
     ...(look !== 'names' && icon ? { icon } : {}),
   };
   const preview: StatusValue = { code: '__preview', label: label || `New ${term.one}`, ...shape };
+  const unchanged =
+    !!initial &&
+    label.trim() === initial.label &&
+    (shape.shortLabel ?? '') === (initial.shortLabel ?? '') &&
+    (shape.color ?? '') === (initial.color ?? '') &&
+    (shape.icon ?? '') === (initial.icon ?? '');
+  const blocked = missing ?? (unchanged ? `Nothing to update yet. Change the name, short name${look === 'names' ? '' : ', icon, or color'} first.` : null);
+  const ready = !blocked;
   const needle = label.trim().toLowerCase();
-  const existing = needle
+  const existing = needle && !initial
     ? pool.filter(
         (status) =>
           !listed.includes(status.code) &&
           (status.label.toLowerCase().split(/\s+/).some((word) => word.startsWith(needle)) || status.label.toLowerCase().startsWith(needle) || status.shortLabel?.toLowerCase() === needle),
       )
     : [];
-  const alreadyListed = pool.find((status) => listed.includes(status.code) && status.label.toLowerCase() === needle);
+  const alreadyListed = initial ? undefined : pool.find((status) => listed.includes(status.code) && status.label.toLowerCase() === needle);
 
   return (
     <div className="flex flex-col gap-3 rounded-md border border-line p-3">
@@ -374,10 +470,10 @@ function CreateStatus({
             className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
             style={height}
             disabled={!ready}
-            title={missing ?? `Add ${label.trim()}`}
+            title={blocked ?? (initial ? `Update ${initial.label} with these changes` : `Add ${label.trim()}`)}
             onClick={() => onCreate({ code, label: label.trim(), ...shape })}
           >
-            Add {term.one}
+            {initial ? `Update ${term.one}` : `Add ${term.one}`}
           </button>
         </span>
       </div>

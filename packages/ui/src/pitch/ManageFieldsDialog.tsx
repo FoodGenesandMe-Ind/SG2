@@ -949,6 +949,7 @@ export function ManageFieldsDialog({
             term={LIST_TERM}
             look={createIcons ? 'icons' : 'names'}
             minValues={0}
+            onEditValue={(value) => setCreateOptions((all) => all.map((item) => (item.code === value.code ? value : item)))}
             onChange={(values) => setCreateValues(values)}
             onCreateValue={(value, values) => {
               setCreateOptions((all) => [...all, value]);
@@ -2466,6 +2467,22 @@ function CustomFieldEditor({
           ? `You removed ${valueName(code)} from 'Values, in order'. Its ${moving} ${moving === 1 ? noun : `${noun}s`} move to ${valueName(to)}.`
           : `You removed ${valueName(code)} from 'Values, in order'.`;
       }),
+      ...kept
+        .map((code) => [field.options?.find((value) => value.code === code), listOptions.find((value) => value.code === code)] as const)
+        .filter(([old, next]) => old && next && JSON.stringify(old) !== JSON.stringify(next))
+        .flatMap(([old, next]) => {
+          const was = old!;
+          const now = next!;
+          return [
+            was.label !== now.label && `You renamed the value '${was.label}' to '${now.label}'.`,
+            (was.shortLabel ?? '') !== (now.shortLabel ?? '') &&
+              (now.shortLabel
+                ? `You changed the short name of '${now.label}' ${was.shortLabel ? `from '${was.shortLabel}' ` : ''}to '${now.shortLabel}'.`
+                : `You removed the short name of '${now.label}'.`),
+            (was.icon ?? '') !== (now.icon ?? '') && `You changed the icon of '${now.label}'.`,
+            (was.color ?? '') !== (now.color ?? '') && `You changed the icon color of '${now.label}'.`,
+          ].filter((item): item is string => !!item);
+        }),
       reordered && `You changed the order of 'Values, in order'.`,
     ].filter((item): item is string => !!item);
   };
@@ -2593,6 +2610,7 @@ function CustomFieldEditor({
                 term={LIST_TERM}
                 look={listIcons ? 'icons' : 'names'}
                 minValues={field.type === 'list' ? 1 : 0}
+                onEditValue={(value) => setListOptions((all) => all.map((item) => (item.code === value.code ? value : item)))}
                 appliedWhen="when you update the field"
                 onChange={(values, moves) => {
                   setListValues(values);
@@ -2748,6 +2766,7 @@ function FieldConfig({
                 pool: field.options ?? [],
                 term: LIST_TERM,
                 look: field.listIcons ? ('icons' as const) : ('names' as const),
+                onEditValue: (value: ListValue) => onPatch({ options: (field.options ?? []).map((item) => (item.code === value.code ? value : item)) }),
                 onCreateValue: (value: ListValue, validValues: string[]) => onPatch({ options: [...(field.options ?? []), value], validValues }),
               }
             : {})}
