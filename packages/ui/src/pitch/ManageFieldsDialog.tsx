@@ -1,4 +1,5 @@
 import {
+  choiceOptions,
   tables,
   type ConditionalFormat,
   type EffectiveField,
@@ -313,7 +314,11 @@ export function ManageFieldsDialog({
   // Links opened in the field list to show the fields of the record they point to.
   const [openLinks, setOpenLinks] = useState<string[]>([]);
   const [name, setName] = useState('');
-  const [type, setType] = useState<FieldType>('text');
+  // No type until one is picked.
+  const [type, setType] = useState<FieldType | ''>('');
+  // New List fields: their values, made in the create form.
+  const [createOptions, setCreateOptions] = useState<ListValue[]>([]);
+  const [createValues, setCreateValues] = useState<string[]>([]);
   const [createUnique, setCreateUnique] = useState<'project' | 'table' | undefined>(undefined);
   // New link fields: the tables they can point to.
   const [linkTables, setLinkTables] = useState<string[]>([]);
@@ -479,17 +484,29 @@ export function ManageFieldsDialog({
     setSavedRoles(seed);
     setSharedRoles((current) => seed(current));
   };
-  const createReady = !!name.trim() && (!isLinkType(type) || linkTables.length > 0);
+  /** What a new field still needs before Add field lights up, or null when it is ready. */
+  const createMissing = !name.trim()
+    ? 'Type a name for the field first'
+    : !type
+      ? 'Pick a type for the field first'
+      : isLinkType(type) && linkTables.length === 0
+        ? 'Pick the table this field links to first'
+        : type === 'list' && createValues.length === 0
+          ? 'Add at least one value first'
+          : null;
+  const createReady = !createMissing;
   const resetCreate = () => {
     setCreating(null);
     setName('');
-    setType('text');
+    setType('');
+    setCreateOptions([]);
+    setCreateValues([]);
     setCreateUnique(undefined);
     setLinkTables([]);
   };
   const addField = () => {
     const label = name.trim();
-    if (!createReady) return;
+    if (!createReady || !type) return;
     const code = `cf-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'field'}`;
     const next: EffectiveField = {
       code,
@@ -498,7 +515,7 @@ export function ManageFieldsDialog({
       hidden: false,
       ...(type === 'text' && createUnique ? { unique: createUnique } : {}),
       ...(type === 'calculated' ? { formula: binaryFormula('frameOut', 'subtract', 'frameIn', 'field') } : {}),
-      ...(type === 'list' ? { options: [], validValues: [] } : {}),
+      ...(type === 'list' ? { options: createOptions, validValues: createValues } : {}),
       ...(type === 'query' ? { query: defaultQuery(fieldTable() ?? '', null) } : {}),
       ...(isLinkType(type) ? { linkTo: linkTables } : {}),
     };
@@ -978,18 +995,39 @@ export function ManageFieldsDialog({
             className={control}
             style={height}
             value={type}
+            aria-label="Field type"
+            title={type ? `The kind of value ${name.trim() || 'the field'} holds` : 'Pick the kind of value the field holds'}
             onChange={(event) => {
               const nextType = event.target.value as FieldType;
               setType(nextType);
               if (!isLinkType(nextType)) setLinkTables([]);
             }}
           >
+            <option value="" disabled>
+              Pick a type…
+            </option>
             {TYPES.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </select>
         </label>
-        <LinkTablePickers type={type} fieldName={name.trim() || 'This field'} tables={linkTables} onTables={setLinkTables} />
+        {type && <LinkTablePickers type={type} fieldName={name.trim() || 'This field'} tables={linkTables} onTables={setLinkTables} />}
+        {type === 'list' && (
+          <StatusOptions
+            values={createValues}
+            replacements={{}}
+            usage={() => 0}
+            canManage
+            noun={noun}
+            pool={createOptions}
+            term={LIST_TERM}
+            onChange={(values) => setCreateValues(values)}
+            onCreateValue={(value, values) => {
+              setCreateOptions((all) => [...all, value]);
+              setCreateValues(values);
+            }}
+          />
+        )}
         {type === 'text' && (
           <UniqueOptions
             unique={createUnique}
@@ -1005,13 +1043,7 @@ export function ManageFieldsDialog({
           className={`self-start rounded-md px-3 text-sm font-medium text-fg-inverse ${createReady ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
           style={height}
           disabled={!createReady}
-          title={
-            !name.trim()
-              ? 'Type a name for the field first'
-              : isLinkType(type) && linkTables.length === 0
-                ? 'Pick the table this field links to first'
-                : `Add ${name.trim()}`
-          }
+          title={createMissing ?? `Add ${name.trim()}`}
           onClick={addField}
         >
           Add field
@@ -1034,6 +1066,11 @@ export function ManageFieldsDialog({
             onPatch={(change) => updateField(schemaField.code, change)}
             onPending={trackPending}
             linkCount={(linked) => (configuringTasks ? taskLinkCount : linkCount)?.(schemaField.code, linked) ?? 0}
+            usage={
+              configuringTasks
+                ? taskUsage && ((value) => taskUsage(schemaField.code, value))
+                : usage && ((value) => usage(schemaField.code, value))
+            }
           />
         ) : (
           <FieldHeading table={configuringTasks ? 'Task' : undefined} field={schemaField} noun={configuringTasks ? 'task' : noun} />
@@ -1042,6 +1079,7 @@ export function ManageFieldsDialog({
           <FieldConfig
             key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
             heading={false}
+            valuesInEditor={canManage && !schemaField.system && !schemaField.related && schemaField.code !== 'locked'}
             ownerTable={configuringTasks ? 'Task' : views?.queryTable}
             field={schemaField}
             fields={schemaFields}
@@ -2191,7 +2229,12 @@ export function fieldDescription(field: EffectiveField, noun = 'record') {
   if (field.type === 'entity' && targets.length) return `${first} Each ${noun} links to at most one record in ${tableList(targets)}.`;
   if (field.type === 'calculated') return `${first} Its value comes from the formula below and cannot be typed in.`;
   if (field.type === 'status') return `${first} Each ${noun} has one value from the status list below. You can change the list; the field itself is part of the table.`;
-  if (field.type === 'list') return `${first} Each ${noun} has one value from the list below, set for this project.`;
+  if (field.type === 'list') {
+    const values = choiceOptions(field).map((value) => value.label);
+    return values.length
+      ? `${first} Each ${noun} has one of its values, set for this project: ${values.join(', ')}.`
+      : `${first} Each ${noun} has one of its values, set for this project. It has none yet.`;
+  }
   if (field.type === 'checkbox') return `${first} Each ${noun} is either ticked or not.`;
   if (field.type === 'query' && field.pageColumn) return `Summary column on this page. It sums up records linked to each ${noun} and cannot be typed in.`;
   if (field.type === 'query') return `${first} It sums up records linked to each ${noun}, as set below, and cannot be typed in.`;
@@ -2334,6 +2377,7 @@ function CustomFieldEditor({
   onPatch,
   onPending,
   linkCount,
+  usage,
 }: {
   table?: string;
   /** System code of the table the field is on, for a new query field's starting point. */
@@ -2347,23 +2391,38 @@ function CustomFieldEditor({
   onPending?: (edit: PendingEdit | null) => void;
   /** Links the field holds to records in a table. */
   linkCount?: (table: string) => number;
+  /** How many records hold a List value, for its values in order. */
+  usage?: (value: string) => number;
 }) {
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState(field.label);
   const [type, setType] = useState<FieldType>(field.type);
   const [linkTo, setLinkTo] = useState<string[]>(field.linkTo ?? []);
+  // A List field's values are edited here with its name and type.
+  const [listOptions, setListOptions] = useState<ListValue[]>(field.options ?? []);
+  const [listValues, setListValues] = useState<string[]>(field.type === 'list' ? (field.validValues ?? []) : []);
+  const [listMoves, setListMoves] = useState<Record<string, string>>(field.statusReplacements ?? {});
   const [confirming, setConfirming] = useState(false);
   const [flash, setFlash] = useState(0);
   const before = field.linkTo ?? [];
   const nameChanged = label.trim() !== field.label;
   const typeChanged = type !== field.type;
   const tablesChanged = isLinkType(type) && !typeChanged && before.join('|') !== linkTo.join('|');
-  const ready = !!label.trim() && (!isLinkType(type) || linkTo.length > 0);
-  const changed = nameChanged || typeChanged || tablesChanged;
+  const valuesChanged =
+    type === 'list' &&
+    (typeChanged ||
+      JSON.stringify(listValues) !== JSON.stringify(field.validValues ?? []) ||
+      JSON.stringify(listOptions) !== JSON.stringify(field.options ?? []) ||
+      JSON.stringify(listMoves) !== JSON.stringify(field.statusReplacements ?? {}));
+  const ready = !!label.trim() && (!isLinkType(type) || linkTo.length > 0) && (type !== 'list' || listValues.length > 0);
+  const changed = nameChanged || typeChanged || tablesChanged || valuesChanged;
   const open = () => {
     setLabel(field.label);
     setType(field.type);
     setLinkTo(field.linkTo ?? []);
+    setListOptions(field.options ?? []);
+    setListValues(field.type === 'list' ? (field.validValues ?? []) : []);
+    setListMoves(field.statusReplacements ?? {});
     setConfirming(false);
     setEditing(true);
   };
@@ -2381,9 +2440,14 @@ function CustomFieldEditor({
         ? {
             unique: undefined,
             validValues: undefined,
+            options: undefined,
+            statusReplacements: undefined,
             formula: type === 'calculated' ? binaryFormula('frameOut', 'subtract', 'frameIn', 'field') : undefined,
             query: type === 'query' ? defaultQuery(ownerTable ?? table ?? '', null) : undefined,
           }
+        : {}),
+      ...(type === 'list'
+        ? { options: listOptions, validValues: listValues, statusReplacements: Object.keys(listMoves).length ? listMoves : undefined }
         : {}),
       ...(hasData && typeChanged ? { valuesReset: 'all' as const } : hasData && tablesChanged ? { valuesReset: field.valuesReset ?? ('links' as const) } : {}),
     });
@@ -2393,7 +2457,7 @@ function CustomFieldEditor({
   };
   const keep = () => {
     if (!ready) return;
-    if (!nameChanged && !typeChanged && !tablesChanged) return cancel();
+    if (!changed) return cancel();
     if (hasData) setConfirming(true);
     else commit();
   };
@@ -2411,11 +2475,36 @@ function CustomFieldEditor({
     return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
   };
   const added = linkTo.filter((code) => !before.includes(code));
+  const valueName = (code: string) => `'${listOptions.find((value) => value.code === code)?.label ?? code}'`;
+  const valueNames = (codes: string[]) => {
+    const names = codes.map(valueName);
+    return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
+  };
+  const listChanges = (): string[] => {
+    if (!valuesChanged || typeChanged) return [];
+    const was = field.validValues ?? [];
+    const gained = listValues.filter((code) => !was.includes(code));
+    const lost = was.filter((code) => !listValues.includes(code));
+    const kept = listValues.filter((code) => was.includes(code));
+    const reordered = kept.join('|') !== was.filter((code) => listValues.includes(code)).join('|');
+    return [
+      gained.length > 0 && `You added ${valueNames(gained)} to 'Values, in order'.`,
+      ...lost.map((code) => {
+        const moving = usage?.(code) ?? 0;
+        const to = listMoves[code];
+        return moving && to
+          ? `You removed ${valueName(code)} from 'Values, in order'. Its ${moving} ${moving === 1 ? noun : `${noun}s`} move to ${valueName(to)}.`
+          : `You removed ${valueName(code)} from 'Values, in order'.`;
+      }),
+      reordered && `You changed the order of 'Values, in order'.`,
+    ].filter((item): item is string => !!item);
+  };
   const changes = [
     nameChanged && `You renamed it from '${field.label}' to '${label.trim()}'.`,
     typeChanged && `You changed its type from '${fieldTypeText(field)}' to '${fieldTypeText({ type, linkTo })}'.`,
     tablesChanged && added.length > 0 && `You added ${quoted(added)} to 'Tables it can link to'.`,
     tablesChanged && removed.length > 0 && `You removed ${quoted(removed)} from 'Tables it can link to'.`,
+    ...listChanges(),
     hasData && (typeChanged || tablesChanged) && warning,
   ].filter((item): item is string => !!item);
   useEffect(() => {
@@ -2509,6 +2598,29 @@ function CustomFieldEditor({
             linkCount={type === field.type ? linkCount : undefined}
             onTables={setLinkTo}
           />
+          {type === 'list' && (
+            // Enter and Escape belong to the value form here, not to Update field and Cancel.
+            <div onKeyDown={(event) => event.stopPropagation()}>
+              <StatusOptions
+                values={listValues}
+                replacements={listMoves}
+                usage={usage ?? (() => 0)}
+                canManage
+                noun={noun}
+                pool={listOptions}
+                term={LIST_TERM}
+                appliedWhen="when you update the field"
+                onChange={(values, moves) => {
+                  setListValues(values);
+                  setListMoves(moves);
+                }}
+                onCreateValue={(value, values) => {
+                  setListOptions((all) => [...all, value]);
+                  setListValues(values);
+                }}
+              />
+            </div>
+          )}
           {confirming ? (
             <div className={`flex flex-col gap-2 rounded-md border p-3 ${destructive ? 'border-danger' : 'border-line-strong'}`} role="alert">
               <p className="text-sm">{warning}</p>
@@ -2545,9 +2657,11 @@ function CustomFieldEditor({
                   !label.trim()
                     ? 'Type a name for the field first'
                     : !ready
-                      ? 'Pick the table this field links to first'
+                      ? type === 'list'
+                        ? 'Add at least one value first'
+                        : 'Pick the table this field links to first'
                       : !changed
-                        ? `Nothing to update yet. Change the name${fixedType ? '' : ', type, or tables'} first.`
+                        ? `Nothing to update yet. Change the name${fixedType ? '' : type === 'list' ? ', type, or values' : ', type, or tables'} first.`
                         : `Update ${field.label} with these changes (Enter)`
                 }
                 onClick={keep}
@@ -2589,6 +2703,7 @@ function FieldConfig({
   onFormula,
   onDelete,
   permissions,
+  valuesInEditor = false,
 }: {
   /** Off when the field's name already heads the pane. */
   heading?: boolean;
@@ -2607,6 +2722,8 @@ function FieldConfig({
   onDelete?: () => void;
   /** Per-permission access to this field. Absent: a note points to where it is set. */
   permissions?: Omit<Parameters<typeof FieldPermissions>[0], 'field'>;
+  /** A custom List field's values are edited in Edit field with its name and type, not here. */
+  valuesInEditor?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -2630,7 +2747,7 @@ function FieldConfig({
           }}
         />
       )}
-      {(field.type === 'status' || field.type === 'list') && (
+      {(field.type === 'status' || (field.type === 'list' && !valuesInEditor)) && (
         <StatusOptions
           values={field.validValues ?? []}
           replacements={field.statusReplacements ?? {}}

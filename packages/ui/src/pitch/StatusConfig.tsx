@@ -45,6 +45,7 @@ export function StatusOptions({
   pool = statusValues,
   term = STATUS_TERM,
   onCreateValue,
+  appliedWhen = 'when you save',
 }: {
   values: string[];
   /** Hidden status → the status its records move to, applied when the change is saved. */
@@ -60,6 +61,8 @@ export function StatusOptions({
   term?: ValueTerm;
   /** A new value someone made here, with the field's values after it. Absent: it joins the pool. */
   onCreateValue?: (value: ListValue, values: string[]) => void;
+  /** When pending moves happen: "when you save", "when you update the field". */
+  appliedWhen?: string;
 }) {
   const labelOf = (code: string) => pool.find((value) => value.code === code)?.label ?? code;
   const [hiding, setHiding] = useState<{ code: string; to: string } | null>(null);
@@ -175,7 +178,7 @@ export function StatusOptions({
           {pending.map(([from]) => (
             <span key={from} className="flex items-center gap-2">
               <Icon name="arrow-right" size={12} className="text-fg-subtle" />
-              {labelOf(from)} is removed. Its {plural(usage(from))} move to {labelOf(resolveReplacement(from, replacements))} when you save.
+              {labelOf(from)} is removed. Its {plural(usage(from))} move to {labelOf(resolveReplacement(from, replacements))} {appliedWhen}.
               <button type="button" className="ml-auto text-accent hover:underline" onClick={() => show(from)}>
                 Undo
               </button>
