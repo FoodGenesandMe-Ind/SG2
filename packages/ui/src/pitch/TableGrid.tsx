@@ -759,7 +759,7 @@ export function TableGrid({
               role="columnheader"
               aria-label={col.label}
               title={`${col.label}. ${col.type === 'calculated' ? 'Calculated field. ' : ''}${
-                col.type === 'query' ? `${col.pageColumn ? 'Summary column on this page' : 'Query field'}. ${queryDescription(col, querySource)} ` : ''
+                col.type === 'query' ? `Query field. ${queryDescription(col, querySource)} ` : ''
               }${onSortColumn && col.type !== 'media' && col.type !== 'query' ? 'Click to sort, drag' : 'Drag'} to move, right-click for options`}
               onContextMenu={(event) => {
                 if (!onColumnContextMenu) return;

@@ -249,6 +249,12 @@ const catalog: TableDef[] = [
         type: 'query',
         query: { via: ['assetIds'], field: 'status', summary: 'breakdown', detailFields: ['status'] },
       },
+      {
+        code: 'stageApproved',
+        label: 'Tasks approved by Stage',
+        type: 'query',
+        query: { via: ['Task.entityId'], field: 'status', summary: 'percentage', value: 'apr', splitBy: 'stage', detailFields: ['status', 'assigneeId'] },
+      },
       { code: 'cameraRoll', label: 'Camera roll', type: 'text' },
     ],
   },

@@ -341,18 +341,17 @@ export const StatusColumnMenu: StoryObj = {
 };
 
 export const QueryFields: StoryObj = {
-  name: 'Query fields and summary columns',
+  name: 'Query fields',
   render: () => (
     <StoryFrame
-      title="Studio neutral: query fields and summary columns"
+      title="Studio neutral: query fields"
       intro={
         <>
           A query field sums up records linked to each record: a count, the share of one value, or a breakdown bar. Asset
-          status is a query field of Shots, so every Shots page can show it. Tasks approved by Stage is a summary column:
-          the same settings, but it belongs to this page only. It is split by Stage, so it shows one column per Stage the
-          shots&apos; tasks use, in the project&apos;s order. Click a value (67%, for example) to list the tasks behind it under
-          the value, in the configured order; the row grows to fit. Add one under Page &gt; Configure &gt; Display &gt; Add
-          summary column, and make it a field of Shots from there.
+          status and Tasks approved by Stage are query fields of Shots, so every Shots page can show them. Tasks approved
+          by Stage is split by Stage, so it shows one column per Stage the shots&apos; tasks use, in the project&apos;s order.
+          Click a value (67%, for example) to list the tasks behind it under the value, in the configured order; the row
+          grows to fit. Make one under Page &gt; Configure &gt; Data &gt; Create custom field, with the type Query.
         </>
       }
     >

@@ -372,7 +372,7 @@ const SHOW_AS: Array<{ value: QueryDef['summary']; label: string; title: string;
 ];
 
 /**
- * What a query field or summary column reads and how it shows: the linked records, the field it sums up, count, share
+ * What a query field reads and how it shows: the linked records, the field it sums up, count, share
  * of a value, or breakdown, one column per value of a list, and the fields listed when it opens.
  */
 export function QueryOptions({

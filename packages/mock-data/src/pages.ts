@@ -167,21 +167,12 @@ export const pages: Page[] = [
       filters: [{ field: 'projectId', op: 'is', value: LMP }],
       groupBy: 'sequenceId',
       sort: [{ field: 'code', direction: 'asc' }],
-      columns: ['image', 'code', 'status', 'description', 'frameIn', 'frameOut', 'totalFrames', 'dueDate', 'animationDue', 'sc-stage-approved', 'assetIds', 'assetStatus'],
+      columns: ['image', 'code', 'status', 'description', 'frameIn', 'frameOut', 'totalFrames', 'dueDate', 'animationDue', 'stageApproved', 'assetIds', 'assetStatus'],
     },
     columnSettings: {
       status: { statusDisplay: 'long' },
       totalFrames: { summary: 'sum' },
     },
-    summaryColumns: [
-      {
-        code: 'sc-stage-approved',
-        label: 'Tasks approved by Stage',
-        type: 'query',
-        pageColumn: true,
-        query: { via: ['Task.entityId'], field: 'status', summary: 'percentage', value: 'apr', splitBy: 'stage', detailFields: ['status', 'assigneeId'] },
-      },
-    ],
     cardSettings: {
       titleFields: ['code', 'status'],
       expandedFields: ['description', 'frameIn', 'frameOut', 'totalFrames', 'dueDate', 'assetIds'],

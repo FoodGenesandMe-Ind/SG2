@@ -81,7 +81,7 @@ Different companies will use familiar names for stages / phases / steps / depart
 
 - **Tasks** — including sub-tasks (also tasks, with a Parent Task link)
 - `has_tasks = true` — e.g. Shots, Assets
-- Steps and departments are built from fields, not traits (decided 2026-11-30): a List field such as Stage on Tasks, set per project, grouped and split by query fields and summary columns
+- Steps and departments are built from fields, not traits (decided 2026-11-30): a List field such as Stage on Tasks, set per project, grouped and split by query fields
 - **Threaded** — Issues, Notes
 - `has_timecards = true` — time can be logged against these; show Time Logged as hyperlinked total hours → modal of timecard rows
 

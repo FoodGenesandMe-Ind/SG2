@@ -64,8 +64,6 @@ export interface FieldDef {
   options?: ListValue[];
   /** Query fields only: what the field reads from linked records and how it sums them up. */
   query?: QueryDef;
-  /** A summary column: computed on one page and saved with it, not part of the table. */
-  pageColumn?: boolean;
   /**
    * Values must be unique among this table's records in the project (or the whole table).
    * A paste that would collide is renamed, for example "020_0010 copy".
@@ -164,7 +162,7 @@ export interface TableTraits {
 }
 
 /**
- * A field whose value is read from linked records, like a summary column. `via` walks links the same way a
+ * A field whose value is read from linked records. `via` walks links the same way a
  * detail tab does. With `splitBy`, one definition makes a column per value of that list field on the linked
  * records (one per Stage), and gains a column when the project adds a value.
  */
@@ -784,8 +782,6 @@ export interface TablePage extends PageBase {
   wrapFields?: Partial<Record<'table' | 'cardHeader' | 'cardBody' | 'kanbanHeader' | 'kanbanBody' | 'thumbInside' | 'thumbBelow', string[]>>;
   /** Views the page offers in its view switcher. Absent: every view the table supports. */
   enabledViews?: TableView[];
-  /** Summary columns: query fields that belong to this page only. Show them like any field, by code. */
-  summaryColumns?: FieldDef[];
   /** Display settings a view keeps for itself (status display, number and date formats, sort, grouping). */
   viewDisplay?: Partial<Record<'table' | 'card' | 'thumb' | 'kanban', ViewDisplay>>;
   /** Kanban, when this project has enabled it for the page's table. */

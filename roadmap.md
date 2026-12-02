@@ -138,7 +138,7 @@ Flow’s power is a configurable entity database with pages, permissions, and ev
 - [ ] **Kanban** view (columns by status or other eligible fields; horizontal scroll when many columns)
 - [ ] **Dashboard** view (row/column layout + widget library: pie, bar, histogram, heat map, etc.)
 - [ ] View switcher with state tooltips
-- [ ] Grouping, summaries (sum / avg / count), pipeline-step summary columns
+- [ ] Grouping, summaries (sum / avg / count), per-stage query fields
 - [ ] Conditional formatting (ordered rules; page-local or project-wide)
 - [ ] Nested / linked fields in columns and filters
 - [ ] Copy / paste / export CSV / delete selection

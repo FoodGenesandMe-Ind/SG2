@@ -285,7 +285,7 @@ Covers Data, Display, Conditional formatting tabs (Storybook).
 
 ### Pipeline structure (removed as built-ins)
 
-Departments and Pipeline steps are no longer tables or traits. A studio builds them from fields: a List field such as Stage on Tasks (options set per project), grouping by it, and query fields or summary columns split by it. The former actions `pipeline.structure.*`, `pipeline.steps.assign`, and `schema.table.set_traits` (has_steps / has_departments) are retired.
+Departments and Pipeline steps are no longer tables or traits. A studio builds them from fields: a List field such as Stage on Tasks (options set per project), grouping by it, and query fields split by it. The former actions `pipeline.structure.*`, `pipeline.steps.assign`, and `schema.table.set_traits` (has_steps / has_departments) are retired.
 
 ---
 
@@ -355,8 +355,6 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | Edit List field values (choose whether values have icons, all or nothing; add with a long name, optional short name, and, with icons, a required icon and icon color; reorder; remove; replace-in-use), per project | Manage fields | `schema.list_values.edit` |
 | Create / edit calculated field (expression tree) | Manage fields | `schema.fields.formula.set` |
 | Create / edit query field (linked records by a path of links; field summed up; Record count, Percentage of a value, or Breakdown; optional one column per value of a List or Status field; fields and order of the list it opens; open on every row). Planned: filters on the path, project / company scope, one record by an order such as the latest | Manage fields | `schema.fields.query.set` |
-| Add / edit / remove summary column (a page-only column with the same settings as a query field) | Configure pages | `pages.summary_columns.set` |
-| Make a summary column a query field of the table | Manage fields | `schema.fields.query.promote` |
 | Open a query value to list the linked records behind it | Read records | UI only (no tool; `schema.fields.evaluate` returns the records) |
 | Delete / revive field | Manage fields | `schema.fields.delete` / `revive` |
 | Hide / show field without deleting data | Manage fields / layered config | `schema.fields.visibility.set` |

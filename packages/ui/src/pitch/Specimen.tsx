@@ -427,7 +427,6 @@ export function Specimen({
   ]
     .map((code) => relatedField(code, patchedFields, projectId))
     .filter((field): field is EffectiveField => !!field);
-  const summaryColumns: EffectiveField[] = (draft.summaryColumns ?? []).map((field) => ({ ...field, hidden: false }));
   const sortFields = [...patchedFields, ...customFields, ...relatedUsed];
   const patchedPage = withRecordPatches(recordsEdited, recordPatches[table] ?? {});
   const queryGroups = draft.queryFilterGroups ?? normalizeFilterGroups(dataPage.query);
@@ -457,8 +456,7 @@ export function Specimen({
     fields: patchedFields,
     fieldByCode: (code: string) =>
       patchedFields.find((field) => field.code === code) ??
-      relatedUsed.find((field) => field.code === code) ??
-      summaryColumns.find((field) => field.code === code),
+      relatedUsed.find((field) => field.code === code),
   };
   const model = withGrouping(withSort(pageBase, pageSort, sortFields), draft.grouping);
   const filtersAreActive = quickFilterActive(quickFilter);
@@ -539,7 +537,6 @@ export function Specimen({
   const manageFields = [
     ...model.fields.filter((field) => !removedFieldCodes.includes(field.code)),
     ...customFields,
-    ...summaryColumns,
     ...relatedUsed,
     ...(canManageSchema ? [lockedField] : []),
   ];
@@ -696,7 +693,7 @@ export function Specimen({
     overrides: { [table]: patchedPage.allRecords },
     fieldsFor: (code) => (code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : undefined),
   };
-  /** Query fields and summary columns read linked records with this session's edits, and open them like any link. */
+  /** Query fields read linked records with this session's edits, and open them like any link. */
   const querySource: QuerySource = {
     table,
     projectId,
@@ -1242,7 +1239,6 @@ export function Specimen({
             const dropped = [
               ...model.fields.filter((field) => !field.system && !fields.some((item) => item.code === field.code)).map((field) => field.code),
               ...customFields.filter((field) => !fields.some((item) => item.code === field.code)).map((field) => field.code),
-              ...summaryColumns.filter((field) => !fields.some((item) => item.code === field.code)).map((field) => field.code),
             ];
             const keep = (list: string[] | undefined) => (list ?? []).filter((code) => !dropped.includes(code));
             // Build the next layout once, then write draft and saved together so Configure Save
@@ -1273,9 +1269,6 @@ export function Specimen({
               view: views && !views.enabledViews.includes(layout.view) ? views.enabledViews[0] ?? layout.view : layout.view,
               viewDisplay: views?.viewDisplay ?? layout.viewDisplay,
               formats: views?.formats ?? layout.formats,
-              summaryColumns: fields
-                .filter((field) => field.pageColumn)
-                .map(({ statusReplacements: _moved, valuesReset: _reset, hidden: _hidden, ...field }) => field),
               grouping: (layout.grouping ?? []).filter((level) => !dropped.includes(level.field)),
               taskGrouping: (views?.taskGrouping ?? layout.taskGrouping ?? []).filter((level) => !dropped.includes(level.field)),
               ...(layout.kanbanField && dropped.includes(layout.kanbanField) ? { kanbanField: kind.statusField ?? 'status' } : {}),
@@ -1302,7 +1295,7 @@ export function Specimen({
                 ...all[table],
                 ...Object.fromEntries(
                   fields
-                    .filter((field) => !field.code.startsWith('cf-') && field.code !== 'locked' && !field.related && !field.pageColumn)
+                    .filter((field) => !field.code.startsWith('cf-') && field.code !== 'locked' && !field.related)
                     .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, query: field.query, ...(field.linkToAll ? { linkTo: field.linkTo, linkToAll: field.linkToAll } : {}) }]),
                 ),
               },

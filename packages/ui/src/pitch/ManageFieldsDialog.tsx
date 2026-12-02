@@ -722,96 +722,6 @@ export function ManageFieldsDialog({
     candidates: [...draftFields, ...relatedPool],
   });
 
-  /** A page-only column shaped like a query field, shown in every view of the page like any field. */
-  const addSummaryColumn = (section: FieldsSection) => {
-    const used = new Set(draftFields.map((field) => field.code));
-    let n = 1;
-    while (used.has(`sc-summary-${n}`)) n += 1;
-    const code = `sc-summary-${n}`;
-    const next: EffectiveField = {
-      code,
-      label: n === 1 ? 'Summary' : `Summary ${n}`,
-      type: 'query',
-      pageColumn: true,
-      hidden: false,
-      query: defaultQuery(views?.queryTable ?? '', null),
-    };
-    setDraftFields((all) => [...all, next]);
-    setVisible((current) => [...current, code]);
-    if (section === 'card') setView((current) => ({ cardBody: [...current.cardBody, code] }));
-    if (section === 'kanban') setView((current) => ({ kanbanBody: [...current.kanbanBody, code] }));
-    if (section === 'thumb') setView((current) => ({ thumbBelow: [...current.thumbBelow, code] }));
-    setCreating(null);
-    setSelected(code);
-  };
-  /** A summary column becomes a query field of the table, so every page of it can show it. */
-  const promoteSummaryColumn = (code: string) => {
-    const field = draftFields.find((item) => item.code === code);
-    if (!field) return;
-    const slug = field.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'query';
-    const used = new Set(draftFields.map((item) => item.code));
-    let next = `cf-${slug}`;
-    for (let n = 2; used.has(next); n += 1) next = `cf-${slug}-${n}`;
-    const rename = (list: string[]) => list.map((item) => (item === code ? next : item));
-    setDraftFields((all) => all.map((item) => (item.code === code ? { ...item, code: next, pageColumn: undefined } : item)));
-    setVisible(rename);
-    setView((current) => ({
-      cardHeader: rename(current.cardHeader),
-      cardBody: rename(current.cardBody),
-      thumbInside: rename(current.thumbInside),
-      thumbBelow: rename(current.thumbBelow),
-      kanbanHeader: rename(current.kanbanHeader),
-      kanbanBody: rename(current.kanbanBody),
-    }));
-    if (views?.queryTable) seedAccess(views.queryTable, next);
-    setSelected(next);
-  };
-  const tableNoun = tables.find((item) => item.code === views?.queryTable)?.label ?? noun;
-  const summaryColumnDetail = (section: FieldsSection, field: EffectiveField, zoneId?: string) => (
-    <div data-field-detail className="contents">
-      <CustomFieldEditor key={field.code} field={field} noun={noun} hasData={false} fixedType="Column" onPatch={(change) => updateField(field.code, change)} onPending={trackPending} />
-      {displayDisplay(section, field, zoneId)}
-      <section className="flex flex-col gap-3 border-t border-line pt-4" aria-label="What it shows">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">What it shows</h4>
-        {field.query && views?.queryTable && (
-          <QueryOptions
-            table={views.queryTable}
-            fields={draftFields.filter((item) => !item.pageColumn)}
-            label={field.label}
-            query={field.query}
-            canManage
-            onChange={(query) => patch(field.code, { query })}
-          />
-        )}
-      </section>
-      <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-        <button
-          type="button"
-          className={`rounded-md border border-line-strong px-3 text-sm ${canManage ? 'hover:bg-row-hover' : 'cursor-default opacity-40'}`}
-          style={height}
-          disabled={!canManage}
-          title={
-            canManage
-              ? `Make ${field.label} a query field of ${tableNoun}, so every ${tableNoun} page can show it. It keeps these settings.`
-              : `Making it a field of ${tableNoun} needs permission to manage the schema`
-          }
-          onClick={() => promoteSummaryColumn(field.code)}
-        >
-          Make it a field of {tableNoun}
-        </button>
-        <button
-          type="button"
-          className="rounded-md border border-line-strong px-3 text-sm text-danger hover:bg-row-hover"
-          style={height}
-          title={`Remove ${field.label} from this page. Nothing is stored in it, so no data is lost.`}
-          onClick={() => removeField(field.code)}
-        >
-          Remove column
-        </button>
-      </div>
-    </div>
-  );
-
   /** Display options for one field in the open view: wrap, status / number / date display. */
   const displayDisplay = (section: FieldsSection, item: EffectiveField, zoneId?: string) =>
     views && displayDefaults ? (
@@ -928,7 +838,7 @@ export function ManageFieldsDialog({
     const schemaListItems = configuringTasks
       ? schemaFields.filter((item) => !item.related)
       : [...shownFields, ...draftFields.filter((item) => !visible.includes(item.code)).sort((a, b) => a.label.localeCompare(b.label))].filter(
-          (item) => !item.related && !item.pageColumn,
+          (item) => !item.related,
         );
     const schemaFieldList = (
       <div className="h-full overflow-y-auto overscroll-contain p-2" role="list" aria-label="Fields">
@@ -1138,8 +1048,6 @@ export function ManageFieldsDialog({
     // Display mid pane: view formatting only. Field-level config (unique, status list, formula) lives in Data.
     const displayDetail = creating === section ? (
       newFieldForm
-    ) : schemaField?.pageColumn ? (
-      summaryColumnDetail(section, schemaField, zoneId)
     ) : schemaField ? (
       <>
         <FieldHeading field={schemaField} noun={noun} />
@@ -1182,18 +1090,6 @@ export function ManageFieldsDialog({
           onClick={() => canManage && (section !== 'gantt' || configuringTasks) && setCreating(section === 'gantt' ? 'table' : section)}
         >
           <Icon name="plus" /> Create custom field
-        </button>
-      </div>
-    );
-    const summaryColumnFooter = section !== 'gantt' && views && (
-      <div className="shrink-0 border-t border-line p-2">
-        <button
-          className="flex w-full items-center gap-1.5 rounded-md px-2 text-sm text-accent hover:bg-row-hover"
-          style={height}
-          title={`Add a column to this page that sums up records linked to each ${noun}. It belongs to this page, not to the table.`}
-          onClick={() => addSummaryColumn(section)}
-        >
-          <Icon name="sigma" /> Add summary column
         </button>
       </div>
     );
@@ -1492,7 +1388,6 @@ export function ManageFieldsDialog({
           <div className="relative min-h-0 border-r border-line" aria-label="Fields in this view">
             <div className="absolute inset-0 flex flex-col">
               <div className="min-h-0 flex-1">{fieldList}</div>
-              {summaryColumnFooter}
             </div>
             <PaneResizeHandle
               label="Resize the field list"
@@ -2157,7 +2052,7 @@ function FieldRow({
           </span>
         )}
         {field.type === 'query' && (
-          <span title={field.pageColumn ? 'Summary column: this page sums up linked records here' : 'Query field: it sums up linked records'} className="flex shrink-0">
+          <span title="Query field: it sums up linked records" className="flex shrink-0">
             <Icon name="sigma" size={12} className="text-fg-subtle" />
           </span>
         )}
@@ -2254,7 +2149,6 @@ export function fieldDescription(field: EffectiveField, noun = 'record') {
       : `${first} Each ${noun} has one of its values, set for this project. It has none yet.`;
   }
   if (field.type === 'checkbox') return `${first} Each ${noun} is either ticked or not.`;
-  if (field.type === 'query' && field.pageColumn) return `Summary column on this page. It sums up records linked to each ${noun} and cannot be typed in.`;
   if (field.type === 'query') return `${first} It sums up records linked to each ${noun}, as set below, and cannot be typed in.`;
   return `${first} Each ${noun} holds one ${typeLabel(field.type).toLowerCase()} value.`;
 }
@@ -2266,7 +2160,7 @@ function FieldHeading({ table, field, noun, flash = 0, action }: { table?: strin
       <div className="flex items-center gap-2">
         {field.type === 'calculated' && <Icon name="square-function" className="text-fg-subtle" />}
         {field.type === 'query' && (
-          <span title={field.pageColumn ? 'Summary column: this page sums up linked records here' : 'Query field: it sums up linked records'} className="flex">
+          <span title="Query field: it sums up linked records" className="flex">
             <Icon name="sigma" className="text-fg-subtle" />
           </span>
         )}
@@ -2455,7 +2349,7 @@ function CustomFieldEditor({
   field: DraftField;
   noun: string;
   hasData: boolean;
-  /** Only the name can change, as for a summary column. */
+  /** Only the name can change, as for a mirror field. */
   fixedType?: string;
   onPatch: (change: Partial<DraftField>) => void;
   onPending?: (edit: PendingEdit | null) => void;
