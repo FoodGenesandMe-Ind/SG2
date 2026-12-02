@@ -159,7 +159,7 @@ const catalog: TableDef[] = [
     fields: [
       { code: 'code', label: 'Code', type: 'text', system: true },
       { code: 'name', label: 'Table', type: 'text', system: true },
-      { code: 'level', label: 'Level', type: 'list', system: true, options: levelOptions, validValues: codesOf(levelOptions), listIcons: true },
+      { code: 'level', label: 'Level', type: 'list', options: levelOptions, validValues: codesOf(levelOptions), listIcons: true },
       { code: 'system', label: 'System', type: 'checkbox', system: true },
     ],
   },
@@ -274,7 +274,7 @@ const catalog: TableDef[] = [
       { code: 'projectId', label: 'Project', type: 'entity', linkTo: ['Project'], system: true },
       { code: 'code', label: 'Asset', type: 'text', system: true },
       { code: 'name', label: 'Name', type: 'text', system: true },
-      { code: 'type', label: 'Type', type: 'list', system: true, options: assetTypeOptions, validValues: codesOf(assetTypeOptions), listIcons: true },
+      { code: 'type', label: 'Type', type: 'list', options: assetTypeOptions, validValues: codesOf(assetTypeOptions), listIcons: true },
       { code: 'status', label: 'Status', type: 'status', system: true, validValues: workflowStatuses },
       { code: 'description', label: 'Description', type: 'text', system: true },
     ],

@@ -22,6 +22,14 @@ Inline edits that commit successfully use the established green flash (`.sgp-cel
 
 Reference: Configure page name in `packages/ui/src/pitch/ManageFieldsDialog.tsx`, cell flash in `packages/ui/src/pitch/TableGrid.tsx` / `theme.css`.
 
+## Very few system things
+
+Our goal is to have very few hard-coded or system things. Tables, fields, lists, and values should be what a studio could have built itself, usually as examples of user-created custom fields from a template.
+
+- **Always ask Nephi** before making anything system (`system: true`, built-in tables or fields, hard-coded lists or values), and before describing something as system. Do not assume.
+- When unsure, make it a custom or template field.
+- System today, for example: the Event table's Kind list. Stage, Asset type, Bid category, and Level are custom examples, not system.
+
 ## New app features / actions
 
 - If a new action has been added, removed, or updated -- update the all_app_acgtion.md document.
