@@ -2406,10 +2406,16 @@ function CustomFieldEditor({
         ? `${field.label} has values on records. Every link stays, and it will also accept links to ${tableList(linkTo.filter((code) => !before.includes(code)))}.`
         : `${field.label} has values on records. Renaming it to ${label.trim()} keeps every value.`;
   const destructive = typeChanged || removed.length > 0;
+  const quoted = (codes: string[]) => {
+    const names = codes.map((code) => `'${tableName(code)}'`);
+    return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
+  };
+  const added = linkTo.filter((code) => !before.includes(code));
   const changes = [
-    nameChanged && `Rename it to ${label.trim()}.`,
-    typeChanged && `Change its type from ${fieldTypeText(field)} to ${fieldTypeText({ type, linkTo })}.`,
-    tablesChanged && `Link to ${tableOr(linkTo)} instead of ${tableOr(before)}.`,
+    nameChanged && `You renamed it from '${field.label}' to '${label.trim()}'.`,
+    typeChanged && `You changed its type from '${fieldTypeText(field)}' to '${fieldTypeText({ type, linkTo })}'.`,
+    tablesChanged && added.length > 0 && `You added ${quoted(added)} to 'Tables it can link to'.`,
+    tablesChanged && removed.length > 0 && `You removed ${quoted(removed)} from 'Tables it can link to'.`,
     hasData && (typeChanged || tablesChanged) && warning,
   ].filter((item): item is string => !!item);
   useEffect(() => {
