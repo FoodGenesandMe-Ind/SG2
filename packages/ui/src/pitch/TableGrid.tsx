@@ -24,6 +24,7 @@ import { ChoicePill, isChoiceField } from './StatusPill';
 import { useToast } from './Toast';
 import { FitList } from './FitList';
 import { EditBlockContext } from './editRules';
+import { derivedNote } from './subtaskStatus';
 import { foldSplitCodes, queryDescription, QueryCell, QueryExpandProvider, QuerySourceContext, splitColumns, type SplitField } from './queryFields';
 import { canWrap } from './wrap';
 import { PersonChip } from './people';
@@ -182,7 +183,7 @@ export function RecordCell({
     const value = calculateField(field, shot as unknown as Record<string, unknown>, fields ?? [field]);
     if (typeof value === 'number' && field.display) return <DisplayedNumber value={value} display={field.display} />;
     const dated = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value);
-    return <span className="truncate tabular-nums">{dated ? formatDate(value.slice(0, 10), field.dateFormat) : formulaText(value)}</span>;
+    return <span className={`tabular-nums ${wrap ? 'min-w-0 whitespace-normal break-words' : 'truncate'}`}>{dated ? formatDate(value.slice(0, 10), field.dateFormat) : formulaText(value)}</span>;
   }
   if (field.type === 'number' && field.display) {
     const raw = shot[field.code];
@@ -195,7 +196,11 @@ export function RecordCell({
   }
   const raw = shot[field.code];
   if (field.code === nameField) {
-    return onOpenRecord ? <RecordNameLink code={name} onOpen={() => onOpenRecord(shot.id)} /> : <span className="font-medium text-accent">{name}</span>;
+    return onOpenRecord ? (
+      <RecordNameLink code={name} wrap={wrap} onOpen={() => onOpenRecord(shot.id)} />
+    ) : (
+      <span className={`font-medium text-accent ${wrap ? 'min-w-0 whitespace-normal break-words' : 'truncate'}`}>{name}</span>
+    );
   }
   if (isChoiceField(field) && Array.isArray(raw)) {
     return (
@@ -280,12 +285,13 @@ export function SummaryValue({ summary, fill = false }: { summary: SummaryResult
   );
 }
 
-/** A single click opens the shot. A second click, arriving as a double-click, cancels that and lets the cell edit. */
-function RecordNameLink({ code, onOpen }: { code: string; onOpen: () => void }) {
+/** A single click opens the record. A second click, arriving as a double-click, cancels that and lets the cell edit. */
+export function RecordNameLink({ code, onOpen, wrap = false, title }: { code: string; onOpen: () => void; wrap?: boolean; title?: string }) {
   const openTimer = useRef(0);
   return (
     <button
-      className="min-w-0 truncate text-left font-medium text-accent hover:underline"
+      className={`min-w-0 text-left font-medium text-accent hover:underline ${wrap ? 'whitespace-normal break-words' : 'truncate'}`}
+      title={title}
       onClick={(event) => {
         event.stopPropagation();
         window.clearTimeout(openTimer.current);
@@ -331,7 +337,7 @@ export function useInlineEdit({
   // A field can show twice on one card (header and body), so the open editor is pinned to one place: its slot.
   const [editing, setEditing] = useState<{ shotId: string; code: string; slot: string } | null>(null);
   const [flashes, setFlashes] = useState<Record<string, Flash>>({});
-  const [lockedNotice, setLockedNotice] = useState<{ shotId: string; n: number } | null>(null);
+  const [lockedNotice, setLockedNotice] = useState<{ shotId: string; n: number; message?: string } | null>(null);
   const toast = useToast();
   const editBlock = useContext(EditBlockContext);
   const isLocked = (shotId: string) => (lockOf?.(shotId) ?? 'open') !== 'open';
@@ -349,6 +355,11 @@ export function useInlineEdit({
     }
     if (isLocked(shotId)) {
       setLockedNotice((current) => ({ shotId, n: (current?.n ?? 0) + 1 }));
+      return false;
+    }
+    const derived = field ? derivedNote({ id: shotId }, field) : null;
+    if (derived) {
+      setLockedNotice((current) => ({ shotId, n: (current?.n ?? 0) + 1, message: derived }));
       return false;
     }
     const blocked = field ? blockOf(shotId, field) : null;
@@ -430,7 +441,14 @@ export function useInlineEdit({
     /** The locked notice for this record, drawn over the record itself (render it inside the record's `relative` box). */
     lockedNotice: (shotId: string, wide = false) =>
       lockedNotice?.shotId === shotId ? (
-        <LockedNotice key={lockedNotice.n} wide={wide} system={lockOf?.(shotId) === 'system'} onDone={() => setLockedNotice(null)} />
+        <LockedNotice
+          key={lockedNotice.n}
+          wide={wide}
+          system={lockOf?.(shotId) === 'system'}
+          message={lockedNotice.message}
+          icon={lockedNotice.message ? 'info' : undefined}
+          onDone={() => setLockedNotice(null)}
+        />
       ) : null,
     /** Props for an EditableCell showing this field of this record, in one place on the surface (its slot). */
     cellProps: (shot: AnyRecord, field: EffectiveField, slot = 'cell') => ({
@@ -438,6 +456,7 @@ export function useInlineEdit({
       nameField,
       editing: editing?.shotId === shot.id && editing.code === field.code && editing.slot === slot,
       blocked: onEditRecord && fieldEditable(field) && editBlock ? (editBlock(shot, field) ?? undefined) : undefined,
+      derived: derivedNote(shot, field) ?? undefined,
       flash: flashes[`${shot.id}:${field.code}`],
       onEdit: () => startEdit(shot.id, field, slot),
       onCommit: (value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => finishEdit(shot, field, slot, value, how, tab),
@@ -449,7 +468,20 @@ export function useInlineEdit({
  * A grey film over one record with the locked message, so the answer sits on the record that was touched.
  * It fades after a moment; a click dismisses it sooner.
  */
-export function LockedNotice({ onDone, wide = false, system = false }: { onDone: () => void; wide?: boolean; system?: boolean }) {
+export function LockedNotice({
+  onDone,
+  wide = false,
+  system = false,
+  message,
+  icon = 'lock',
+}: {
+  onDone: () => void;
+  wide?: boolean;
+  system?: boolean;
+  /** Replaces the locked message, for a value the record works out for itself. */
+  message?: string;
+  icon?: string;
+}) {
   const done = useRef(onDone);
   done.current = onDone;
   useEffect(() => {
@@ -471,8 +503,8 @@ export function LockedNotice({ onDone, wide = false, system = false }: { onDone:
     >
       {/* A wide row can scroll sideways, so its message stays at the visible left edge. */}
       <span className={`flex items-center gap-1.5 ${wide ? 'sticky left-10' : ''}`}>
-        <Icon name="lock" size={13} className="shrink-0" />
-        {system ? 'System-locked records are read-only.' : 'Record is locked. Contact your admin to unlock it.'}
+        <Icon name={icon} size={13} className="shrink-0" />
+        {message ?? (system ? 'System-locked records are read-only.' : 'Record is locked. Contact your admin to unlock it.')}
       </span>
     </span>
   );
@@ -510,6 +542,7 @@ export function EditableCell({
   slot = 'cell',
   editing,
   blocked,
+  derived,
   flash,
   onEdit,
   onCommit,
@@ -536,6 +569,8 @@ export function EditableCell({
   editing: boolean;
   /** Why the viewer cannot change this value here: a condition on their permission. */
   blocked?: string;
+  /** Why nobody sets this value by hand: the record works it out (a parent task's status). */
+  derived?: string;
   flash?: Flash;
   onEdit: () => void;
   onCommit: (value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => void;
@@ -600,6 +635,7 @@ export function EditableCell({
       ) : (
         value
       )}
+      {derived && !editing && <span className="absolute inset-0" title={derived} aria-label={derived} />}
       {flash && (
         <span
           key={flash.n}

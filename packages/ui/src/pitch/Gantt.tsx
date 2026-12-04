@@ -160,6 +160,8 @@ export interface GanttRow {
   formatClass?: string;
   formatStyle?: CSSProperties;
   dependsOn?: Array<{ rowId: string; type: DependencyType }>;
+  /** A message drawn over the row's columns, such as why a value cannot change. */
+  notice?: ReactNode;
 }
 
 export interface GanttLabelOption {
@@ -593,6 +595,7 @@ export function Gantt({
                   )),
                   ]
                 )}
+                {row.notice}
               </div>
               <div
                 className="relative shrink-0 group-hover:bg-row-hover/60"

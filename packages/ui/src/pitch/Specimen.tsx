@@ -41,12 +41,12 @@ import { DEFAULT_GANTT_COLUMNS, TASKS_PAGE_ID, TasksGantt } from './TasksPage';
 import { canWrap, toggleWrap, type WrapPlace } from './wrap';
 import { isShotView, withViewDisplay, type ShotView } from './viewDisplay';
 import { nextSort } from './columns';
-import { notes, tasks as allTasks } from '@sgp/mock-data';
+import { choiceOptions, notes, parentStatusChanges, tasks as allTasks } from '@sgp/mock-data';
 import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
 import { RecordNavContext, type RecordNav } from './recordNav';
 import { findRecord, idsOfValue, recordById, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
-import { ProjectFieldsContext, type FieldsOf } from './projectFields';
+import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
 import { conditionBlock, EditBlockContext, type EditBlock } from './editRules';
 import { useProjectRoles } from './roleStore';
 import type { Breadcrumb } from './Breadcrumbs';
@@ -63,7 +63,7 @@ import {
   useCopiedShots,
 } from './recordActions';
 import { groupingLabel, taskGroupFields } from './grouping';
-import { getTablePage, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, type TablePageModel } from './tablePage';
+import { getTablePage, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, VIEW_LABEL, type TablePageModel } from './tablePage';
 import { countLabel, tableKind } from './tableKind';
 import {
   analyzeQuickFilters,
@@ -297,7 +297,21 @@ export function Specimen({
 }: SpecimenProps) {
   const initialPageId = initialPage === 'tasks' ? TASKS_PAGE_ID : initialPage === 'dashboard' ? DASHBOARD_PAGE_ID : SHOTS_PAGE_ID;
   // Session edits, kept per table so every table page works the same way.
-  const [recordPatches, setRecordPatches] = useState<PerTable<Record<string, Partial<AnyRecord>>>>({});
+  const [recordPatches, setRawRecordPatches] = useState<PerTable<Record<string, Partial<AnyRecord>>>>({});
+  type RecordPatches = PerTable<Record<string, Partial<AnyRecord>>>;
+  /** Every edit settles parent tasks again, so a task with sub-tasks always shows the status they give it. */
+  const setRecordPatches = (change: (all: RecordPatches) => RecordPatches) =>
+    setRawRecordPatches((before) => {
+      const all = change(before);
+      const statusField = statusFieldIn(projectFields, 'Task', PROJECT_ID);
+      const order = choiceOptions(statusField).map((value) => value.code);
+      const patched = allTasks.map((task) => ({ ...task, ...all.Task?.[task.id] }) as Task);
+      const settled = Object.entries(parentStatusChanges(patched, order));
+      if (settled.length === 0) return all;
+      const next = { ...all.Task };
+      for (const [id, status] of settled) next[id] = { ...next[id], status };
+      return { ...all, Task: next };
+    });
   const [addedRecords, setAddedRecords] = useState<PerTable<AnyRecord[]>>({});
   const [removedRecordIds, setRemovedRecordIds] = useState<PerTable<string[]>>({});
   const [customFieldsBy, setCustomFieldsBy] = useState<PerTable<EffectiveField[]>>({});
@@ -1083,6 +1097,8 @@ export function Specimen({
               canFormat ? undefined : 'Your permissions don\'t allow formats on this shared page. Save into My Pages to format your own copy.'
             }
             onManageFields={() => openFields('view', splitParent(menu.field), 'data')}
+            onManageDisplay={() => openFields('view', splitParent(menu.field), 'fields')}
+            manageDisplayTitle={`Open Page > Configure > Display on the ${VIEW_LABEL[draft.view]} tab, with ${menu.label} selected`}
             manageFieldsTitle={
               splitParent(menu.field) === menu.field
                 ? `Open Page > Configure > Database with ${menu.label} selected`

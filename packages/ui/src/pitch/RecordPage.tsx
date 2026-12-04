@@ -718,10 +718,11 @@ export function RecordPage<T>({
           x={headerMenu.x}
           y={headerMenu.y}
           columnLabel={headerMenu.label}
-          onManageFields={() => {
+          onManageDisplay={() => {
             setFieldsStart(headerMenu.key);
             setColumnsOpen(true);
           }}
+          manageDisplayTitle={`Choose which columns this list shows, with ${headerMenu.label} selected`}
           onConfigureField={() => setConfigureField({ key: headerMenu.key, label: headerMenu.label })}
           onClose={() => setHeaderMenu(null)}
         />

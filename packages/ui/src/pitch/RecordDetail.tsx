@@ -13,6 +13,7 @@ import {
 } from '@sgp/mock-data';
 import { useContext, useState, type ReactNode } from 'react';
 import { ProjectFieldsContext } from './projectFields';
+import { derivedNote } from './subtaskStatus';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { placeholderThumb } from './color';
 import { formatDate } from './dates';
@@ -330,10 +331,15 @@ export function RecordDetail({
   const siblings = recordsOf(table, source.overrides).filter((row) => row.projectId == null || row.projectId === record.projectId);
   const index = siblings.findIndex((row) => row.id === record.id);
   const status = fields.find((f) => f.type === 'status' && record[f.code]);
-  const parents = fields.filter((f) => f.type === 'entity' && !META.has(f.code) && !f.hidden && record[f.code]).slice(0, 2);
-  const keyFields = fields
-    .filter((f) => !f.hidden && !META.has(f.code) && ['date', 'number', 'currency', 'percent', 'duration', 'summary', 'calculated', 'user', 'list'].includes(f.type) && record[f.code] != null)
-    .slice(0, 6);
+  // A task's header shows every field of the Task table; other records show their links and a few key values.
+  const everyField = !!kind?.isTasks;
+  const parents = everyField ? [] : fields.filter((f) => f.type === 'entity' && !META.has(f.code) && !f.hidden && record[f.code]).slice(0, 2);
+  const keyFields = everyField
+    ? fields.filter((f) => !f.hidden && !f.related && f.code !== kind?.nameField && f.code !== status?.code)
+    : fields
+        .filter((f) => !f.hidden && !META.has(f.code) && ['date', 'number', 'currency', 'percent', 'duration', 'summary', 'calculated', 'user', 'list'].includes(f.type) && record[f.code] != null)
+        .slice(0, 6);
+  const statusNote = status ? derivedNote(record, status) : null;
   const links = configuredTabs(table, record, name, source);
   // The record's own events, plus those of every record its tabs show (a shot's tasks, versions, and notes).
   const recordIds = new Set([record.id, ...allTasks.filter((task) => task.entityId === record.id).map((task) => task.id), ...links.flatMap((link) => link.rows.map((row) => row.id))]);
@@ -376,7 +382,12 @@ export function RecordDetail({
               >
                 <Icon name="chevron-right" />
               </button>
-              {status && <ChoicePill field={status} code={String(record[status.code] ?? '')} pillStyle={direction.pillStyle} display="long" />}
+              {status && (
+                <span className="relative inline-flex">
+                  <ChoicePill field={status} code={String(record[status.code] ?? '')} pillStyle={direction.pillStyle} display="long" />
+                  {statusNote && <span className="absolute inset-0" title={statusNote} />}
+                </span>
+              )}
               <span className="ml-auto flex items-center gap-2">
                 {(kind?.hasTasks || kind?.isTasks) && <HeaderButton icon="box">Open in Blender</HeaderButton>}
                 <HeaderButton icon="bell">Follow</HeaderButton>

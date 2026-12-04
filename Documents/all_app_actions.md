@@ -347,7 +347,9 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | Action | Gate | Tool |
 | --- | --- | --- |
 | List fields (effective + layers) | Read schema or Manage fields | `schema.fields.list` |
-| Open a field's configuration from its column header (Page > Configure > Database, field selected; Task fields from the gantt open with Task selected) | Read schema or Manage fields | UI only (no tool) |
+| Open a field's configuration from its column header with Manage Database (Page > Configure > Database, field selected; Task fields from the gantt open with Task selected) | Read schema or Manage fields | UI only (no tool) |
+| Open the current view's display settings from a column header with Manage Display (Page > Configure > Display on the view showing now, field selected) | Configure pages | UI only (no tool) |
+| Wrap text from a column header (text, the name column, web links, Link and Multiple links, formulas) | Configure / own page | `pages.wrap.set` |
 | Create custom field (saved as soon as it is added; needs a name, a type, and what the type requires, such as a List's first value; a Query is built one step at a time — the table, a finished filter, and what it shows — and Add field appears only when that is done; including a Link or Multiple links to one table or any number of tables; a Link to several holds one record from any of them) | Manage fields | `schema.fields.create` |
 | Edit custom field (rename, change type, change linked tables, except removing a table the field still holds links to; Update field saves at once; leaving with changes asks whether to keep them; asks first when it holds values: a type change clears them, a table change drops links outside the new tables) | Manage fields | `schema.fields.update` |
 | Configure field (uniqueness, required, defaults) | Manage fields | `schema.fields.configure` |
@@ -774,6 +776,8 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Us
 | Action | Gate | Tool |
 | --- | --- | --- |
 | CRUD Task / sub-task (parent link; any table with a parent field shows sub-rows under their parent, with an arrow) | Task field access | `tasks.*` → [Records](#records-crud) |
+| A parent task's status follows its sub-tasks (the shared status, else the earliest in the Status field's order); it cannot be set by hand, and trying says why on the row | Read | derived, no tool |
+| Open a task's detail page from its name (Tasks table, gantt, and a record's Tasks tab): Activity, Task info, the Task table's tabs, and every Task field in the header | Read Task | `records.get` |
 | Assign people / groups | Edit assignee fields | `tasks.assign` |
 | Add / toggle to-do items | Edit to-dos | `tasks.todos.set` |
 | Read open to-do summary | Read | `tasks.todos.summary` |

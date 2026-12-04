@@ -7,6 +7,8 @@ import {
   shotProgress,
   teaserShots,
 } from './project';
+import { tables } from './schema';
+import { parentStatusChanges } from './subtasks';
 import type { Asset, Note, Shot, Task, Version } from './types';
 
 /** The tasks each shot or asset starts with in The Last Lamplighter, in working order. Not a table: just seed data. */
@@ -428,6 +430,12 @@ for (const note of notes) {
     const closedAt = reply ? Date.parse(reply.createdAt) + 0.05 * DAY_MS : created + 0.4 * DAY_MS;
     note.statusChanges = [{ from: 'open', to: 'closed', byId: note.toId, at: new Date(closedAt).toISOString() }];
   }
+}
+
+// A task with sub-tasks shows the status they give it.
+{
+  const order = tables.find((table) => table.code === 'Task')?.fields.find((field) => field.code === 'status')?.validValues ?? [];
+  for (const [id, status] of Object.entries(parentStatusChanges(tasks, order))) taskById(id).status = status;
 }
 
 export const shots: Shot[] = [...animationShots, ...teaserShots].map((shot) => ({

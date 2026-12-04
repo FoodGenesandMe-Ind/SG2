@@ -19,6 +19,7 @@ import { FrameGrab, formatDateTime, NoteCard } from './notes';
 import { Avatar, PersonChip, personName } from './people';
 import type { RecordSpec } from './RecordPage';
 import { ChoicePill } from './StatusPill';
+import { useRecordNav } from './recordNav';
 import { savedFields, statusFieldIn, type ChoiceFieldDef, type FieldsOf } from './projectFields';
 import { formatDate, viewsFor } from './tablePage';
 import { entityCode, taskBucket, TasksGantt, TodoSummary } from './TasksPage';
@@ -62,12 +63,32 @@ export function orderedTasks(list: Task[]) {
   return list.filter((t) => !t.parentTaskId).flatMap((t) => [t, ...list.filter((s) => s.parentTaskId === t.id)]);
 }
 
+/** A task's name, as a link to its detail page wherever links lead somewhere. */
+function TaskNameLink({ task }: { task: Task }) {
+  const nav = useRecordNav();
+  if (!nav) return <span className="truncate">{task.name}</span>;
+  return (
+    <button
+      type="button"
+      className="min-w-0 truncate text-left text-accent hover:underline"
+      title={`Open ${task.name}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        nav.openRecord('Task', task.id);
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      {task.name}
+    </button>
+  );
+}
+
 export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = {}): RecordSpec<Task> {
   const rows = orderedTasks(list);
   const name = (t: Task) => (
     <span className={`flex min-w-0 items-center gap-1.5 ${t.parentTaskId ? 'pl-4 text-fg-muted' : ''}`}>
       {t.parentTaskId && <Icon name="corner-down-right" size={12} className="shrink-0 text-fg-subtle" />}
-      <span className="truncate">{t.name}</span>
+      <TaskNameLink task={t} />
     </span>
   );
   return {

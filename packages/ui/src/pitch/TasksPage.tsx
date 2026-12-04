@@ -24,7 +24,8 @@ import { Icon } from './Icon';
 import { Avatar, personName } from './people';
 import { relatedField, withRelatedValues } from './relatedFields';
 import type { AnyRecord } from './records';
-import { EditableCell, RecordCell, useInlineEdit } from './TableGrid';
+import { EditableCell, RecordCell, RecordNameLink, useInlineEdit } from './TableGrid';
+import { useRecordNav } from './recordNav';
 import { ChoicePill } from './StatusPill';
 import { ProjectFieldsContext } from './projectFields';
 import { formatDate } from './tablePage';
@@ -236,6 +237,7 @@ export function TasksGantt({
   const [collapsed, toggle] = useCollapsed([]);
   const rootRef = useRef<HTMLDivElement>(null);
   const fieldsOf = useContext(ProjectFieldsContext);
+  const nav = useRecordNav();
 
   const projectId = source[0]?.projectId ?? null;
   const taskFields = fields ?? fieldsOf('Task', projectId);
@@ -271,6 +273,7 @@ export function TasksGantt({
         bid: `${task.bidDays}d`,
       },
       dependsOn: task.dependencies?.map((d) => ({ rowId: d.predecessorId, type: d.type })),
+      notice: edit.lockedNotice(task.id, true),
       cells: columns.map((column) => {
         const record = task as unknown as AnyRecord;
         const hop = hopFields.find((field) => field.code === column.key);
@@ -282,7 +285,11 @@ export function TasksGantt({
             <span className={`flex min-w-0 items-center gap-1.5 ${sub ? 'pl-5 text-fg-muted' : ''}`}>
               {sub && <Icon name="corner-down-right" size={12} className="shrink-0 text-fg-subtle" />}
               {showLink && <span className="shrink-0 font-medium text-accent">{entityCode(task)}</span>}
-              <span className="truncate">{task.name}</span>
+              {nav ? (
+                <RecordNameLink code={task.name} title={`Open ${task.name}`} onOpen={() => nav.openRecord('Task', task.id)} />
+              ) : (
+                <span className="truncate">{task.name}</span>
+              )}
             </span>
           );
         } else if (column.key === 'assigneeId') value = <Avatar personId={task.assigneeId} />;

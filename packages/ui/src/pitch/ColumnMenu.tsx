@@ -19,6 +19,8 @@ export function ColumnMenu({
   conditionalFormatBlocked,
   onManageFields,
   manageFieldsTitle,
+  onManageDisplay,
+  manageDisplayTitle,
   onConfigureField,
   wrap,
   onWrap,
@@ -39,9 +41,13 @@ export function ColumnMenu({
   onConditionalFormat?: () => void;
   /** Why the viewer can't add formats here; the item shows disabled with this explanation. */
   conditionalFormatBlocked?: string;
+  /** Opens Page > Configure > Database with this column's field selected. */
   onManageFields?: () => void;
-  /** Where Manage fields goes, as its tooltip. */
+  /** Where Manage Database goes, as its tooltip. */
   manageFieldsTitle?: string;
+  /** Opens Page > Configure > Display on the view showing now. */
+  onManageDisplay?: () => void;
+  manageDisplayTitle?: string;
   onConfigureField?: () => void;
   /** Whether this view wraps the column; the item shows only for text and multi-link fields. */
   wrap?: boolean;
@@ -87,18 +93,34 @@ export function ColumnMenu({
       style={{ left: x, top: y, boxShadow: 'var(--sgp-shadow-overlay)' }}
     >
       <span className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">{columnLabel}</span>
-      <button
-        role="menuitem"
-        className={item}
-        style={height}
-        title={manageFieldsTitle ?? `Open the fields of this table with ${columnLabel} selected`}
-        onClick={() => {
-          onManageFields?.();
-          onClose();
-        }}
-      >
-        <Icon name="settings" /> Manage fields
-      </button>
+      {onManageFields && (
+        <button
+          role="menuitem"
+          className={item}
+          style={height}
+          title={manageFieldsTitle ?? `Open the fields of this table with ${columnLabel} selected`}
+          onClick={() => {
+            onManageFields();
+            onClose();
+          }}
+        >
+          <Icon name="database" /> Manage Database
+        </button>
+      )}
+      {onManageDisplay && (
+        <button
+          role="menuitem"
+          className={item}
+          style={height}
+          title={manageDisplayTitle ?? `Choose which columns this view shows, with ${columnLabel} selected`}
+          onClick={() => {
+            onManageDisplay();
+            onClose();
+          }}
+        >
+          <Icon name="layout-dashboard" /> Manage Display
+        </button>
+      )}
       {onConfigureField && (
         <button
           role="menuitem"

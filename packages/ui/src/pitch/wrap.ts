@@ -7,10 +7,11 @@ export type WrapByPlace = Partial<Record<WrapPlace, string[]>>;
 
 export const WRAP_PLACES: WrapPlace[] = ['table', 'cardHeader', 'cardBody', 'kanbanHeader', 'kanbanBody', 'thumbInside', 'thumbBelow'];
 
-/** Text and multi-link fields can wrap; other values are short enough to stay on one line. */
-/** Text, web links, and links to many records can run long, so every view can wrap them. */
+/** Values that can run long wrap in every view: text, web links, links to records, and formulas. Numbers, dates, choices, and people stay short. */
+const WRAPS = new Set(['text', 'url', 'entity', 'multi-entity', 'calculated']);
+
 export function canWrap(field: { type: string } | undefined) {
-  return field?.type === 'text' || field?.type === 'url' || field?.type === 'multi-entity';
+  return !!field && WRAPS.has(field.type);
 }
 
 export function toggleWrap(wrap: WrapByPlace, place: WrapPlace, code: string): WrapByPlace {

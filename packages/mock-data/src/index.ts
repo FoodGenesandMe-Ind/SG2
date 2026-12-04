@@ -11,6 +11,7 @@ export {
   renderAdapters,
 } from './company';
 export { choiceLabel, choiceOf, choiceOptions } from './choices';
+export { derivedStatus, hasSubTasks, parentStatusChanges } from './subtasks';
 export { people } from './people';
 export { projects, sequences } from './project';
 export { assets, shots, tasks, versions, notes } from './generate';
