@@ -572,6 +572,7 @@ export function Specimen({
     ...(resolveTableConfig('Task', projectId)?.fields ?? []).map((field) => ({ ...field, hidden: false, ...fieldPatchesBy[scoped('Task')]?.[field.code] })),
     ...(customFieldsBy[scoped('Task')] ?? []),
   ];
+  const wrapBlockedInGantt = !!menu && draft.view === 'gantt' && canWrap(taskFields.find((field) => field.code === menu.field));
   const ganttTasks: Task[] =
     kind.gantt === 'records'
       ? (model.allRecords as unknown as Task[])
@@ -1111,6 +1112,7 @@ export function Specimen({
             }
             wrap={wrapColumn ? (draft.wrap.table ?? []).includes(menu.field) : undefined}
             onWrap={wrapColumn ? () => toggleWrapIn('table', menu.field) : undefined}
+            wrapBlocked={wrapBlockedInGantt ? 'Wrap text is not available in the gantt view.' : undefined}
             onClose={closeMenu}
           />
         </div>

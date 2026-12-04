@@ -24,6 +24,7 @@ export function ColumnMenu({
   onConfigureField,
   wrap,
   onWrap,
+  wrapBlocked,
   onSort,
   onGroupBy,
   onSummary,
@@ -49,9 +50,11 @@ export function ColumnMenu({
   onManageDisplay?: () => void;
   manageDisplayTitle?: string;
   onConfigureField?: () => void;
-  /** Whether this view wraps the column; the item shows only for text and multi-link fields. */
+  /** Whether this view wraps the column; the item shows only for fields that can wrap. */
   wrap?: boolean;
   onWrap?: () => void;
+  /** Shows Wrap text disabled, with this as the reason, when the view can't wrap. */
+  wrapBlocked?: string;
   /** Sorts this view by the column; absent where the view cannot. */
   onSort?: (direction: 'asc' | 'desc') => void;
   onGroupBy?: () => void;
@@ -181,17 +184,24 @@ export function ColumnMenu({
           <Icon name="sigma" /> Summary…
         </button>
       )}
-      {onWrap && (
+      {(onWrap || wrapBlocked) && (
         <>
           <div className="my-1 border-t border-line" />
           <button
             role="menuitemcheckbox"
             aria-checked={!!wrap}
-            className={item}
+            className={`${item} disabled:opacity-40 disabled:hover:bg-transparent`}
+            disabled={!onWrap}
             style={height}
-            title={wrap ? `Wrap text is on for ${columnLabel}. Click to show one line.` : `Wrap text is off for ${columnLabel}. Click to show the whole value.`}
+            title={
+              !onWrap
+                ? wrapBlocked
+                : wrap
+                  ? `Wrap text is on for ${columnLabel}. Click to show one line.`
+                  : `Wrap text is off for ${columnLabel}. Click to show the whole value.`
+            }
             onClick={() => {
-              onWrap();
+              onWrap?.();
               onClose();
             }}
           >
