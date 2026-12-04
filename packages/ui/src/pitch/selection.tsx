@@ -7,6 +7,9 @@ export type HeaderSelection = 'none' | 'some' | 'all';
 const KEEPS_SELECTION =
   'button, a, input, select, textarea, label, [role="menu"], [role="dialog"], [role="separator"], [role="columnheader"], [role="radio"], [role="link"], [role="tab"]';
 
+/** How long a click on a value waits for a second click, which would make it a double-click that edits. */
+const DOUBLE_CLICK_MS = 250;
+
 /** Pressing on these never starts a drag-select (column headers have their own drag to move columns). */
 const NO_DRAG = 'a, button, input, select, textarea, [role="link"], [role="separator"], [role="columnheader"], [role="menu"], [role="dialog"]';
 
@@ -40,6 +43,8 @@ export function useRowSelection(ids: string[], initial: string[] = [], { drag = 
   selectedRef.current = selected;
   const anchor = useRef<string | null>(initial[0] ?? null);
   const suppressClick = useRef(false);
+  const pendingClick = useRef(0);
+  useEffect(() => () => window.clearTimeout(pendingClick.current), []);
   const scope = useId();
   const hasSelection = selected.size > 0;
   const itemSelector = `[data-select-scope="${scope}"][data-select-id]`;
@@ -137,9 +142,19 @@ export function useRowSelection(ids: string[], initial: string[] = [], { drag = 
       suppressClick.current = false;
       return;
     }
-    // The second click of a double-click must not undo the first. The cell uses that double-click to edit.
+    // A double-click on a value edits it and leaves the selection alone, so a click there waits to see if a second follows.
+    window.clearTimeout(pendingClick.current);
     if (event.detail > 1) return;
     if ((event.target as HTMLElement).closest('a, button, input, textarea, [role="link"]')) return;
+    const keys = { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
+    if ((event.target as HTMLElement).closest('[data-edit-cell]')) {
+      pendingClick.current = window.setTimeout(() => select(id, keys), DOUBLE_CLICK_MS);
+      return;
+    }
+    select(id, keys);
+  };
+
+  const select = (id: string, event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
     if (event.shiftKey && anchor.current) {
       const from = ids.indexOf(anchor.current);
       const to = ids.indexOf(id);
