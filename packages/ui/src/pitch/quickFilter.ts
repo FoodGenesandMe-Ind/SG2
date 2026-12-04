@@ -1,6 +1,6 @@
 import { choiceOf, type EffectiveField } from '@sgp/mock-data';
 import { formatDate } from './dates';
-import { calculateField } from './formulaValue';
+import { calculateField, isDateResult } from './formulaValue';
 import { linkedName, linkedNameList, linkIdsOf, cellText } from './tablePage';
 import type { AnyRecord } from './records';
 
@@ -122,7 +122,7 @@ export function shotFieldRaw(
     const value = calculateField(field, shot as unknown as Record<string, unknown>, fields);
     if (value == null || value === '') return null;
     if (typeof value === 'number' || typeof value === 'boolean') return value;
-    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+    if (isDateResult(value)) return value.slice(0, 10);
     return String(value);
   }
   const raw = shot[field.code];

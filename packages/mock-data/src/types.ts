@@ -31,16 +31,34 @@ export type FieldType =
  */
 export type Expr =
   | { field: string }
+  /** A number, or a text in quotes. */
   | { value: number | string }
   | { duration: { days?: number; weeks?: number } }
   | {
-      op: 'add' | 'subtract' | 'multiply' | 'divide' | 'gt' | 'lt' | 'gte' | 'lte' | 'eq' | 'neq' | 'and' | 'or';
+      op: 'add' | 'subtract' | 'multiply' | 'divide' | 'concat' | 'gt' | 'lt' | 'gte' | 'lte' | 'eq' | 'neq' | 'and' | 'or';
       args: Expr[];
     }
+  | { call: FormulaFn; args: Expr[] }
   /** Older shape, read as if / then / else chips. */
   | { fn: 'if'; args: [Expr, Expr, Expr] }
   | { cond: { branches: Array<{ when: Expr; then: Expr }>; otherwise?: Expr } }
   | { aggregate: 'sum' | 'count' | 'avg' | 'min' | 'max'; table: string; via: string; field?: string };
+
+/** Text functions a formula can call, named and behaving as in Google Sheets. */
+export type FormulaFn =
+  | 'concatenate'
+  | 'left'
+  | 'right'
+  | 'mid'
+  | 'len'
+  | 'upper'
+  | 'lower'
+  | 'proper'
+  | 'trim'
+  | 'substitute'
+  | 'regexmatch'
+  | 'regexextract'
+  | 'regexreplace';
 
 export interface FieldDef {
   code: string;

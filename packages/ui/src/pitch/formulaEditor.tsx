@@ -1,6 +1,7 @@
-import type { EffectiveField, Expr } from '@sgp/mock-data';
+import type { EffectiveField, Expr, FormulaFn } from '@sgp/mock-data';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { fieldTypeLabel } from './fieldTypeLabel';
+import { FORMULA_FUNCTIONS } from './formulaValue';
 import { HopSelect } from './hopPicker';
 import { relatedField } from './relatedFields';
 import { useReorder } from './reorder';
@@ -19,21 +20,28 @@ export function fieldSystemName(field: { code: string; label: string; related?: 
   return (field.code === 'code' || field.code === 'name') && base !== 'name' && base !== 'code' ? `${base}_name` : base;
 }
 
-type Operator = '(' | ')' | '+' | '-' | '*' | '/' | '>' | '<' | '=' | '!=' | '>=' | '<=';
+type Operator = '(' | ')' | '+' | '-' | '*' | '/' | '&' | ',' | '>' | '<' | '=' | '!=' | '>=' | '<=';
 type Keyword = 'if' | 'then' | 'and' | 'or' | 'else' | 'elseif';
 
 type Chip =
   | { id: string; kind: 'field'; code: string; name: string }
   | { id: string; kind: 'op'; op: Operator }
   | { id: string; kind: 'number'; value: string }
+  | { id: string; kind: 'text'; value: string }
+  | { id: string; kind: 'fn'; name: FormulaFn }
   | { id: string; kind: 'duration'; amount: string; unit: 'weeks' | 'days' }
   | { id: string; kind: 'keyword'; word: Keyword }
   | { id: string; kind: 'error'; text: string };
 
 const KEYWORDS: Keyword[] = ['if', 'then', 'and', 'or', 'else', 'elseif'];
-const MATH: Operator[] = ['(', ')', '+', '-', '/', '*'];
+const MATH: Operator[] = ['(', ')', '+', '-', '/', '*', '&', ','];
 const COMPARE: Operator[] = ['>', '<', '=', '!='];
-const SINGLE: Operator[] = ['(', ')', '+', '-', '*', '/', '>', '<', '='];
+const SINGLE: Operator[] = ['(', ')', '+', '-', '*', '/', '&', ',', '>', '<', '='];
+const FUNCTIONS = Object.keys(FORMULA_FUNCTIONS) as FormulaFn[];
+
+function isFunctionName(token: string): token is FormulaFn {
+  return (FUNCTIONS as string[]).includes(token);
+}
 
 let chipSeq = 0;
 function nextId() {
@@ -49,6 +57,12 @@ function opChip(op: Operator): Chip {
 }
 function numberChip(value: string): Chip {
   return { id: nextId(), kind: 'number', value };
+}
+function textChip(value: string): Chip {
+  return { id: nextId(), kind: 'text', value };
+}
+function fnChip(name: FormulaFn): Chip {
+  return { id: nextId(), kind: 'fn', name };
 }
 function durationChip(amount: string, unit: 'weeks' | 'days'): Chip {
   return { id: nextId(), kind: 'duration', amount, unit };
@@ -66,6 +80,8 @@ function signature(chips: Chip[]): string {
       if (chip.kind === 'field') return `f:${chip.code}`;
       if (chip.kind === 'op') return `o:${chip.op}`;
       if (chip.kind === 'number') return `n:${chip.value}`;
+      if (chip.kind === 'text') return `t:${JSON.stringify(chip.value)}`;
+      if (chip.kind === 'fn') return `c:${chip.name}`;
       if (chip.kind === 'duration') return `d:${chip.amount}${chip.unit}`;
       if (chip.kind === 'keyword') return `k:${chip.word}`;
       return `e:${chip.text}`;
@@ -78,6 +94,7 @@ const OP_SYMBOL: Record<string, Operator | Keyword | undefined> = {
   subtract: '-',
   multiply: '*',
   divide: '/',
+  concat: '&',
   gt: '>',
   lt: '<',
   gte: '>=',
@@ -93,6 +110,14 @@ function formulaToChips(expr: Expr | undefined, nameOf: (code: string) => string
   if ('fn' in expr) {
     const [when, yes, no] = expr.args;
     return [keywordChip('if'), ...formulaToChips(when, nameOf, known), keywordChip('then'), ...formulaToChips(yes, nameOf, known), keywordChip('else'), ...formulaToChips(no, nameOf, known)];
+  }
+  if ('call' in expr) {
+    const parts: Chip[] = [fnChip(expr.call), opChip('(')];
+    expr.args.forEach((arg, index) => {
+      if (index > 0) parts.push(opChip(','));
+      parts.push(...formulaToChips(arg, nameOf, known));
+    });
+    return [...parts, opChip(')')];
   }
   if ('cond' in expr) {
     const parts: Chip[] = [];
@@ -116,7 +141,7 @@ function formulaToChips(expr: Expr | undefined, nameOf: (code: string) => string
     if (expr.duration.days) return [durationChip(String(expr.duration.days), 'days')];
     return [numberChip('0')];
   }
-  if ('value' in expr) return [numberChip(String(expr.value))];
+  if ('value' in expr) return [typeof expr.value === 'string' ? textChip(expr.value) : numberChip(String(expr.value))];
   if ('field' in expr) return known.has(expr.field) ? [fieldChip(expr.field, nameOf(expr.field))] : [errorChip(expr.field)];
   return [];
 }
@@ -129,7 +154,7 @@ function isKeywordWord(token: string): token is Keyword {
 function consume(input: string, names: Map<string, string>): { chips: Chip[]; rest: string } {
   const chips: Chip[] = [];
   let word = '';
-  const words = [...KEYWORDS, 'weeks', 'days'];
+  const words = [...KEYWORDS, ...FUNCTIONS, 'weeks', 'days'];
   const longerThan = (token: string) =>
     words.some((item) => item !== token && item.startsWith(token)) || [...names.keys()].some((name) => name !== token && name.startsWith(token));
   const isPrefix = (token: string) => words.some((item) => item.startsWith(token)) || [...names.keys()].some((name) => name.startsWith(token));
@@ -150,6 +175,7 @@ function consume(input: string, names: Map<string, string>): { chips: Chip[]; re
       return;
     }
     if (names.has(token)) chips.push(fieldChip(names.get(token)!, token));
+    else if (isFunctionName(token)) chips.push(fnChip(token));
     else if (isKeywordWord(token)) chips.push(keywordChip(token));
     else chips.push(errorChip(word));
     word = '';
@@ -157,6 +183,19 @@ function consume(input: string, names: Map<string, string>): { chips: Chip[]; re
 
   for (let i = 0; i < input.length; i += 1) {
     const ch = input[i]!;
+    // Quoted text, as in Google Sheets: everything up to the closing quote, spaces included.
+    if (word.startsWith('"')) {
+      if (ch === '"') {
+        chips.push(textChip(word.slice(1)));
+        word = '';
+      } else word += ch;
+      continue;
+    }
+    if (ch === '"') {
+      flush(true);
+      word = '"';
+      continue;
+    }
     if (/\s/.test(ch)) {
       flush(true);
       continue;
@@ -191,9 +230,9 @@ function consume(input: string, names: Map<string, string>): { chips: Chip[]; re
     word += ch;
     const token = word.toLowerCase();
     const closed = !/[A-Za-z0-9_]/.test(input[i + 1] ?? '');
-    if (closed && !longerThan(token) && (isKeywordWord(token) || names.has(token) || token === 'weeks' || token === 'days')) flush(true);
+    if (closed && !longerThan(token) && (isKeywordWord(token) || isFunctionName(token) || names.has(token) || token === 'weeks' || token === 'days')) flush(true);
   }
-  if (word && !/^-?\d*\.?\d*$/.test(word) && !isPrefix(word.toLowerCase())) flush(true);
+  if (word && !word.startsWith('"') && !/^-?\d*\.?\d*$/.test(word) && !isPrefix(word.toLowerCase())) flush(true);
   return { chips, rest: word };
 }
 
@@ -214,6 +253,10 @@ function compile(chips: Chip[]): Expr | null {
   const keyword = (word?: Keyword) => {
     const chip = peek();
     return chip?.kind === 'keyword' && (word === undefined || chip.word === word) ? chip : null;
+  };
+  const isOp = (op: Operator) => {
+    const chip = peek();
+    return chip?.kind === 'op' && chip.op === op;
   };
   const stopped = (stop: Set<Keyword>) => {
     const chip = keyword();
@@ -291,11 +334,11 @@ function compile(chips: Chip[]): Expr | null {
   const parseAdd = (stop: Set<Keyword>): Expr | null => {
     let left = parseMul(stop);
     if (!left) return null;
-    while (!stopped(stop) && peek()?.kind === 'op' && (peek()!.kind === 'op' && ((peek() as { op: Operator }).op === '+' || (peek() as { op: Operator }).op === '-'))) {
+    while (!stopped(stop) && (isOp('+') || isOp('-') || isOp('&'))) {
       const op = (eat() as { op: Operator }).op;
       const right = parseMul(stop);
       if (!right) return null;
-      left = { op: op === '+' ? 'add' : 'subtract', args: [left, right] };
+      left = { op: op === '+' ? 'add' : op === '-' ? 'subtract' : 'concat', args: [left, right] };
     }
     return left;
   };
@@ -319,6 +362,27 @@ function compile(chips: Chip[]): Expr | null {
     if (token.kind === 'number') {
       eat();
       return { value: Number(token.value) };
+    }
+    if (token.kind === 'text') {
+      eat();
+      return { value: token.value };
+    }
+    if (token.kind === 'fn') {
+      eat();
+      if (!isOp('(')) return null;
+      eat();
+      const args: Expr[] = [];
+      while (!isOp(')')) {
+        const arg = parseStatement(new Set());
+        if (!arg) return null;
+        args.push(arg);
+        if (!isOp(',')) break;
+        eat();
+      }
+      if (!isOp(')')) return null;
+      eat();
+      const spec = FORMULA_FUNCTIONS[token.name];
+      return args.length >= spec.min && args.length <= spec.max ? { call: token.name, args } : null;
     }
     if (token.kind === 'duration') {
       eat();
@@ -347,12 +411,14 @@ function chipText(chip: Chip): string {
   if (chip.kind === 'field') return chip.name;
   if (chip.kind === 'op') return chip.op;
   if (chip.kind === 'number') return chip.value;
+  if (chip.kind === 'text') return `"${chip.value}"`;
+  if (chip.kind === 'fn') return chip.name.toUpperCase();
   if (chip.kind === 'duration') return `${chip.amount} ${chip.unit}`;
   if (chip.kind === 'keyword') return chip.word;
   return chip.text;
 }
 
-const ELIGIBLE = new Set(['number', 'date', 'duration', 'currency', 'percent', 'calculated']);
+const ELIGIBLE = new Set(['number', 'date', 'duration', 'currency', 'percent', 'calculated', 'text', 'url', 'entity', 'multi-entity', 'user', 'status', 'list', 'checkbox']);
 
 function fieldCodes(expr: Expr | undefined, into: string[] = []): string[] {
   if (!expr) return into;
@@ -459,7 +525,8 @@ export function FormulaEditor({
   };
 
   const add = (next: Chip[]) => {
-    const pending = buffer ? consume(`${buffer} `, names).chips : [];
+    const open = buffer.startsWith('"') ? `${buffer}"` : buffer;
+    const pending = open ? consume(`${open} `, names).chips : [];
     insertChips([...pending, ...next]);
     setBuffer('');
   };
@@ -555,13 +622,13 @@ export function FormulaEditor({
 
   const typed = buffer ? consume(buffer, names) : { chips: [] as Chip[], rest: '' };
   const restToken = typed.rest.toLowerCase();
-  const restReady = typed.rest.length > 0 && (names.has(restToken) || isKeywordWord(restToken) || /^-?\d+(\.\d+)?$/.test(typed.rest));
+  const restReady = typed.rest.length > 0 && (names.has(restToken) || isKeywordWord(restToken) || isFunctionName(restToken) || /^-?\d+(\.\d+)?$/.test(typed.rest));
   const pending = restReady ? [...typed.chips, ...consume(`${typed.rest} `, names).chips] : typed.chips;
   const preview = pending.length ? [...chips.slice(0, at), ...pending, ...chips.slice(at)] : chips;
   const compiled = compile(preview);
   const changed = signature(preview) !== savedKey;
   const canSave = canManage && changed && compiled !== null && (typed.rest.length === 0 || restReady);
-  const wordChip = (chip: Chip) => chip.kind === 'field' || chip.kind === 'keyword';
+  const wordChip = (chip: Chip) => chip.kind === 'field' || chip.kind === 'keyword' || chip.kind === 'fn';
 
   const saveFormula = () => {
     if (!compiled || (typed.rest.length > 0 && !restReady)) return;
@@ -580,6 +647,10 @@ export function FormulaEditor({
       </p>
       <p className="text-xs text-fg-subtle">
         Example: <span className="font-mono text-fg-muted">if cut_in &gt; cut_out then cut_in else cut_out</span>
+      </p>
+      <p className="text-xs text-fg-subtle">
+        Example: <span className="font-mono text-fg-muted">task_name + " - " + link</span>, or join with{' '}
+        <span className="font-mono text-fg-muted">&amp;</span> as in Google Sheets. Text goes in double quotes.
       </p>
       <div
         ref={(node) => {
@@ -675,7 +746,7 @@ export function FormulaEditor({
           value=""
           ariaLabel="Add a field through a link"
           className="w-fit rounded-sm bg-accent-subtle px-1.5 font-mono text-xs text-fg"
-          title="Add a number or date from a linked record. Open a link to see its fields."
+          title="Add a field from a linked record. Open a link to see its fields."
           leaf={(field) => ELIGIBLE.has(field.type)}
           onChange={(code) => {
             const hop = relatedField(code, fields, null) ?? fields.find((item) => item.code === code);
@@ -696,6 +767,22 @@ export function FormulaEditor({
               onClick={() => add([opChip(op)])}
             >
               {op}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-fg-subtle">Text functions</span>
+        <div className="flex flex-wrap gap-1">
+          {FUNCTIONS.map((name) => (
+            <button
+              key={name}
+              type="button"
+              disabled={!canManage}
+              title={`${FORMULA_FUNCTIONS[name].about} Example: ${FORMULA_FUNCTIONS[name].usage}`}
+              className="rounded-sm bg-accent-subtle px-1.5 font-mono text-xs text-fg hover:bg-row-hover disabled:opacity-40"
+              style={height}
+              onClick={() => add([fnChip(name), opChip('(')])}
+            >
+              {name.toUpperCase()}
             </button>
           ))}
         </div>

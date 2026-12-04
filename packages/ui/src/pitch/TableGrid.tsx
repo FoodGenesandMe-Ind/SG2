@@ -15,7 +15,7 @@ import { onShotSurfaceContextMenu } from './recordActions';
 import { placeholderThumb } from './color';
 import { AddFieldsButton, SortArrow, trackWidth, useColumnLayout } from './columns';
 import { formatClass, formatsFor, kindOf, styleCss } from './conditionalFormat';
-import { calculateField, formulaText } from './formulaValue';
+import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { allGroupIds, groupingResetKey, idsAtDepth, useOpenSet } from './grouping';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
@@ -182,7 +182,7 @@ export function RecordCell({
   if (field.type === 'calculated') {
     const value = calculateField(field, shot as unknown as Record<string, unknown>, fields ?? [field]);
     if (typeof value === 'number' && field.display) return <DisplayedNumber value={value} display={field.display} />;
-    const dated = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value);
+    const dated = isDateResult(value);
     return <span className={`tabular-nums ${wrap ? 'min-w-0 whitespace-normal break-words' : 'truncate'}`}>{dated ? formatDate(value.slice(0, 10), field.dateFormat) : formulaText(value)}</span>;
   }
   if (field.type === 'number' && field.display) {

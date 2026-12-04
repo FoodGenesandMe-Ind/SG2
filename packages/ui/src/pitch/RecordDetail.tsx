@@ -18,7 +18,7 @@ import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { placeholderThumb } from './color';
 import { formatDate } from './dates';
 import type { Direction } from './directions';
-import { calculateField, formulaText } from './formulaValue';
+import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { Icon } from './Icon';
 import { PersonChip, personName } from './people';
 import { RecordPage, type RecordSpec } from './RecordPage';
@@ -71,7 +71,7 @@ export function RecordValue({
   const raw = record[field.code];
   if (field.type === 'calculated') {
     const value = calculateField(field, record, fields);
-    return <span className="truncate tabular-nums">{typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? formatDate(value) : formulaText(value)}</span>;
+    return <span className="truncate tabular-nums">{isDateResult(value) ? formatDate(value.slice(0, 10)) : formulaText(value)}</span>;
   }
   if (field.type === 'query') return <QueryCell field={field} record={record} table={table} direction={ctx.direction} statusDisplay={ctx.statusDisplay} />;
   if (field.type === 'media') return <span className="block aspect-video w-16 rounded-sm" style={{ background: placeholderThumb(owner) }} />;

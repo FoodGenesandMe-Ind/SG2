@@ -13,7 +13,7 @@ import {
   type TableView,
 } from '@sgp/mock-data';
 import { formatDate } from './dates';
-import { calculateField, formulaText } from './formulaValue';
+import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { formatNumber } from './numberDisplay';
 import { personName } from './people';
 import { groupByLevels, groupingFromQuery, type DataGroup, type GroupBucket } from './grouping';
@@ -281,7 +281,7 @@ export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: 
   if (field.type === 'media') return '';
   if (field.type === 'calculated') {
     const value = calculateField(field, shot, fields);
-    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value.slice(0, 10), field.dateFormat);
+    if (isDateResult(value)) return formatDate(value.slice(0, 10), field.dateFormat);
     if (typeof value === 'number' && field.display) return formatNumber(value, field.display);
     return formulaText(value);
   }
