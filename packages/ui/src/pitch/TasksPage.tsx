@@ -257,7 +257,6 @@ export function TasksGantt({
 
   const itemRow = (task: Task): GanttRow => {
     const sub = !!task.parentTaskId;
-    const showLink = !sub && !levels.some((level) => level.field === 'entityId');
     return {
       id: task.id,
       kind: 'item',
@@ -266,7 +265,7 @@ export function TasksGantt({
       end: task.dueDate,
       color: choiceOf(statusField, task.status)?.color,
       fields: {
-        name: sub ? task.name : `${entityCode(task)} ${task.name}`,
+        name: task.name,
         assignee: personName(task.assigneeId),
         status: choiceLabel(statusField, task.status),
         dates: `${formatDate(task.startDate)} to ${formatDate(task.dueDate)}`,
@@ -284,7 +283,6 @@ export function TasksGantt({
           value = (
             <span className={`flex min-w-0 items-center gap-1.5 ${sub ? 'pl-5 text-fg-muted' : ''}`}>
               {sub && <Icon name="corner-down-right" size={12} className="shrink-0 text-fg-subtle" />}
-              {showLink && <span className="shrink-0 font-medium text-accent">{entityCode(task)}</span>}
               {nav ? (
                 <RecordNameLink code={task.name} title={`Open ${task.name}`} onOpen={() => nav.openRecord('Task', task.id)} />
               ) : (

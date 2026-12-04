@@ -347,8 +347,8 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | Action | Gate | Tool |
 | --- | --- | --- |
 | List fields (effective + layers) | Read schema or Manage fields | `schema.fields.list` |
-| Open a field's configuration from its column header with Manage Database (Page > Configure > Database, field selected; Task fields from the gantt open with Task selected) | Read schema or Manage fields | UI only (no tool) |
-| Open the current view's display settings from a column header with Manage Display (Page > Configure > Display on the view showing now, field selected) | Configure pages | UI only (no tool) |
+| Open a field's configuration from its column header with Configure database (Page > Configure > Database, field selected; Task fields from the gantt open with Task selected) | Read schema or Manage fields | UI only (no tool) |
+| Open the current view's display settings from a column header with Configure display (Page > Configure > Display on the view showing now, field selected) | Configure pages | UI only (no tool) |
 | Wrap text from a column header (text, the name column, web links, Link and Multiple links, formulas) | Configure / own page | `pages.wrap.set` |
 | Create custom field (saved as soon as it is added; needs a name, a type, and what the type requires, such as a List's first value; a Query is built one step at a time — the table, a finished filter, and what it shows — and Add field appears only when that is done; including a Link or Multiple links to one table or any number of tables; a Link to several holds one record from any of them) | Manage fields | `schema.fields.create` |
 | Edit custom field (rename, change type, change linked tables, except removing a table the field still holds links to; Update field saves at once; leaving with changes asks whether to keep them; asks first when it holds values: a type change clears them, a table change drops links outside the new tables) | Manage fields | `schema.fields.update` |

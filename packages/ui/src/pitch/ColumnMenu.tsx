@@ -43,7 +43,7 @@ export function ColumnMenu({
   conditionalFormatBlocked?: string;
   /** Opens Page > Configure > Database with this column's field selected. */
   onManageFields?: () => void;
-  /** Where Manage Database goes, as its tooltip. */
+  /** Where Configure database goes, as its tooltip. */
   manageFieldsTitle?: string;
   /** Opens Page > Configure > Display on the view showing now. */
   onManageDisplay?: () => void;
@@ -104,7 +104,7 @@ export function ColumnMenu({
             onClose();
           }}
         >
-          <Icon name="database" /> Manage Database
+          <Icon name="database" /> Configure database
         </button>
       )}
       {onManageDisplay && (
@@ -118,7 +118,7 @@ export function ColumnMenu({
             onClose();
           }}
         >
-          <Icon name="layout-dashboard" /> Manage Display
+          <Icon name="layout-dashboard" /> Configure display
         </button>
       )}
       {onConfigureField && (

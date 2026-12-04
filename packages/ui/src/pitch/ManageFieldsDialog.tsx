@@ -2101,8 +2101,9 @@ function FieldRow({
       className={`group flex w-max min-w-full items-center gap-1.5 rounded-sm pr-2 pl-0.5 transition-opacity ${selected ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${drag?.dim ?? ''}`}
       style={height}
     >
-      {drag && (
-        <span className="flex w-5 shrink-0 justify-center">
+      {/* Every row keeps the grip's space, so names line up whether or not the row can be dragged. */}
+      <span className="flex w-5 shrink-0 justify-center">
+        {drag && (
           <button
             type="button"
             className="flex size-5 cursor-grab items-center justify-center rounded-sm text-fg-subtle hover:text-fg active:cursor-grabbing"
@@ -2112,8 +2113,8 @@ function FieldRow({
           >
             <Icon name="grip-vertical" size={14} />
           </button>
-        </span>
-      )}
+        )}
+      </span>
       <span className="flex w-4 shrink-0 justify-center">
         {expand && (
           <button
