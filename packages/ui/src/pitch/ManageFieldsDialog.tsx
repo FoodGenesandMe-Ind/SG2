@@ -661,22 +661,20 @@ export function ManageFieldsDialog({
       };
     }
     if (section === 'gantt') {
-      const shownCodes = ['name', ...(views?.ganttShown ?? []).filter((code) => code !== 'name')];
+      const shownCodes = views?.ganttShown ?? [];
       return {
         places: [
           {
             id: 'gantt',
             title: 'Task columns to left of chart',
             order: shownCodes,
-            fixedFirst: 'name',
-            setOrder: (codes) => setView(() => ({ ganttShown: codes.filter((code) => code !== 'name') })),
+            setOrder: (codes) => setView(() => ({ ganttShown: codes })),
           },
         ],
         candidates: taskFields,
         isShown: (code) => shownCodes.includes(code),
         show: (code) => setView((current) => ({ ganttShown: [...current.ganttShown, code] })),
         hide: (code) => setView((current) => ({ ganttShown: current.ganttShown.filter((item) => item !== code) })),
-        locked: (code) => code === 'name',
         restId: 'gantt',
       };
     }
@@ -843,7 +841,7 @@ export function ManageFieldsDialog({
       if (configuringTasks) setTaskSelected(code);
       else (section === 'gantt' ? setGanttSelected : setSelected)(code);
     };
-    const showToggle: Placement = { checked: isShown, toggle: (code) => (isShown(code) ? hide(code) : show(code)), locked, lockedTitle: lockedTitle ?? 'The task name always shows on the gantt.' };
+    const showToggle: Placement = { checked: isShown, toggle: (code) => (isShown(code) ? hide(code) : show(code)), locked, lockedTitle };
     const row = (placeId: string, item: EffectiveField, extra?: Partial<Parameters<typeof FieldRow>[0]>): ReactNode => {
       const branch = item.related?.field === '';
       const opens = kind === 'display' && (branch || !!hopLink(item));
@@ -1144,7 +1142,7 @@ export function ManageFieldsDialog({
         <FieldHeading table="Task" field={current} />
         {displayDisplay(section, current)}
         <p className="text-sm text-fg-muted">
-          The gantt shows tasks, so its columns are Task fields{current.code === 'name' ? '; the task name always shows' : ''}.
+          The gantt shows tasks, so its columns are Task fields.
           Configure Task fields in Database (select Task) when Gantt is on, or from the Tasks page.
         </p>
       </>
@@ -2012,8 +2010,6 @@ interface ListPlace {
   title?: string;
   order: string[];
   setOrder: (codes: string[]) => void;
-  /** Always shown, first, and not dragged (the gantt's task name). */
-  fixedFirst?: string;
   /** Moves a field to the view's other place, revealed on hover. */
   move?: { label: string; run: (code: string) => void };
 }
@@ -2042,16 +2038,14 @@ function PlaceList({
   reorder?: boolean;
   renderRow: (item: EffectiveField, drag?: { start: (event: ReactPointerEvent<HTMLElement>) => void; props: Record<string, unknown>; dim: string }) => ReactNode;
 }) {
-  const movable = items.filter((item) => item.code !== place.fixedFirst).map((item) => item.code);
   const reorder = useReorder({
-    ids: canReorder ? movable : [],
-    onReorder: (codes) => place.setOrder(place.fixedFirst ? [place.fixedFirst, ...codes] : codes),
+    ids: canReorder ? items.map((item) => item.code) : [],
+    onReorder: place.setOrder,
   });
-  const list = items.filter((item) => item.code !== place.fixedFirst);
+  const list = items;
   return (
     <div role="group" aria-label={place.title ?? 'Shown'} className={first ? '' : 'mt-3 border-t border-line pt-2'}>
       {place.title && <p className="px-2 py-1 text-xs font-semibold text-fg-muted">{place.title}</p>}
-      {place.fixedFirst && items[0]?.code === place.fixedFirst && renderRow(items[0])}
       {canReorder ? (
         <div ref={reorder.listRef} className="relative flex flex-col">
           {reorder.indicator}

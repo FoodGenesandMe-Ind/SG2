@@ -1077,8 +1077,7 @@ export function Specimen({
             }
             onSummary={shotView ? () => openFields('view', menu.field, 'summary') : undefined}
             {...(() => {
-              const nameColumn = draft.view === 'gantt' ? (tableKind('Task', projectId)?.nameField ?? 'name') : kind.nameField;
-              if (menu.field === nameColumn) {
+              if (draft.view !== 'gantt' && menu.field === kind.nameField) {
                 return { hideBlocked: `${menu.label} names each row, so it always shows. Hide other columns instead.` };
               }
               if (draft.view === 'gantt') {
@@ -1308,7 +1307,7 @@ export function Specimen({
               kanbanBody: keep(views?.kanbanBody ?? layout.kanbanBody),
               wrap: views?.wrap ?? layout.wrap,
               gantt: views
-                ? { ...layout.gantt, shown: views.ganttShown, order: ['name', ...views.ganttShown.filter((code) => code !== 'name')], sort: views.ganttSort }
+                ? { ...layout.gantt, shown: views.ganttShown, order: views.ganttShown, sort: views.ganttSort }
                 : layout.gantt,
               enabledViews: views ? views.enabledViews : layout.enabledViews,
               cardThumb: views ? views.cardThumb : layout.cardThumb,

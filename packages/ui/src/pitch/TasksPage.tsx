@@ -187,7 +187,7 @@ export function taskBucket(task: Task, field: string, statusDisplay: StatusDispl
   return { key: String(raw), label: String(raw), detail: '', sort: String(raw).toLowerCase() };
 }
 
-/** Task columns to the left of the chart when a page has not chosen its own. The task name always shows, first. */
+/** Task columns to the left of the chart when a page has not chosen its own. */
 export const DEFAULT_GANTT_COLUMNS = ['name', 'assigneeId', 'status', 'todos'];
 
 const GANTT_WIDTH: Record<string, string> = { name: '12rem', assigneeId: '4.5rem', todos: '7rem', startDate: '6.5rem', dueDate: '6.5rem', bidDays: '4rem', loggedDays: '4.5rem' };
@@ -242,7 +242,7 @@ export function TasksGantt({
   const projectId = source[0]?.projectId ?? null;
   const taskFields = fields ?? fieldsOf('Task', projectId);
   const statusField = taskFields.find((field) => field.code === 'status') ?? { type: 'status' as const };
-  const shownCodes = ['name', ...(layout?.shown ?? DEFAULT_GANTT_COLUMNS).filter((code) => code !== 'name')];
+  const shownCodes = layout?.shown ?? DEFAULT_GANTT_COLUMNS;
   const hopFields = shownCodes.map((code) => relatedField(code, taskFields, projectId)).filter((field): field is EffectiveField => !!field);
   const rowsSource = source.map((task) => withRelatedValues(task, hopFields));
   const edit = useInlineEdit({ rootRef, shots: rowsSource as unknown as AnyRecord[], nameField: 'name', onEditRecord: onEditTask });

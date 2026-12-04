@@ -680,7 +680,7 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Us
 | Add / remove links (Link and Multiple links fields, to any table with records, e.g. Shot > Bids) | Edit the link field | `records.links.set` |
 | Open a linked record's detail page from a hyperlink (any table; same layout as Shot detail) | Read the linked table | `records.get` |
 | Go back to an earlier page through the navigation-path breadcrumbs (returns to the tab you left) | None (client navigation) | n/a |
-| Hide a column in this view from the column header menu (table and gantt; not the column that names each row) | None until saved; saving needs Configure pages | `pages.view.set_fields` |
+| Hide a column in this view from the column header menu (table and gantt; on the table, not the column that names each row; the gantt can hide its Task column) | None until saved; saving needs Configure pages | `pages.view.set_fields` |
 | Display or hide fields from the eye (after the last column header in Table and Gantt; end of the Totals bar in Cards, Thumbnails, Kanban), which opens Page > Configure > Display on that view's tab | Configure pages | `pages.view.set_fields` |
 | Open every linked record from a count hyperlink (gantt for Tasks, table otherwise) | Read the linked table | `records.related.list` |
 | Configure allowed link types (Notes/Issues/…) per project | Manage fields | `links.allowed_types.set` |

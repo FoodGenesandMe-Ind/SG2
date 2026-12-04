@@ -133,7 +133,7 @@ export interface GanttLayout {
   widths?: Record<string, number>;
   /** Pane width in pixels; absent = exactly as wide as its columns. */
   pane?: number;
-  /** Task columns the page shows to the left of the chart; the task name always shows. Read by the task gantt. */
+  /** Task columns the page shows to the left of the chart. Read by the task gantt. */
   shown?: string[];
   /** Order of the tasks, set by clicking a column header. Read by the task gantt. */
   sort?: GroupLevel[];
