@@ -11,7 +11,7 @@ import {
   type ListValue,
   type TableView,
 } from '@sgp/mock-data';
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useReorder } from './reorder';
 import { FlipList } from './FlipList';
 import { RulesBoard } from './FieldFormats';
@@ -24,9 +24,10 @@ import { isShotView, withViewDisplay } from './viewDisplay';
 import { FieldViewDisplayOptions, type DisplayDefaults, type DisplayDraft } from './DisplayOptions';
 import { fieldSystemName, FormulaEditor } from './formulaEditor';
 import { isNumberField } from './numberDisplay';
-import { linkTarget } from './relatedFields';
+import { fieldTypeLabel } from './fieldTypeLabel';
+import { hopChildren, hopLink, relatedField } from './relatedFields';
 import { LIST_TERM, StatusOptions } from './StatusConfig';
-import { defaultQuery, QueryOptions } from './queryFields';
+import { draftFromQuery, emptyQueryDraft, queryDraftHint, queryDraftReady, queryFromDraft, QuerySetup, type QueryDraft } from './querySetup';
 import { tableIcon } from './records';
 import { Icon } from './Icon';
 import { PaneResizeHandle, useThreePaneSplits } from './paneResize';
@@ -179,12 +180,12 @@ export function ManageFieldsDialog({
   canEditProject = false,
   projectLabel = 'project-wide',
   records = [],
+  projectId = null,
   initialSection = 'fields',
   viewPreview,
   onSave,
   onSaveTaskFields,
   onFormula,
-  relatedOf,
   onClose,
 }: {
   tableLabel: string;
@@ -239,6 +240,8 @@ export function ManageFieldsDialog({
   projectLabel?: string;
   /** Records rules are counted against. */
   records?: Array<Record<string, unknown>>;
+  /** The project whose field lists a hop opens. */
+  projectId?: string | null;
   /** The Configure tab to open on. */
   initialSection?: 'fields' | 'formats' | 'group' | 'data' | 'summary';
   /** Live page data for the Display WYSIWYG preview. Absent: preview shows a short note. */
@@ -252,8 +255,6 @@ export function ManageFieldsDialog({
   onSaveTaskFields?: (fields: DraftField[]) => void;
   /** A saved formula recalculates that column immediately. */
   onFormula?: (code: string, formula: Expr) => void;
-  /** The fields of the record a link points to, to show through it (Project > Created by). Absent: links do not open. */
-  relatedOf?: (link: EffectiveField) => EffectiveField[];
   onClose: () => void;
 }) {
   const [draftFields, setDraftFields] = useState<EffectiveField[]>(() => fields.map((field) => ({ ...field })));
@@ -285,6 +286,11 @@ export function ManageFieldsDialog({
   // Display view panes: field list and field settings as shares of the row (preview takes the rest). Default 25% / 25% / 50%.
   const [displaySplits, setDisplaySplits] = useState({ left: 0.25, mid: 0.25 });
   const displayRowRef = useRef<HTMLDivElement>(null);
+  const displayListRef = useRef<HTMLDivElement>(null);
+  const dataListRef = useRef<HTMLDivElement>(null);
+  // A drag on a field-list divider keeps that width; until then the list widens to fit its fields.
+  const displayListUserSized = useRef(false);
+  const dataListUserSized = useRef(false);
   // Data tab: query | field list | field configuration. Default ~36% / 28% / 36%.
   const dataPanes = useThreePaneSplits({ left: 0.36, mid: 0.28 }, { left: 200, mid: 160, right: 220 });
   // Editing the queried table's display name (Data mid pane). System code does not change.
@@ -313,9 +319,52 @@ export function ManageFieldsDialog({
   const [creating, setCreating] = useState<FieldsSection | null>(null);
   // Links opened in the field list to show the fields of the record they point to.
   const [openLinks, setOpenLinks] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    if (displayListUserSized.current) return;
+    const list = displayListRef.current;
+    const row = displayRowRef.current;
+    if (!list || !row) return;
+    const rows = [...list.querySelectorAll<HTMLElement>('[data-flip]')];
+    if (rows.length === 0) return;
+    const listLeft = list.getBoundingClientRect().left;
+    const contentOf = (item: HTMLElement) => {
+      const kids = [...item.children] as HTMLElement[];
+      if (kids.length === 0) return 0;
+      return Math.max(...kids.map((kid) => kid.getBoundingClientRect().right)) - listLeft;
+    };
+    const content = Math.max(...rows.map(contentOf)) + 16;
+    const total = row.getBoundingClientRect().width;
+    if (total <= 0) return;
+    const current = displaySplits.left * total;
+    if (content <= current + 8) return;
+    const maxLeft = Math.max(160, total - displaySplits.mid * total - 240);
+    const next = Math.min(maxLeft, content) / total;
+    if (next > displaySplits.left + 0.01) setDisplaySplits((splits) => ({ ...splits, left: next }));
+  }, [openLinks, displaySplits, topTab]);
+  useLayoutEffect(() => {
+    if (dataListUserSized.current || topTab !== 'data') return;
+    const list = dataListRef.current;
+    const row = dataPanes.rowRef.current;
+    if (!list || !row) return;
+    const scroller = list.querySelector<HTMLElement>('[role="list"]') ?? list;
+    const buttons = [...scroller.querySelectorAll<HTMLElement>('button')];
+    if (buttons.length === 0) return;
+    const overflow = scroller.scrollWidth - scroller.clientWidth;
+    if (overflow <= 2) return;
+    const total = row.getBoundingClientRect().width;
+    if (total <= 0) return;
+    const current = dataPanes.splits.mid * total;
+    const maxMid = Math.max(160, total - dataPanes.splits.left * total - 220);
+    const next = Math.min(maxMid, current + overflow + 12) / total;
+    if (next > dataPanes.splits.mid + 0.01) dataPanes.setSplits({ left: dataPanes.splits.left, mid: next });
+  }, [topTab, dataPanes.splits, draftFields, dataPanes]);
   const [name, setName] = useState('');
   // No type until one is picked.
   const [type, setType] = useState<FieldType | ''>('');
+  /** A query being built in the new-field form. Empty until each part is chosen. */
+  const [createQuery, setCreateQuery] = useState<QueryDraft | null>(null);
+  /** Numbered query steps kept per field so Database shows them as left after create or edit. */
+  const [queryDrafts, setQueryDrafts] = useState<Record<string, QueryDraft>>({});
   // New List fields: their values, made in the create form.
   const [createOptions, setCreateOptions] = useState<ListValue[]>([]);
   const [createValues, setCreateValues] = useState<string[]>([]);
@@ -369,7 +418,7 @@ export function ManageFieldsDialog({
     onSaveTaskFields?.(next);
     setSavedTaskFields(next);
   };
-  /** An Edit field form with changes not yet updated; leaving it asks whether to keep them. */
+  /** A field form with changes not yet updated; leaving it asks whether to keep them. */
   const pendingEdit = useRef<PendingEdit | null>(null);
   const [leaveAsk, setLeaveAsk] = useState<{ edit: PendingEdit; then: () => void } | null>(null);
   const replaying = useRef(false);
@@ -496,12 +545,15 @@ export function ManageFieldsDialog({
           ? 'Choose whether its values have icons first'
           : type === 'list' && createValues.length === 0
             ? 'Add at least one value first'
-            : null;
+            : type === 'query'
+              ? queryDraftHint(createQuery, projectId)
+              : null;
   const createReady = !createMissing;
   const resetCreate = () => {
     setCreating(null);
     setName('');
     setType('');
+    setCreateQuery(null);
     setCreateOptions([]);
     setCreateValues([]);
     setCreateIcons(undefined);
@@ -520,12 +572,13 @@ export function ManageFieldsDialog({
       ...(type === 'text' && createUnique ? { unique: createUnique } : {}),
       ...(type === 'calculated' ? { formula: binaryFormula('frameOut', 'subtract', 'frameIn', 'field') } : {}),
       ...(type === 'list' ? { options: createOptions, validValues: createValues, listIcons: createIcons } : {}),
-      ...(type === 'query' ? { query: defaultQuery(fieldTable() ?? '', null) } : {}),
+      ...(type === 'query' && createQuery ? { query: queryFromDraft(createQuery) } : {}),
       ...(isLinkType(type) ? { linkTo: linkTables } : {}),
     };
     const table = fieldTable();
     if (table) seedAccess(table, code);
     // Adding a field saves it at once; the dialog's other unsaved changes stay pending.
+    if (type === 'query' && createQuery) setQueryDrafts((all) => ({ ...all, [code]: createQuery }));
     if (dataSchemaTable === 'Task' && topTab === 'data') {
       setDraftTaskFields((all) => [...all, next]);
       persistTaskFields([...savedTaskFields, next]);
@@ -711,15 +764,14 @@ export function ManageFieldsDialog({
    * Display > Table: the table's own columns, plus fields of linked records. Card, Thumbnail, and Kanban have their
    * own tabs, so showing or hiding here changes only the table, the same as Hide column on a header.
    */
-  const relatedPool = relatedOf
-    ? draftFields
-        .filter((item) => !item.related && linkTarget(item))
-        .flatMap(relatedOf)
-        .filter((item) => !draftFields.some((own) => own.code === item.code))
-    : [];
+  const hopsFor = (owner: EffectiveField[], codes: Iterable<string>) =>
+    [...codes]
+      .filter((code) => code.includes('.'))
+      .map((code) => relatedField(code, owner, projectId))
+      .filter((field): field is EffectiveField => !!field);
   const recordPlaces = (): ReturnType<typeof placesFor> => ({
     ...placesFor('table'),
-    candidates: [...draftFields, ...relatedPool],
+    candidates: [...draftFields, ...hopsFor(draftFields, visible).filter((field) => !draftFields.some((own) => own.code === field.code))],
   });
 
   /** Display options for one field in the open view: wrap, status / number / date display. */
@@ -728,7 +780,7 @@ export function ManageFieldsDialog({
       <FieldViewDisplayOptions
         key={`${section}:${zoneId ?? ''}:${item.code}`}
         field={item}
-        fields={section === 'gantt' ? taskFields : [...draftFields, ...relatedPool]}
+        fields={section === 'gantt' ? [...taskFields, ...(item.related ? [item] : [])] : [...draftFields, ...(item.related ? [item] : [])]}
         view={section}
         place={zoneId && zoneId !== 'gantt' && zoneId !== 'pinned' ? (zoneId as WrapPlace) : section === 'thumb' && zoneId === 'pinned' ? 'thumbInside' : undefined}
         draft={views}
@@ -753,8 +805,11 @@ export function ManageFieldsDialog({
   const panes = (section: FieldsSection, kind: 'display' | 'schema' | 'data' = mode === 'view' ? 'display' : 'schema') => {
     // Display tabs configure one view at a time; Table still opens related fields through links.
     // Schema/Data use the Manage fields list (every table field); Display uses show/hide per view.
-    const { places, candidates, isShown, show, hide, locked, restId, pinned, lockedTitle } =
-      kind === 'display' && section === 'table' ? recordPlaces() : placesFor(section);
+    const base = kind === 'display' && section === 'table' ? recordPlaces() : placesFor(section);
+    const owner = section === 'gantt' ? taskFields : draftFields;
+    const extra = kind === 'display' ? hopsFor(owner, base.places.flatMap((place) => place.order)).filter((field) => !base.candidates.some((item) => item.code === field.code)) : [];
+    const candidates = [...base.candidates, ...extra];
+    const { places, isShown, show, hide, locked, restId, pinned, lockedTitle } = base;
     const placed = places.map((place) => ({
       place,
       items: place.order.map((code) => candidates.find((item) => item.code === code)).filter((item): item is EffectiveField => !!item),
@@ -789,20 +844,26 @@ export function ManageFieldsDialog({
       else (section === 'gantt' ? setGanttSelected : setSelected)(code);
     };
     const showToggle: Placement = { checked: isShown, toggle: (code) => (isShown(code) ? hide(code) : show(code)), locked, lockedTitle: lockedTitle ?? 'The task name always shows on the gantt.' };
-    const row = (placeId: string, item: EffectiveField, extra?: Partial<Parameters<typeof FieldRow>[0]>) => {
-      const opens = kind === 'display' && section === 'table' && !!relatedOf && !!linkTarget(item);
+    const row = (placeId: string, item: EffectiveField, extra?: Partial<Parameters<typeof FieldRow>[0]>): ReactNode => {
+      const branch = item.related?.field === '';
+      const opens = kind === 'display' && (branch || !!hopLink(item));
       const open = opens && openLinks.includes(item.code);
-      const shownThrough = opens ? candidates.filter((child) => child.related?.link === item.code && isShown(child.code)) : [];
+      const shownThrough = opens ? candidates.filter((child) => child.code.startsWith(`${item.code}.`) && isShown(child.code)) : [];
       const fieldRow = (
         <FieldRow
           key={item.code}
           field={item}
+          label={item.related?.fieldLabel || undefined}
           dot={
             shownThrough.length
-              ? `${shownThrough.length} ${shownThrough.length === 1 ? 'field' : 'fields'} of ${item.label} ${shownThrough.length === 1 ? 'is' : 'are'} shown through it: ${shownThrough.map((child) => child.related?.fieldLabel).join(', ')}.`
+              ? `${shownThrough.length} ${shownThrough.length === 1 ? 'field' : 'fields'} of ${item.label} ${shownThrough.length === 1 ? 'is' : 'are'} shown through it: ${shownThrough.map((child) => child.related?.fieldLabel || child.label).join(', ')}.`
               : undefined
           }
-          show={showToggle}
+          show={{
+            ...showToggle,
+            locked: (code) => branch || !!locked?.(code),
+            lockedTitle: branch ? 'Open this to pick a field. A table name is not itself a column.' : lockedTitle,
+          }}
           selected={selectedKey === `${placeId}:${item.code}` && creating !== section}
           onSelect={() => select(`${placeId}:${item.code}`)}
           expand={
@@ -814,21 +875,12 @@ export function ManageFieldsDialog({
         />
       );
       if (!open) return fieldRow;
-      const children = candidates.filter((child) => child.related?.link === item.code);
+      const children = hopChildren(item, projectId);
       return (
         <Fragment key={item.code}>
           {fieldRow}
           <div role="group" aria-label={`Fields of ${item.label}`} className="ml-5 border-l border-line pl-1">
-            {children.map((child) => (
-              <FieldRow
-                key={child.code}
-                field={child}
-                label={child.related?.fieldLabel}
-                show={showToggle}
-                selected={selectedKey === `${placeOf(child.code)}:${child.code}` && creating !== section}
-                onSelect={() => select(`${placeOf(child.code)}:${child.code}`)}
-              />
-            ))}
+            {children.map((child) => row(placeOf(child.code), child))}
             {children.length === 0 && <p className="px-2 py-1 text-xs text-fg-subtle">No fields to show from here.</p>}
           </div>
         </Fragment>
@@ -846,7 +898,7 @@ export function ManageFieldsDialog({
           <button
             key={item.code}
             role="listitem"
-            className={`flex w-full items-center gap-1.5 rounded-sm px-2 text-left text-sm whitespace-nowrap ${selectedCode === item.code && creating !== section ? 'bg-accent-subtle' : 'hover:bg-row-hover'}`}
+            className={`flex w-max min-w-full items-center gap-1.5 rounded-sm px-2 text-left text-sm whitespace-nowrap ${selectedCode === item.code && creating !== section ? 'bg-accent-subtle' : 'hover:bg-row-hover'}`}
             style={height}
             onClick={() => select(`table:${item.code}`)}
           >
@@ -858,13 +910,14 @@ export function ManageFieldsDialog({
             )}
             {item.code === 'locked' && <Icon name="lock" size={12} className="shrink-0 text-fg-subtle" />}
             {item.label}
+            <span className="text-xs text-fg-subtle">{fieldTypeLabel(item)}</span>
             <span className="ml-auto pl-3 font-mono text-xs text-fg-subtle">{fieldSystemName(item)}</span>
           </button>
         ))}
       </div>
     );
     const viewFieldList = (
-      <FlipList resetKey={`${kind}:${section}`} className="h-full overflow-y-auto overscroll-contain p-2">
+      <FlipList resetKey={`${kind}:${section}`} className="h-full overflow-auto overscroll-contain p-2">
         <p className="flex items-center gap-1.5 py-1 pr-2 pl-0.5 text-xs text-fg-subtle">
           <span className="w-5 shrink-0" />
           <span className="w-4 shrink-0" />
@@ -915,6 +968,7 @@ export function ManageFieldsDialog({
               const nextType = event.target.value as FieldType;
               setType(nextType);
               if (!isLinkType(nextType)) setLinkTables([]);
+              setCreateQuery(nextType === 'query' ? emptyQueryDraft() : null);
             }}
           >
             <option value="" disabled>
@@ -966,18 +1020,34 @@ export function ManageFieldsDialog({
           />
         )}
         {type === 'calculated' && <p className="text-sm text-fg-muted">A calculated field starts as Cut out − Cut in. You can change that after adding it.</p>}
-        {type === 'query' && (
-          <p className="text-sm text-fg-muted">A query field sums up records linked to each {noun}, for example the share of its tasks that are approved. It starts as a count; you can change that after adding it.</p>
+        {type === 'query' && name.trim() && createQuery && (
+          <QuerySetup
+            ownerTable={fieldTable() ?? ''}
+            projectId={projectId}
+            ownerFields={dataSchemaTable === 'Task' && topTab === 'data' ? draftTaskFields : draftFields}
+            draft={createQuery}
+            onChange={setCreateQuery}
+          />
         )}
-        <button
-          className={`self-start rounded-md px-3 text-sm font-medium text-fg-inverse ${createReady ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
-          style={height}
-          disabled={!createReady}
-          title={createMissing ?? `Add ${name.trim()}`}
-          onClick={addField}
-        >
-          Add field
-        </button>
+        {type === 'query' ? (
+          queryDraftReady(createQuery, projectId) && name.trim() ? (
+            <button className="self-start rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover" style={height} title={`Add ${name.trim()}`} onClick={addField}>
+              Add field
+            </button>
+          ) : (
+            <p className="text-sm text-fg-muted">{!name.trim() ? 'Type a name for the field first.' : queryDraftHint(createQuery, projectId)}</p>
+          )
+        ) : (
+          <button
+            className={`self-start rounded-md px-3 text-sm font-medium text-fg-inverse ${createReady ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+            style={height}
+            disabled={!createReady}
+            title={createMissing ?? `Add ${name.trim()}`}
+            onClick={addField}
+          >
+            Add field
+          </button>
+        )}
       </>
     );
     const configDetail = creating === section ? (
@@ -995,7 +1065,10 @@ export function ManageFieldsDialog({
             hasData={configuringTasks ? (taskHasData?.(schemaField.code) ?? false) : (hasData?.(schemaField.code) ?? false)}
             onPatch={(change) => updateField(schemaField.code, change)}
             onPending={trackPending}
+            onQueryBuilt={(draft) => setQueryDrafts((all) => ({ ...all, [schemaField.code]: draft }))}
             linkCount={(linked) => (configuringTasks ? taskLinkCount : linkCount)?.(schemaField.code, linked) ?? 0}
+            projectId={projectId}
+            ownerFields={schemaFields}
             usage={
               configuringTasks
                 ? taskUsage && ((value) => taskUsage(schemaField.code, value))
@@ -1030,6 +1103,17 @@ export function ManageFieldsDialog({
             onPatch={(change) => patch(schemaField.code, change)}
             onFormula={onFormula}
             onDelete={canManage && !schemaField.system ? () => removeField(schemaField.code) : undefined}
+            queryDraft={
+              schemaField.type === 'query'
+                ? (queryDrafts[schemaField.code] ?? (schemaField.query ? draftFromQuery(schemaField.query) : emptyQueryDraft()))
+                : undefined
+            }
+            onQueryDraft={
+              schemaField.type === 'query'
+                ? (draft) => setQueryDrafts((all) => ({ ...all, [schemaField.code]: draft }))
+                : undefined
+            }
+            projectId={projectId}
             permissions={(() => {
               const table = configuringTasks ? 'Task' : views?.queryTable;
               if (!table) return undefined;
@@ -1061,7 +1145,7 @@ export function ManageFieldsDialog({
         {displayDisplay(section, current)}
         <p className="text-sm text-fg-muted">
           The gantt shows tasks, so its columns are Task fields{current.code === 'name' ? '; the task name always shows' : ''}.
-          Configure Task fields in Data (select Task) when Gantt is on, or from the Tasks page.
+          Configure Task fields in Database (select Task) when Gantt is on, or from the Tasks page.
         </p>
       </>
     ) : current?.related ? (
@@ -1082,7 +1166,7 @@ export function ManageFieldsDialog({
           disabled={!canManage || (section === 'gantt' && !configuringTasks)}
           title={
             section === 'gantt' && !configuringTasks
-              ? 'Gantt columns are Task fields. Add Task fields in Data (select Task) or from the Tasks page.'
+              ? 'Gantt columns are Task fields. Add Task fields in Database (select Task) or from the Tasks page.'
               : canManage
                 ? configuringTasks
                   ? 'Add a field to the Task table'
@@ -1331,14 +1415,20 @@ export function ManageFieldsDialog({
                   </>
                 );
               })()}
-              <div className="min-h-0 flex-1">{fieldList}</div>
+              <div ref={dataListRef} className="min-h-0 flex-1 overflow-auto">{fieldList}</div>
               {createFieldFooter}
             </div>
             <PaneResizeHandle
               label="Resize the field list"
               title="Drag to resize the field list, double-click to reset"
-              onPointerDown={(event) => dataPanes.startResize('mid', event)}
-              onDoubleClick={() => dataPanes.setSplits({ left: dataPanes.splits.left, mid: dataPanes.defaults.mid })}
+              onPointerDown={(event) => {
+                dataListUserSized.current = true;
+                dataPanes.startResize('mid', event);
+              }}
+              onDoubleClick={() => {
+                dataListUserSized.current = false;
+                dataPanes.setSplits({ left: dataPanes.splits.left, mid: dataPanes.defaults.mid });
+              }}
             />
           </div>
           <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain p-4" aria-label="Field configuration">
@@ -1359,6 +1449,7 @@ export function ManageFieldsDialog({
         const startX = event.clientX;
         const left0 = displaySplits.left;
         const mid0 = displaySplits.mid;
+        if (which === 'left') displayListUserSized.current = true;
         const minLeft = 160 / total;
         const minMid = 160 / total;
         const minPreview = 240 / total;
@@ -1388,14 +1479,17 @@ export function ManageFieldsDialog({
           style={{ gridTemplateColumns: `minmax(0, ${displaySplits.left}fr) minmax(0, ${displaySplits.mid}fr) minmax(0, ${previewShare}fr)` }}
         >
           <div className="relative min-h-0 border-r border-line" aria-label="Fields in this view">
-            <div className="absolute inset-0 flex flex-col">
+            <div ref={displayListRef} className="absolute inset-0 flex flex-col overflow-auto">
               <div className="min-h-0 flex-1">{fieldList}</div>
             </div>
             <PaneResizeHandle
               label="Resize the field list"
               title="Drag to resize the field list, double-click to reset"
               onPointerDown={(event) => startDisplayResize('left', event)}
-              onDoubleClick={() => setDisplaySplits({ left: 0.25, mid: displaySplits.mid })}
+              onDoubleClick={() => {
+                displayListUserSized.current = false;
+                setDisplaySplits({ left: 0.25, mid: displaySplits.mid });
+              }}
             />
           </div>
           <div className="relative min-h-0 border-r border-line" aria-label="Display options">
@@ -1421,6 +1515,8 @@ export function ManageFieldsDialog({
                       fields={ganttGroupFields}
                       sort={views.ganttSort}
                       sortFields={ganttSortFields}
+                      hopFields={taskFields}
+                      projectId={projectId}
                       note="The gantt shows the tasks of these records, so it groups and sorts tasks."
                       onChange={(taskGrouping, ganttSort) => setView(() => ({ taskGrouping, ganttSort }))}
                     />
@@ -1431,6 +1527,8 @@ export function ManageFieldsDialog({
                     fields={groupFields}
                     sort={views.viewDisplay[section]?.sort ?? displayDefaults.sort ?? []}
                     sortFields={sortFields}
+                    hopFields={draftFields}
+                    projectId={projectId}
                     note={
                       section === 'kanban'
                         ? 'Kanban keeps its column field from the board; grouping nests cards inside each column. Card order in a column is still set by dragging.'
@@ -1463,11 +1561,12 @@ export function ManageFieldsDialog({
                   ...views.thumbBelow,
                   ...views.kanbanHeader,
                   ...views.kanbanBody,
+                  ...views.ganttShown,
                 ]);
-                const relatedShown = relatedPool.filter((field) => shownCodes.has(field.code));
+                const relatedShown = hopsFor(section === 'gantt' ? taskFields : draftFields, shownCodes);
                 const previewFields =
                   section === 'gantt'
-                    ? taskFields
+                    ? [...taskFields, ...relatedShown.filter((field) => !taskFields.some((ownField) => ownField.code === field.code))]
                     : [...draftFields, ...relatedShown.filter((field) => !draftFields.some((ownField) => ownField.code === field.code))];
                 return (
                   <div className="min-h-0 flex-1 overflow-hidden">
@@ -1522,7 +1621,7 @@ export function ManageFieldsDialog({
     return (
       <div className="flex h-[32rem] min-h-0 overflow-hidden">
         <div
-          className="relative min-h-0 w-64 min-w-[14rem] max-w-[50%] shrink-0 self-stretch border-r border-line"
+          className="relative flex min-h-0 w-max min-w-[14rem] max-w-[50%] shrink-0 flex-col self-stretch border-r border-line"
           style={paneWidth ? { width: paneWidth } : undefined}
         >
           <span
@@ -1552,10 +1651,8 @@ export function ManageFieldsDialog({
           >
             <span className="h-full w-0.5 bg-transparent group-hover/divider:bg-accent" />
           </span>
-          <div className="absolute inset-0 flex flex-col">
-            <div className="min-h-0 flex-1">{fieldList}</div>
-            {createFieldFooter}
-          </div>
+          <div className="min-h-0 flex-1 overflow-auto">{fieldList}</div>
+          {createFieldFooter}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">{fieldDetail}</div>
       </div>
@@ -1687,7 +1784,7 @@ export function ManageFieldsDialog({
             <div role="tablist" aria-label="Configure" className="flex shrink-0 gap-1">
               {(
                 [
-                  ['data', 'Data', 'database', 'page query and field configuration for the whole table'],
+                  ['data', 'Database', 'database', 'page query and field configuration for the whole table'],
                   ['display', 'Display', 'layout-dashboard', 'how each view shows records'],
                   ['formats', 'Conditional formatting', 'palette', 'rules that color cells and rows by their values'],
                 ] as const
@@ -1711,7 +1808,7 @@ export function ManageFieldsDialog({
               role="tabpanel"
               aria-label={
                 topTab === 'data'
-                  ? 'Data: query and field configuration'
+                  ? 'Database: query and field configuration'
                   : topTab === 'formats'
                     ? 'Conditional formatting'
                     : `${SECTION_LABEL[activeDisplay]} display`
@@ -1730,6 +1827,7 @@ export function ManageFieldsDialog({
                     columns={draftFields.filter((item) => item.type !== 'media')}
                     records={records}
                     noun={`${noun}s`}
+                    projectId={projectId}
                     enabled={enabled}
                     onPageRules={(formats) => setView(() => ({ formats }))}
                     onProjectRules={(projectFormats) => setView(() => ({ projectFormats }))}
@@ -1837,7 +1935,7 @@ export function ManageFieldsDialog({
             {!dirty
               ? 'No unsaved changes.'
               : mode === 'view'
-                ? 'Unsaved changes. Save keeps them on this page; field configuration in Data also changes the table for everyone.'
+                ? 'Unsaved changes. Save keeps them on this page; field configuration in Database also changes the table for everyone.'
                 : 'Unsaved changes. A formula, a status list, or a uniqueness rule changes the table for everyone.'}
           </span>
           <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onClose}>
@@ -1858,10 +1956,10 @@ export function ManageFieldsDialog({
   );
 }
 
-/** An Edit field form left with changes not yet updated. */
+/** A field form left with changes not yet updated. */
 type PendingEdit = { label: string; changes: string[]; keep: () => void; discard: () => void };
 
-/** Asks whether to keep the changes in an Edit field form that is being left. Escape goes back to the form. */
+/** Asks whether to keep the changes in a field form that is being left. Escape goes back to the form. */
 function LeaveFieldAsk({ edit, onAnswer, onStay }: { edit: PendingEdit; onAnswer: (keep: boolean) => void; onStay: () => void }) {
   return (
     <div data-leave-ask className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/70 p-4" role="presentation" onClick={onStay}>
@@ -2000,7 +2098,7 @@ function FieldRow({
     <div
       {...drag?.props}
       data-flip={field.code}
-      className={`group flex items-center gap-1.5 rounded-sm pr-2 pl-0.5 transition-opacity ${selected ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${drag?.dim ?? ''}`}
+      className={`group flex w-max min-w-full items-center gap-1.5 rounded-sm pr-2 pl-0.5 transition-opacity ${selected ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${drag?.dim ?? ''}`}
       style={height}
     >
       {drag && (
@@ -2047,7 +2145,7 @@ function FieldRow({
           className="accent-[var(--sgp-color-accent)] disabled:pointer-events-none disabled:opacity-50"
         />
       </span>
-      <button className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pr-2 text-left text-sm whitespace-nowrap" onClick={onSelect}>
+      <button className="flex shrink-0 items-center gap-1.5 self-stretch pr-2 text-left text-sm whitespace-nowrap" onClick={onSelect}>
         {field.type === 'calculated' && (
           <span title="Calculated field: its value comes from a formula" className="flex shrink-0">
             <Icon name="square-function" size={12} className="text-fg-subtle" />
@@ -2064,6 +2162,7 @@ function FieldRow({
           </span>
         )}
         <span>{label ?? field.label}</span>
+        {field.related?.field !== '' && <span className="text-xs text-fg-subtle">{fieldTypeLabel(field)}</span>}
         {dot && (
           <span className="flex shrink-0 p-1" title={dot}>
             <span className="size-1.5 rounded-full bg-accent" />
@@ -2328,10 +2427,9 @@ function LinkTablePickers({
 }
 
 /**
- * A custom field's heading, plain until Edit field: then its name, type, and linked tables. Update field (or Enter)
- * saves the change at once with the green flash, and is lit only once something changed; Escape cancels. When the
- * field holds values, Update field asks first and says what happens to them. Leaving the form with changes reports
- * them through onPending so the dialog can ask whether to keep them.
+ * A custom field's name, type, and linked tables, always open in Database. Update field (or Enter) saves at once
+ * with the green flash, and is lit only once something changed; Escape resets. When the field holds values, Update
+ * field asks first. Leaving with changes reports them through onPending so the dialog can ask whether to keep them.
  */
 function CustomFieldEditor({
   table,
@@ -2342,8 +2440,11 @@ function CustomFieldEditor({
   fixedType,
   onPatch,
   onPending,
+  onQueryBuilt,
   linkCount,
   usage,
+  projectId = null,
+  ownerFields = [],
 }: {
   table?: string;
   /** System code of the table the field is on, for a new query field's starting point. */
@@ -2355,12 +2456,16 @@ function CustomFieldEditor({
   fixedType?: string;
   onPatch: (change: Partial<DraftField>) => void;
   onPending?: (edit: PendingEdit | null) => void;
+  /** Keeps numbered query steps when the type becomes Query. */
+  onQueryBuilt?: (draft: QueryDraft) => void;
   /** Links the field holds to records in a table. */
   linkCount?: (table: string) => number;
   /** How many records hold a List value, for its values in order. */
   usage?: (value: string) => number;
+  projectId?: string | null;
+  /** Fields of the table this field is on, so a new query can point at This record. */
+  ownerFields?: EffectiveField[];
 }) {
-  const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState(field.label);
   const [type, setType] = useState<FieldType>(field.type);
   const [linkTo, setLinkTo] = useState<string[]>(field.linkTo ?? []);
@@ -2369,8 +2474,23 @@ function CustomFieldEditor({
   const [listValues, setListValues] = useState<string[]>(field.type === 'list' ? (field.validValues ?? []) : []);
   const [listMoves, setListMoves] = useState<Record<string, string>>(field.statusReplacements ?? {});
   const [listIcons, setListIcons] = useState<boolean | undefined>(field.listIcons);
+  const [queryDraft, setQueryDraft] = useState<QueryDraft>(emptyQueryDraft);
   const [confirming, setConfirming] = useState(false);
   const [flash, setFlash] = useState(0);
+  const reset = () => {
+    setLabel(field.label);
+    setType(field.type);
+    setLinkTo(field.linkTo ?? []);
+    setListOptions(field.options ?? []);
+    setListValues(field.type === 'list' ? (field.validValues ?? []) : []);
+    setListMoves(field.statusReplacements ?? {});
+    setListIcons(field.listIcons);
+    setQueryDraft(emptyQueryDraft());
+    setConfirming(false);
+  };
+  useEffect(() => {
+    reset();
+  }, [field.code]);
   const before = field.linkTo ?? [];
   const nameChanged = label.trim() !== field.label;
   const typeChanged = type !== field.type;
@@ -2382,24 +2502,14 @@ function CustomFieldEditor({
       JSON.stringify(listOptions) !== JSON.stringify(field.options ?? []) ||
       JSON.stringify(listMoves) !== JSON.stringify(field.statusReplacements ?? {}) ||
       listIcons !== field.listIcons);
+  const buildingQuery = type === 'query' && field.type !== 'query';
   const ready =
-    !!label.trim() && (!isLinkType(type) || linkTo.length > 0) && (type !== 'list' || (listIcons !== undefined && listValues.length > 0));
+    !!label.trim() &&
+    (!isLinkType(type) || linkTo.length > 0) &&
+    (type !== 'list' || (listIcons !== undefined && listValues.length > 0)) &&
+    (!buildingQuery || queryDraftReady(queryDraft, projectId));
   const changed = nameChanged || typeChanged || tablesChanged || valuesChanged;
-  const open = () => {
-    setLabel(field.label);
-    setType(field.type);
-    setLinkTo(field.linkTo ?? []);
-    setListOptions(field.options ?? []);
-    setListValues(field.type === 'list' ? (field.validValues ?? []) : []);
-    setListMoves(field.statusReplacements ?? {});
-    setListIcons(field.listIcons);
-    setConfirming(false);
-    setEditing(true);
-  };
-  const cancel = () => {
-    setEditing(false);
-    setConfirming(false);
-  };
+  const cancel = () => reset();
   const commit = () => {
     onPatch({
       label: label.trim(),
@@ -2414,7 +2524,7 @@ function CustomFieldEditor({
             listIcons: undefined,
             statusReplacements: undefined,
             formula: type === 'calculated' ? binaryFormula('frameOut', 'subtract', 'frameIn', 'field') : undefined,
-            query: type === 'query' ? defaultQuery(ownerTable ?? table ?? '', null) : undefined,
+            query: type === 'query' ? (field.type === 'query' ? field.query : queryFromDraft(queryDraft)) : undefined,
           }
         : {}),
       ...(type === 'list'
@@ -2422,7 +2532,7 @@ function CustomFieldEditor({
         : {}),
       ...(hasData && typeChanged ? { valuesReset: 'all' as const } : hasData && tablesChanged ? { valuesReset: field.valuesReset ?? ('links' as const) } : {}),
     });
-    setEditing(false);
+    if (buildingQuery) onQueryBuilt?.(queryDraft);
     setConfirming(false);
     setFlash((n) => n + 1);
   };
@@ -2497,7 +2607,7 @@ function CustomFieldEditor({
     hasData && (typeChanged || tablesChanged) && warning,
   ].filter((item): item is string => !!item);
   useEffect(() => {
-    onPending?.(editing && changed && ready ? { label: field.label, changes, keep: commit, discard: cancel } : null);
+    onPending?.(changed && ready ? { label: field.label, changes, keep: commit, discard: cancel } : null);
   });
   useEffect(() => () => onPending?.(null), []);
   const onKeyDown = (event: ReactKeyboardEvent) => {
@@ -2514,30 +2624,8 @@ function CustomFieldEditor({
 
   return (
     <div className="flex flex-col gap-3">
-      <FieldHeading
-        table={table}
-        field={field}
-        noun={noun}
-        flash={flash}
-        action={
-          !editing && (
-            <button
-              type="button"
-              className="text-sm text-accent hover:underline"
-              title={
-                fixedType
-                  ? `Edit the name of ${field.label}`
-                  : `Edit ${field.label}: its name, its type, and the tables it links to.${hasData ? ' It has values, so you are asked before anything changes.' : ''}`
-              }
-              onClick={open}
-            >
-              {fixedType ? `Edit ${fixedType} name` : 'Edit field'}
-            </button>
-          )
-        }
-      />
-      {editing && (
-        <div className="flex flex-col gap-3 rounded-md border border-line p-3" role="group" aria-label={`Edit ${field.label}`} onKeyDown={onKeyDown}>
+      <FieldHeading table={table} field={field} noun={noun} flash={flash} />
+      <div className="flex flex-col gap-3 rounded-md border border-line p-3" role="group" aria-label={`Configure ${field.label}`} onKeyDown={onKeyDown}>
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-fg-muted">Name</span>
             <input
@@ -2545,9 +2633,7 @@ function CustomFieldEditor({
               style={height}
               value={label}
               aria-label="Field name"
-              title="Type the new field name. Press Enter to update the field, or Escape to cancel."
-              autoFocus
-              onFocus={(event) => event.currentTarget.select()}
+              title="Type the new field name. Press Enter to update the field, or Escape to reset."
               onChange={(event) => setLabel(event.target.value)}
             />
           </label>
@@ -2563,6 +2649,7 @@ function CustomFieldEditor({
                 onChange={(event) => {
                   const next = event.target.value as FieldType;
                   setType(next);
+                  if (next === 'query' && field.type !== 'query') setQueryDraft(emptyQueryDraft());
                   if (!isLinkType(next)) setLinkTo([]);
                   else if (next === field.type) setLinkTo(field.linkTo ?? []);
                   }}
@@ -2626,6 +2713,9 @@ function CustomFieldEditor({
               />
             </div>
           )}
+          {buildingQuery && label.trim() && (
+            <QuerySetup ownerTable={ownerTable ?? table ?? ''} projectId={projectId} ownerFields={ownerFields} draft={queryDraft} onChange={setQueryDraft} />
+          )}
           {confirming ? (
             <div className={`flex flex-col gap-2 rounded-md border p-3 ${destructive ? 'border-danger' : 'border-line-strong'}`} role="alert">
               <p className="text-sm">{warning}</p>
@@ -2661,8 +2751,10 @@ function CustomFieldEditor({
                 title={
                   !label.trim()
                     ? 'Type a name for the field first'
-                    : !ready
-                      ? type === 'list'
+                  : !ready
+                    ? buildingQuery
+                      ? queryDraftHint(queryDraft, projectId)
+                      : type === 'list'
                         ? listIcons === undefined
                           ? 'Choose whether its values have icons first'
                           : 'Add at least one value first'
@@ -2675,13 +2767,12 @@ function CustomFieldEditor({
               >
                 Update field
               </button>
-              <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title="Cancel (Escape)" onClick={cancel}>
-                Cancel
+              <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title="Reset without saving (Escape)" onClick={cancel}>
+                Reset
               </button>
             </div>
           )}
-        </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -2711,6 +2802,9 @@ function FieldConfig({
   onDelete,
   permissions,
   valuesInEditor = false,
+  queryDraft,
+  onQueryDraft,
+  projectId = null,
 }: {
   /** Off when the field's name already heads the pane. */
   heading?: boolean;
@@ -2729,8 +2823,12 @@ function FieldConfig({
   onDelete?: () => void;
   /** Per-permission access to this field. Absent: a note points to where it is set. */
   permissions?: Omit<Parameters<typeof FieldPermissions>[0], 'field'>;
-  /** A custom List field's values are edited in Edit field with its name and type, not here. */
+  /** A custom List field's values are edited with its name and type above, not here. */
   valuesInEditor?: boolean;
+  /** Numbered query steps for this field, when it is a query. */
+  queryDraft?: QueryDraft;
+  onQueryDraft?: (draft: QueryDraft) => void;
+  projectId?: string | null;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -2779,16 +2877,23 @@ function FieldConfig({
       {field.system && isLinkType(field.type) && (field.linkToAll ?? field.linkTo ?? []).length > 1 && (
         <ProjectLinkTables field={field} canManage={canManage} onChange={(linkTo, linkToAll) => onPatch({ linkTo, linkToAll })} />
       )}
-      {field.type === 'query' && field.query && ownerTable && (
-        <QueryOptions
-          table={ownerTable}
-          fields={fields}
-          label={field.label}
-          query={field.query}
-          canManage={canManage}
-          disabledReason="Changing what a query field reads needs permission to manage the schema"
-          onChange={(query) => onPatch({ query })}
-        />
+      {field.type === 'query' && ownerTable && queryDraft && onQueryDraft && (
+        canManage ? (
+          <QuerySetup
+            ownerTable={ownerTable}
+            projectId={projectId}
+            ownerFields={fields}
+            draft={queryDraft}
+            onChange={(draft) => {
+              onQueryDraft(draft);
+              if (!queryDraftReady(draft, projectId)) return;
+              const built = queryFromDraft(draft);
+              onPatch({ query: { ...field.query, ...built } });
+            }}
+          />
+        ) : (
+          <p className="text-sm text-fg-muted">Changing what a query field reads needs permission to manage the schema.</p>
+        )
       )}
       {field.code === 'locked' && (
         <p className="text-sm text-fg-muted">
@@ -2801,7 +2906,7 @@ function FieldConfig({
       {permissions && field.code !== 'locked' ? (
         <FieldPermissions field={field} {...permissions} />
       ) : (
-        <p className="text-sm text-fg-muted">Who can see and edit {field.label} is set in View &gt; Configure &gt; Data, or on the Permissions page.</p>
+        <p className="text-sm text-fg-muted">Who can see and edit {field.label} is set in Page &gt; Configure &gt; Database, or on the Permissions page.</p>
       )}
       {onDelete && <DeleteField label={field.label} hasData={hasData} onDelete={onDelete} />}
     </div>
@@ -2948,6 +3053,7 @@ export function ConfigureFieldDialog({
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<DraftField>(field);
+  const [queryDraft, setQueryDraft] = useState<QueryDraft>(() => (field.query ? draftFromQuery(field.query) : emptyQueryDraft()));
   const formulaKey = JSON.stringify(field.formula ?? null);
   const storedUnique = field.unique;
   const displayKey = JSON.stringify(field.display ?? null);
@@ -2995,6 +3101,8 @@ export function ConfigureFieldDialog({
             hasData={hasData}
             usage={usage}
             noun={noun}
+            queryDraft={draft.type === 'query' ? queryDraft : undefined}
+            onQueryDraft={draft.type === 'query' ? setQueryDraft : undefined}
             onPatch={(change) => {
               // Functional, since one action can patch twice (removing a value and deleting it).
               setDraft((current) => ({ ...current, ...change }));

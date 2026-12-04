@@ -247,13 +247,63 @@ const catalog: TableDef[] = [
         code: 'assetStatus',
         label: 'Asset status',
         type: 'query',
-        query: { via: ['assetIds'], field: 'status', summary: 'breakdown', detailFields: ['status'] },
+        query: {
+          table: 'Asset',
+          filterGroups: [{ id: 'fg-assets', match: 'all', filters: [{ field: 'id', op: 'in', value: { token: 'this_record', field: 'assetIds' } }] }],
+          show: { kind: 'summary', field: 'status', summary: 'breakdown' },
+          detailFields: ['status'],
+        },
       },
       {
         code: 'stageApproved',
         label: 'Tasks approved by Stage',
         type: 'query',
-        query: { via: ['Task.entityId'], field: 'status', summary: 'percentage', value: 'apr', splitBy: 'stage', detailFields: ['status', 'assigneeId'] },
+        query: {
+          table: 'Task',
+          filterGroups: [{ id: 'fg-tasks', match: 'all', filters: [{ field: 'entityId', op: 'is', value: { token: 'this_record' } }] }],
+          show: { kind: 'summary', field: 'status', summary: 'percentage', value: 'apr' },
+          splitBy: 'stage',
+          detailFields: ['status', 'assigneeId'],
+        },
+      },
+      {
+        code: 'animationDept',
+        label: 'Animation Dept',
+        type: 'query',
+        query: {
+          table: 'Task',
+          filterGroups: [
+            {
+              id: 'fg-anim',
+              match: 'all',
+              filters: [
+                { field: 'entityId', op: 'is', value: { token: 'this_record' } },
+                { field: 'stage', op: 'is', value: 'animation' },
+              ],
+            },
+          ],
+          show: { kind: 'summary', field: 'status', summary: 'breakdown' },
+          detailFields: ['status', 'assigneeId'],
+        },
+      },
+      {
+        code: 'latestApproved',
+        label: 'Latest approved version',
+        type: 'query',
+        query: {
+          table: 'Version',
+          filterGroups: [
+            {
+              id: 'fg-latest',
+              match: 'all',
+              filters: [
+                { field: 'taskId.entityId', op: 'is', value: { token: 'this_record' } },
+                { field: 'status', op: 'is', value: 'apr' },
+              ],
+            },
+          ],
+          show: { kind: 'one_record', sort: [{ field: 'submittedAt', direction: 'desc' }] },
+        },
       },
       { code: 'cameraRoll', label: 'Camera roll', type: 'text' },
     ],

@@ -16,7 +16,7 @@ isProject: false
 
 # All app actions
 
-Living catalog of **every** product action a **User**, **API** client, or **Agent** can attempt. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [architecture.md](architecture.md), [api_plan.md](api_plan.md), [roadmap.md](roadmap.md), Storybook → Studio neutral → **Permissions** (`packages/ui/src/pitch/RoleEditor.tsx`, `roles.ts`).
+Living catalog of **every** product action a **User**, **API** client, or **Agent** can attempt. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [architecture.md](architecture.md), [api_plan.md](api_plan.md), [roadmap.md](../roadmap.md), Storybook → Studio neutral → **Permissions** (`packages/ui/src/pitch/RoleEditor.tsx`, `roles.ts`).
 
 This file is the source of truth for:
 
@@ -231,7 +231,7 @@ Example Agent ask: “Disable the Card view on this page?” → `pages.views.en
 
 ### Configure pages (View → Configure)
 
-Covers Data, Display, Conditional formatting tabs (Storybook).
+Covers Database, Display, Conditional formatting tabs (Storybook).
 
 | Action | Gate | Tool |
 | --- | --- | --- |
@@ -239,7 +239,7 @@ Covers Data, Display, Conditional formatting tabs (Storybook).
 | Rename page (Keep / Escape / green flash) | Same | `pages.rename` |
 | Edit PageQuery (filters, match all/any, tokens) | Same | `pages.query.set` |
 | Show Query (API) JSON (copy; Ctrl/Cmd+A selects JSON) | Same | `pages.query.export_json` |
-| Select Shot \| Task in Data (manage Task fields when Gantt on) | Configure pages; Gantt enabled | `pages.data.select_table` |
+| Select Shot \| Task in Database (manage Task fields when Gantt on) | Configure pages; Gantt enabled | `pages.data.select_table` |
 | Rename table display name | Manage fields / schema | `schema.table.rename_label` |
 | Enable / disable views (Table, Card, Thumbnail, Kanban, Gantt) | Configure pages | `pages.views.enable` |
 | Per-view field show/hide and order | Configure pages | `pages.view.set_fields` |
@@ -347,18 +347,18 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | Action | Gate | Tool |
 | --- | --- | --- |
 | List fields (effective + layers) | Read schema or Manage fields | `schema.fields.list` |
-| Open a field's configuration from its column header (Page > Configure > Data, field selected; Task fields from the gantt open with Task selected) | Read schema or Manage fields | UI only (no tool) |
-| Create custom field (saved as soon as it is added; needs a name, a type, and what the type requires, such as a List's first value; including a Link or Multiple links to one table or any number of tables; a Link to several holds one record from any of them) | Manage fields | `schema.fields.create` |
+| Open a field's configuration from its column header (Page > Configure > Database, field selected; Task fields from the gantt open with Task selected) | Read schema or Manage fields | UI only (no tool) |
+| Create custom field (saved as soon as it is added; needs a name, a type, and what the type requires, such as a List's first value; a Query is built one step at a time — the table, a finished filter, and what it shows — and Add field appears only when that is done; including a Link or Multiple links to one table or any number of tables; a Link to several holds one record from any of them) | Manage fields | `schema.fields.create` |
 | Edit custom field (rename, change type, change linked tables, except removing a table the field still holds links to; Update field saves at once; leaving with changes asks whether to keep them; asks first when it holds values: a type change clears them, a table change drops links outside the new tables) | Manage fields | `schema.fields.update` |
 | Configure field (uniqueness, required, defaults) | Manage fields | `schema.fields.configure` |
 | Edit status list (add, edit a value's name, short name, icon, and color, asking first when records hold it; reorder; remove, deleting a value nothing uses; replace-in-use), per project; Status is a system field, only its values change | Manage fields | `schema.status_list.edit` |
 | Edit List field values (choose whether values have icons, all or nothing; edit a value's name, short name, icon, and color, asking first when records hold it; removing a value nothing uses deletes it; add with a long name, optional short name, and, with icons, a required icon and icon color; reorder; remove; replace-in-use), per project | Manage fields | `schema.list_values.edit` |
 | Create / edit calculated field (expression tree) | Manage fields | `schema.fields.formula.set` |
-| Create / edit query field (linked records by a path of links; field summed up; Record count, Percentage of a value, or Breakdown; optional one column per value of a List or Status field; fields and order of the list it opens; open on every row). Planned: filters on the path, project / company scope, one record by an order such as the latest | Manage fields | `schema.fields.query.set` |
+| Create / edit query field (create is numbered steps: Quick Start from a detail link, or Build from scratch through table, filters, and what it shows; each step has a why and two examples; after add, Database keeps those steps. Cmd+click a summary cell opens or closes every row in that column. A table, filter groups that can walk links and compare to This record, then a summary — record count, status percentage, status breakdown, sum, earliest, and the other column-summary kinds — or one record by a sort, or a list; optional one column per value of a List or Status field; fields and order of the list it opens; open on every row). A column can be sorted. Planned: filter and group a page by a query field; project / company scope | Manage fields | `schema.fields.query.set` |
 | Open a query value to list the linked records behind it | Read records | UI only (no tool; `schema.fields.evaluate` returns the records) |
 | Delete / revive field | Manage fields | `schema.fields.delete` / `revive` |
 | Hide / show field without deleting data | Manage fields / layered config | `schema.fields.visibility.set` |
-| Set field permissions (who sees/edits), from Permissions or Configure > Data pane 3 | Manage permissions | `permissions.set_field` |
+| Set field permissions (who sees/edits), from Permissions or Configure > Database pane 3 | Manage permissions | `permissions.set_field` |
 | Evaluate query/calculated field for rows | Read field | `schema.fields.evaluate` |
 
 ---
@@ -422,6 +422,7 @@ Hard rule: Finance tables never appear in Production nav/API scope.
 | Enable / disable Gantt on page | Configure pages; unavailable explains why | `pages.views.enable` (`gantt`) |
 | Set time scale (days→years) | Read / configure | `gantt.set_scale` |
 | Resize bars / edit dates | Edit task date fields | `gantt.set_dates` |
+| Inline-edit a task's value in the columns beside the chart (double-click; same editor, green flash, and lock and permission rules as table cells) | Field Edit + unlocked | `records.update_field` |
 | Create / edit / clear dependencies | Edit dependency fields | `gantt.dependencies.set` |
 | Set dependency offsets | Edit | `gantt.dependencies.set_offset` |
 | Set bar labels (left/right/none) | Configure / personal | `gantt.bar_labels.set` |
@@ -474,7 +475,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 | --- | --- | --- |
 | CRUD Issue | Table access | [Records](#records-crud) |
 | Reply public / internal note on thread | Create Note + link policy | `issues.reply` |
-| Set which of a link field's tables a project links to (Configure > Data, "Tables this project links to"; links already made stay) | Manage fields / project config | `links.allowed_types.set` |
+| Set which of a link field's tables a project links to (Configure > Database, "Tables this project links to"; links already made stay) | Manage fields / project config | `links.allowed_types.set` |
 | Toggle thread order | Read | `issues.thread.set_order` |
 
 ---
@@ -522,7 +523,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 | Set a media field's playback options and default (from the studio list) | Manage fields | `schema.fields.playback.set` |
 | Show or hide the Play button on a media field, per view | Configure pages | `pages.view.set_field_display` |
 | Manage the studio list of playback options (players and how each opens) | Manage studio settings | `studio.playback_options.set` |
-| Play the latest (Play on a query field whose result is the latest linked record with media, for example a shot's Latest version) | Read the linked record's media | `media.play` |
+| Play the latest (later: Play on a one-record query field whose result is the latest linked record with media, for example a shot's Latest version. The query field and its link exist; the Play control does not yet) | Read the linked record's media | `media.play` |
 | Client Review Site access | External reviewer permission | `review.client_site.open` |
 
 ---
@@ -672,7 +673,7 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Us
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Traverse link to show related fields on a page | Configure pages + Read related | `pages.view.set_related_fields` |
+| Traverse links to any depth (table, card, thumbnail, kanban, gantt, page filters, query fields, group, sort, formulas, conditional formatting). A link to many records lists each value | Configure pages + Read related | `pages.view.set_related_fields` |
 | Read inverse relationship lists (two-way links; e.g. Shot.tasks ↔ Task.Link, Shot.assets) | Read | `records.related.list` |
 | Add / remove links (Link and Multiple links fields, to any table with records, e.g. Shot > Bids) | Edit the link field | `records.links.set` |
 | Open a linked record's detail page from a hyperlink (any table; same layout as Shot detail) | Read the linked table | `records.get` |

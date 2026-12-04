@@ -27,6 +27,8 @@ export function ColumnMenu({
   onSummary,
   onHide,
   hideBlocked,
+  /** Replaces the hide tooltip when hiding this column hides more than the one header, such as every column of a split query. */
+  hideTitle,
   onClose,
 }: {
   x: number;
@@ -52,6 +54,7 @@ export function ColumnMenu({
   /** Hides the column in this view; absent shows the item disabled with `hideBlocked` as the reason. */
   onHide?: () => void;
   hideBlocked?: string;
+  hideTitle?: string;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -225,7 +228,7 @@ export function ColumnMenu({
         className={`${item} disabled:opacity-40 disabled:hover:bg-transparent`}
         style={height}
         disabled={!onHide}
-        title={hideBlocked ?? `Hide ${columnLabel} in this view. Show it again from the eye at the end of the headers, or Page > Configure > Display.`}
+        title={hideBlocked ?? hideTitle ?? `Hide ${columnLabel} in this view. Show it again from the eye at the end of the headers, or Page > Configure > Display.`}
         onClick={() => {
           onHide?.();
           onClose();

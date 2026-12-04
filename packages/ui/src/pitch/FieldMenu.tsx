@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { fieldTypeLabel } from './fieldTypeLabel';
 import { Icon } from './Icon';
 
 export interface FieldChoice {
   code: string;
   label: string;
+  type?: string;
 }
 
 export interface FieldMenuSection {
@@ -115,13 +117,13 @@ export function FieldMenu({
       window.removeEventListener('keydown', close);
     };
   }, [onClose]);
-  const item = 'flex w-full shrink-0 items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-row-hover';
+  const item = 'flex w-max shrink-0 items-center gap-2 rounded-sm px-2 text-left text-sm whitespace-nowrap hover:bg-row-hover';
   return (
     <div
       ref={ref}
       role="menu"
       aria-label="Fields"
-      className={`fixed z-50 flex ${wrap ? 'w-72' : 'w-56'} flex-col rounded-md border border-line-strong bg-surface-raised p-1 text-fg [&>*]:shrink-0`}
+      className="fixed z-50 flex w-max min-w-56 max-w-[calc(100vw-1rem)] flex-col rounded-md border border-line-strong bg-surface-raised p-1 text-fg [&>*]:shrink-0"
       style={{
         left: frame.left,
         top: frame.top,
@@ -143,12 +145,13 @@ export function FieldMenu({
               <button
                 role="menuitemcheckbox"
                 aria-checked={on}
-                className={wrap ? 'flex min-w-0 flex-1 items-center gap-2 self-stretch px-2 text-left text-sm' : item}
+                className={wrap ? 'flex shrink-0 items-center gap-2 self-stretch px-2 text-left text-sm' : item}
                 style={wrap ? undefined : rowHeight}
                 onClick={() => section.onToggle(field.code)}
               >
                 <span className="flex w-3.5 shrink-0 justify-center text-accent">{on && <Icon name="check" />}</span>
-                <span className="truncate">{field.label}</span>
+                <span className="whitespace-nowrap">{field.label}</span>
+                {field.type && <span className="text-xs whitespace-nowrap text-fg-subtle">{fieldTypeLabel(field)}</span>}
               </button>
             );
             if (!wrap) return <span key={field.code} className="contents">{show}</span>;

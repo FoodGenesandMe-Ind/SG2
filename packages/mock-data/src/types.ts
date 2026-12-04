@@ -162,19 +162,33 @@ export interface TableTraits {
 }
 
 /**
- * A field whose value is read from linked records. `via` walks links the same way a
- * detail tab does. With `splitBy`, one definition makes a column per value of that list field on the linked
- * records (one per Stage), and gains a column when the project adds a value.
+ * A value that means "the record this query field is being read for", or one of its link fields.
+ * `{ token: 'this_record' }` is that record's id. `{ token: 'this_record', field: 'assetIds' }` is the ids in that field.
+ * The same shape can later hold `current_user` and `today`.
+ */
+export interface QueryToken {
+  token: 'this_record';
+  field?: string;
+}
+
+/** What a query field shows once its filters have chosen the linked records. */
+export type QueryShow =
+  | { kind: 'summary'; field: string; summary: Exclude<SummaryKind, 'none'>; value?: string }
+  | { kind: 'one_record'; sort: GroupLevel[]; showField?: string }
+  | { kind: 'list' };
+
+/**
+ * A field whose value is read from other records. `table` plus `filterGroups` is the query. A filter may name a
+ * field through links (`taskId.entityId`) and may compare against `this_record`. With `splitBy`, one definition
+ * makes a column per value of that list field (one per Stage), and gains a column when the project adds a value.
  */
 export interface QueryDef {
-  via: string[];
-  /** Linked-table field the summary reads. */
-  field: string;
-  /** How the linked records sum up. Same kinds as column summaries. */
-  summary: 'record_count' | 'percentage' | 'breakdown';
-  /** Percentage only: the value counted, for example "apr". Only records with exactly this value count. */
-  value?: string;
-  /** Linked-table list field: one column per value. */
+  table: string;
+  filterGroups: FilterGroup[];
+  /** How the groups combine. Default `all`. */
+  groupMatch?: FilterMatch;
+  show: QueryShow;
+  /** Linked-table list field: one column per value, each an extra "is this value" filter. */
   splitBy?: string;
   /** With `splitBy`: only these values, in this order. Absent: every value the linked records use, in the project's order. */
   splitValues?: string[];
@@ -540,7 +554,8 @@ export type FilterOp = 'is' | 'is_not' | 'in' | 'not_in' | 'is_null' | 'lt' | 'g
 export interface Filter {
   field: string;
   op: FilterOp;
-  value?: string | number | null | string[];
+  /** A token stands for the record a query field is read on. */
+  value?: string | number | null | string[] | QueryToken;
 }
 
 /** Whether every filter in a group must match, or any one of them. */

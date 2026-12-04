@@ -1,4 +1,4 @@
-import { choiceOf, choiceOptions, resolveTableConfig, sequences, shots, statusValues, tasks, versions } from '@sgp/mock-data';
+import { choiceOf, choiceOptions, resolveTableConfig, sequences, shots, tasks, versions } from '@sgp/mock-data';
 import type { EChartsCoreOption } from 'echarts/core';
 import { baseOption, Chart, type ChartTheme } from './Chart';
 import { Icon } from './Icon';
@@ -7,12 +7,12 @@ import { personName } from './people';
 import { openTodos } from './TasksPage';
 
 const PROJECT_ID = 'prj01';
-const status = (code: string) => statusValues.find((s) => s.code === code)!;
 const projectShots = shots.filter((s) => s.projectId === PROJECT_ID);
 const topTasks = tasks.filter((t) => t.projectId === PROJECT_ID && !t.parentTaskId);
 const taskFields = resolveTableConfig('Task', PROJECT_ID)?.fields ?? [];
 const stageField = taskFields.find((f) => f.code === 'stage');
-const taskStatusField = taskFields.find((f) => f.code === 'status');
+const taskStatusField = taskFields.find((f) => f.code === 'status') ?? { type: 'status' as const };
+const shotStatusField = resolveTableConfig('Shot', PROJECT_ID)?.fields.find((f) => f.code === 'status') ?? { type: 'status' as const };
 /** The project's Stage values that have tasks, in the project's order. */
 const stages = stageField ? choiceOptions(stageField).filter((stage) => topTasks.some((task) => task.stage === stage.code)) : [];
 /** Stages that hold shot tasks. */
@@ -36,6 +36,7 @@ const weekLabel = (iso: string) =>
 /** Pie: shots by status, in each status's own color. */
 function shotsByStatus(t: ChartTheme): EChartsCoreOption {
   const counts = countBy(projectShots, (s) => s.status);
+  const status = (code: string) => choiceOf(shotStatusField, code)!;
   return {
     ...baseOption(t),
     legend: { ...(baseOption(t).legend as object), orient: 'vertical', top: 'middle', right: 0 },
@@ -56,6 +57,7 @@ function shotsByStatus(t: ChartTheme): EChartsCoreOption {
 /** Donut: all tasks by status. */
 function tasksByStatus(t: ChartTheme): EChartsCoreOption {
   const counts = countBy(topTasks, (task) => task.status);
+  const status = (code: string) => choiceOf(taskStatusField, code)!;
   return {
     ...baseOption(t),
     legend: { ...(baseOption(t).legend as object), orient: 'vertical', top: 'middle', right: 0 },
@@ -110,7 +112,7 @@ function todosByArtist(t: ChartTheme): EChartsCoreOption {
 
 /** Stacked bar: task status mix per stage. */
 function statusByStage(t: ChartTheme): EChartsCoreOption {
-  const codes = taskStatusField?.validValues ?? [];
+  const codes = choiceOptions(taskStatusField).map((value) => value.code);
   return {
     ...baseOption(t),
     xAxis: { ...(baseOption(t).xAxis as object), type: 'category', data: stages.map((stage) => stage.label) },
@@ -118,9 +120,9 @@ function statusByStage(t: ChartTheme): EChartsCoreOption {
     series: codes.map((code) => ({
       type: 'bar',
       stack: 'status',
-      name: choiceOf(taskStatusField!, code)!.label,
+      name: choiceOf(taskStatusField, code)!.label,
       barWidth: '50%',
-      itemStyle: { color: choiceOf(taskStatusField!, code)!.color },
+      itemStyle: { color: choiceOf(taskStatusField, code)!.color },
       data: stages.map((stage) => topTasks.filter((task) => task.status === code && task.stage === stage.code).length),
     })),
   };

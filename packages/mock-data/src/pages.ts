@@ -167,7 +167,7 @@ export const pages: Page[] = [
       filters: [{ field: 'projectId', op: 'is', value: LMP }],
       groupBy: 'sequenceId',
       sort: [{ field: 'code', direction: 'asc' }],
-      columns: ['image', 'code', 'status', 'description', 'frameIn', 'frameOut', 'totalFrames', 'dueDate', 'animationDue', 'stageApproved', 'assetIds', 'assetStatus'],
+      columns: ['image', 'code', 'status', 'description', 'frameIn', 'frameOut', 'totalFrames', 'dueDate', 'animationDue', 'animationDept', 'latestApproved', 'stageApproved', 'assetIds', 'assetStatus'],
     },
     columnSettings: {
       status: { statusDisplay: 'long' },

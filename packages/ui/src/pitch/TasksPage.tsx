@@ -4,23 +4,29 @@ import {
   pages,
   projects,
   shots,
-  statusValues,
   choiceLabel,
+  choiceOf,
+  choiceOptions,
   tasks,
   resolveTableConfig,
+  type EffectiveField,
   type GroupLevel,
   type StatusDisplay,
   type TablePage,
   type Task,
 } from '@sgp/mock-data';
-import { useState, type MouseEvent } from 'react';
+import { useContext, useRef, useState, type MouseEvent } from 'react';
 import { groupByLevels, idsAtDepth, type DataGroup, type GroupBucket } from './grouping';
 import { nextSort } from './columns';
 import type { Direction } from './directions';
 import { Gantt, type GanttColumn, type GanttLabelOption, type GanttLayout, type GanttRow } from './Gantt';
 import { Icon } from './Icon';
 import { Avatar, personName } from './people';
-import { ChoicePill, StatusPill } from './StatusPill';
+import { relatedField, withRelatedValues } from './relatedFields';
+import type { AnyRecord } from './records';
+import { EditableCell, RecordCell, useInlineEdit } from './TableGrid';
+import { ChoicePill } from './StatusPill';
+import { ProjectFieldsContext } from './projectFields';
 import { formatDate } from './tablePage';
 
 export const TASKS_PAGE_ID = 'pg-lmp-tasks';
@@ -54,8 +60,6 @@ export function TodoSummary({ task }: { task: Task }) {
     </span>
   );
 }
-
-const statusColor = (code: string) => statusValues.find((s) => s.code === code)?.color;
 
 interface TaskGroup {
   id: string;
@@ -126,24 +130,24 @@ function useCollapsed(initial: string[]) {
 
 /** Tasks in display order: each top-level task followed by its sub-tasks. */
 /** Tasks with each one's sub-tasks under it. A sort orders the tasks, and the sub-tasks within each task. */
-function ordered(list: Task[], sort: GroupLevel[] = []) {
-  const sorted = sort.length ? [...list].sort((a, b) => compareTasks(a, b, sort)) : list;
+function ordered(list: Task[], sort: GroupLevel[] = [], fields?: EffectiveField[]) {
+  const sorted = sort.length ? [...list].sort((a, b) => compareTasks(a, b, sort, fields)) : list;
   return sorted
     .filter((t) => !t.parentTaskId)
     .flatMap((t) => [t, ...sorted.filter((s) => s.parentTaskId === t.id)]);
 }
 
-function taskSortKey(task: Task, field: string): string | number {
+function taskSortKey(task: Task, field: string, fields?: EffectiveField[]): string | number {
   if (field === 'todos') return openTodos(task);
   if (field === 'bidDays' || field === 'loggedDays') return task[field] ?? 0;
   if (field === 'name') return task.name.toLowerCase();
-  return taskBucket(task, field, 'long').sort;
+  return taskBucket(task, field, 'long', fields).sort;
 }
 
-function compareTasks(a: Task, b: Task, sort: GroupLevel[]) {
+function compareTasks(a: Task, b: Task, sort: GroupLevel[], fields?: EffectiveField[]) {
   for (const level of sort) {
-    const x = taskSortKey(a, level.field);
-    const y = taskSortKey(b, level.field);
+    const x = taskSortKey(a, level.field, fields);
+    const y = taskSortKey(b, level.field, fields);
     const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
     if (order !== 0) return level.direction === 'desc' ? -order : order;
   }
@@ -158,8 +162,8 @@ export const TASK_LABEL_OPTIONS: GanttLabelOption[] = [
   { key: 'bid', label: 'Bid' },
 ];
 
-/** Every gantt in SGPipeline is a gantt of tasks; only the grouping changes. */
-export function taskBucket(task: Task, field: string, statusDisplay: StatusDisplay): GroupBucket {
+/** Every gantt in SGPipeline is a gantt of tasks; only the grouping changes. `fields`: the Task fields of the task's project, when the caller has them. */
+export function taskBucket(task: Task, field: string, statusDisplay: StatusDisplay, fields?: EffectiveField[]): GroupBucket {
   if (field === 'entityId') {
     const label = entityCode(task);
     return { key: task.entityId || 'none', label, detail: '', sort: label };
@@ -168,17 +172,11 @@ export function taskBucket(task: Task, field: string, statusDisplay: StatusDispl
     const label = personName(task.assigneeId);
     return { key: task.assigneeId || 'none', label, detail: '', sort: label };
   }
-  if (field === 'status') {
-    const value = statusValues.find((item) => item.code === task.status);
-    const label = !value ? task.status : statusDisplay === 'long' ? value.label : value.shortLabel || value.label;
-    const order = statusValues.findIndex((item) => item.code === task.status);
-    return { key: task.status || 'none', label: label || 'None', detail: '', sort: order < 0 ? 999 : order };
-  }
   const raw = task[field as keyof Task];
   if (raw == null || raw === '') return { key: 'none', label: 'None', detail: '', sort: '\uffff' };
-  const def = resolveTableConfig('Task', task.projectId)?.fields.find((item) => item.code === field);
-  if (def?.type === 'list') {
-    const order = def.validValues?.indexOf(String(raw)) ?? -1;
+  const def = (fields ?? resolveTableConfig('Task', task.projectId)?.fields)?.find((item) => item.code === field);
+  if (def?.type === 'list' || def?.type === 'status') {
+    const order = choiceOptions(def).findIndex((value) => value.code === String(raw));
     return { key: String(raw), label: choiceLabel(def, String(raw), statusDisplay === 'long' ? 'long' : 'short'), detail: '', sort: order < 0 ? 999 : order };
   }
   if (typeof raw === 'number') return { key: String(raw), label: String(raw), detail: '', sort: raw };
@@ -195,14 +193,14 @@ const GANTT_WIDTH: Record<string, string> = { name: '12rem', assigneeId: '4.5rem
 const GANTT_LABEL: Record<string, string> = { assigneeId: 'Assigned' };
 
 /** Any Task field as plain text, for a gantt column. */
-function taskFieldText(task: Task, code: string, statusDisplay: StatusDisplay): string {
+function taskFieldText(task: Task, code: string, statusDisplay: StatusDisplay, fields: EffectiveField[]): string {
   const raw = task[code as keyof Task];
   if (code === 'bidDays' || code === 'loggedDays') return typeof raw === 'number' ? `${raw}d` : '';
   if (code === 'parentTaskId') return tasks.find((item) => item.id === task.parentTaskId)?.name ?? '';
   if (code === 'dependencies') return (task.dependencies ?? []).map((dep) => tasks.find((item) => item.id === dep.predecessorId)?.name ?? dep.predecessorId).join(', ');
   if (code === 'projectId') return projects.find((project) => project.id === task.projectId)?.name ?? '';
   if (raw == null || raw === '') return '';
-  return taskBucket(task, code, statusDisplay).label;
+  return taskBucket(task, code, statusDisplay, fields).label;
 }
 
 export function TasksGantt({
@@ -215,6 +213,8 @@ export function TasksGantt({
   onLayout,
   onColumnContextMenu,
   onAddFields,
+  fields,
+  onEditTask,
 }: {
   direction: Direction;
   statusDisplay: StatusDisplay;
@@ -227,19 +227,30 @@ export function TasksGantt({
   onColumnContextMenu?: (event: MouseEvent, column: { code: string; label: string }) => void;
   /** The eye after the last task column: opens Page > Configure > Display for the Gantt view. */
   onAddFields?: () => void;
+  /** The Task fields of this project, with the session's schema edits. Absent: read from the project's fields. */
+  fields?: EffectiveField[];
+  /** Saves one task's edited values. Absent for viewers who can only read tasks. */
+  onEditTask?: (taskId: string, patch: Partial<AnyRecord>) => void;
 }) {
   const source = taskList ?? getTasksPage().projectTasks;
   const [collapsed, toggle] = useCollapsed([]);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const fieldsOf = useContext(ProjectFieldsContext);
 
-  const taskFields = resolveTableConfig('Task', source[0]?.projectId ?? null)?.fields ?? [];
+  const projectId = source[0]?.projectId ?? null;
+  const taskFields = fields ?? fieldsOf('Task', projectId);
+  const statusField = taskFields.find((field) => field.code === 'status') ?? { type: 'status' as const };
   const shownCodes = ['name', ...(layout?.shown ?? DEFAULT_GANTT_COLUMNS).filter((code) => code !== 'name')];
+  const hopFields = shownCodes.map((code) => relatedField(code, taskFields, projectId)).filter((field): field is EffectiveField => !!field);
+  const rowsSource = source.map((task) => withRelatedValues(task, hopFields));
+  const edit = useInlineEdit({ rootRef, shots: rowsSource as unknown as AnyRecord[], nameField: 'name', onEditRecord: onEditTask });
   const columns: GanttColumn[] = shownCodes
-    .map((code) => taskFields.find((field) => field.code === code))
+    .map((code) => taskFields.find((field) => field.code === code) ?? hopFields.find((field) => field.code === code))
     .filter((field): field is NonNullable<typeof field> => !!field)
     .map((field) => ({
       key: field.code,
       label: GANTT_LABEL[field.code] ?? field.label,
-      width: field.code === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : GANTT_WIDTH[field.code] ?? '8rem',
+      width: field.code === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : field.type === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : GANTT_WIDTH[field.code] ?? '8rem',
     }));
 
   const itemRow = (task: Task): GanttRow => {
@@ -251,36 +262,38 @@ export function TasksGantt({
       icon: 'square-check',
       start: task.startDate,
       end: task.dueDate,
-      color: statusColor(task.status),
+      color: choiceOf(statusField, task.status)?.color,
       fields: {
         name: sub ? task.name : `${entityCode(task)} ${task.name}`,
         assignee: personName(task.assigneeId),
-        status: statusValues.find((v) => v.code === task.status)?.label ?? task.status,
+        status: choiceLabel(statusField, task.status),
         dates: `${formatDate(task.startDate)} to ${formatDate(task.dueDate)}`,
         bid: `${task.bidDays}d`,
       },
       dependsOn: task.dependencies?.map((d) => ({ rowId: d.predecessorId, type: d.type })),
       cells: columns.map((column) => {
+        const record = task as unknown as AnyRecord;
+        const hop = hopFields.find((field) => field.code === column.key);
+        if (hop) return <RecordCell key={column.key} field={hop} shot={record} nameField="name" direction={direction} statusDisplay={statusDisplay} />;
+        const def = taskFields.find((field) => field.code === column.key)!;
+        let value;
         if (column.key === 'name') {
-          return (
-            <span key={column.key} className={`flex min-w-0 items-center gap-1.5 ${sub ? 'pl-5 text-fg-muted' : ''}`}>
+          value = (
+            <span className={`flex min-w-0 items-center gap-1.5 ${sub ? 'pl-5 text-fg-muted' : ''}`}>
               {sub && <Icon name="corner-down-right" size={12} className="shrink-0 text-fg-subtle" />}
               {showLink && <span className="shrink-0 font-medium text-accent">{entityCode(task)}</span>}
               <span className="truncate">{task.name}</span>
             </span>
           );
-        }
-        if (column.key === 'assigneeId') return <Avatar key={column.key} personId={task.assigneeId} />;
-        if (column.key === 'status') return <StatusPill key={column.key} code={task.status} pillStyle={direction.pillStyle} display={statusDisplay} />;
-        if (column.key === 'todos') return <TodoSummary key={column.key} task={task} />;
-        const def = taskFields.find((field) => field.code === column.key);
-        if (def?.type === 'list') {
-          return <ChoicePill key={column.key} field={def} code={String(task[column.key as keyof Task] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
-        }
+        } else if (column.key === 'assigneeId') value = <Avatar personId={task.assigneeId} />;
+        else if (column.key === 'todos') value = <TodoSummary task={task} />;
+        else if (def.type === 'list' || def.type === 'status') {
+          value = <ChoicePill field={def} code={String(task[column.key as keyof Task] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
+        } else value = <span className="truncate tabular-nums">{taskFieldText(task, column.key, statusDisplay, taskFields)}</span>;
         return (
-          <span key={column.key} className="truncate tabular-nums">
-            {taskFieldText(task, column.key, statusDisplay)}
-          </span>
+          <EditableCell key={column.key} field={def} shot={record} direction={direction} statusDisplay={statusDisplay} {...edit.cellProps(record, def)}>
+            {value}
+          </EditableCell>
         );
       }),
     };
@@ -288,9 +301,9 @@ export function TasksGantt({
 
   const rows: GanttRow[] = [];
   if (levels.length === 0) {
-    rows.push(...ordered(source, layout?.sort).map(itemRow));
+    rows.push(...ordered(rowsSource, layout?.sort, taskFields).map(itemRow));
   } else {
-    const tree = groupByLevels(source, levels, (task, field) => taskBucket(task, field, statusDisplay));
+    const tree = groupByLevels(rowsSource, levels, (task, field) => taskBucket(task, field, statusDisplay, taskFields));
     const walk = (list: DataGroup<Task>[]) => {
       for (const group of list) {
         rows.push({
@@ -308,14 +321,15 @@ export function TasksGantt({
         });
         if (collapsed.has(group.id)) continue;
         if (group.children.length) walk(group.children);
-        else rows.push(...ordered(group.rows, layout?.sort).map(itemRow));
+        else rows.push(...ordered(group.rows, layout?.sort, taskFields).map(itemRow));
       }
     };
     walk(tree);
   }
 
   return (
-    <Gantt
+    <div ref={rootRef} className="contents">
+      <Gantt
       columns={columns}
       rows={rows}
       zoom={zoom}
@@ -331,6 +345,8 @@ export function TasksGantt({
           ? (event, column) => onColumnContextMenu(event, { code: column.key, label: column.label })
           : undefined
       }
-    />
+      />
+      {edit.toast}
+    </div>
   );
 }

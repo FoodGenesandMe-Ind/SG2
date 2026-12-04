@@ -22,7 +22,7 @@ isProject: false
 
 # App brains and agents plan
 
-Living document. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md) §14 (wikis / BYOA), [roadmap.md](roadmap.md) Phase 7, [api_plan.md](api_plan.md), [all_app_actions.md](all_app_actions.md), [architecture.md](architecture.md), [Business_model.md](Business_model.md).
+Living document. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md) §14 (wikis / BYOA), [roadmap.md](../roadmap.md) Phase 7, [api_plan.md](api_plan.md), [all_app_actions.md](all_app_actions.md), [architecture.md](architecture.md), [Business_model.md](Business_model.md).
 
 Working product name: **SGPipeline**.
 
@@ -238,7 +238,7 @@ Companies can tighten these; they cannot loosen permissions.
 
 ## 9. Agent panel UX
 
-Reuse established UI ([design/registry.md](design/registry.md)); new pieces go in as Proposed with stories, and every icon gets a tooltip that states its purpose and state.
+Reuse established UI ([design/registry.md](../design/registry.md)); new pieces go in as Proposed with stories, and every icon gets a tooltip that states its purpose and state.
 
 - **Streaming text** with short progress notes.
 - **Visible tool steps**: one compact line per step ("Read Shots page config", "Found 14 shots"), collapsible, expandable to see input/output (with the API JSON widget: copy + select-all).
@@ -346,7 +346,7 @@ Each stage has a benchmark pass threshold before it ships. Thresholds are starti
 | **5 — MCP (optional)** | MCP server over Stage 4 | Same as Stage 4 from Cursor / Claude Desktop |
 | **6 — Cost tuning, code mode, specialist model** | Routing, caching, optional sandboxed Python, optional small specialist model | Cost per task down without success-rate regression |
 
-Depends on Phase 1 of [roadmap.md](roadmap.md) (public API, permissions, Events). Stages 0–1 can run on `@sgp/mock-data` before the real API exists.
+Depends on Phase 1 of [roadmap.md](../roadmap.md) (public API, permissions, Events). Stages 0–1 can run on `@sgp/mock-data` before the real API exists.
 
 ---
 

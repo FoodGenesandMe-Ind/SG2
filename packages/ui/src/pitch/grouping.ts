@@ -38,13 +38,13 @@ export function groupingResetKey(levels: GroupLevel[] | undefined) {
   return (levels ?? []).map((level) => `${level.field}:${level.direction}`).join('\n') || 'flat';
 }
 
-const NOT_TASK_GROUPS = new Set(['id', 'projectId', 'parentTaskId', 'createdAt', 'createdById', 'updatedAt', 'updatedById']);
+const NOT_TASK_GROUPS = new Set(['id', 'projectId', 'parentTaskId']);
 
 /** Fields a gantt of tasks can group by: the Task table's own groupable fields. `linkLabel` names the record the tasks belong to. */
 export function taskGroupFields(linkLabel: string, projectId: string | null) {
   return (resolveTableConfig('Task', projectId)?.fields ?? [])
     .filter((field) => !field.hidden && isGroupable(field.type) && !NOT_TASK_GROUPS.has(field.code))
-    .map((field) => ({ code: field.code, label: field.code === 'entityId' ? linkLabel : field.label }));
+    .map((field) => ({ code: field.code, label: field.code === 'entityId' ? linkLabel : field.label, type: field.type }));
 }
 
 function compare(a: number | string, b: number | string) {

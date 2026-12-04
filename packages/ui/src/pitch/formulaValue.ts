@@ -1,5 +1,4 @@
 import type { EffectiveField, Expr } from '@sgp/mock-data';
-
 /** A formula result: a number, an ISO date, or a yes/no from a comparison. */
 export type FormulaResult = number | string | boolean | null;
 

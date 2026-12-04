@@ -1,55 +1,128 @@
-import { people, projects, resolveTableConfig, sequences, type EffectiveField, type FieldType } from '@sgp/mock-data';
+import { resolveTableConfig, type EffectiveField } from '@sgp/mock-data';
+import { findRecord, idsOfValue, tableLabel, type AnyRecord } from './records';
 
-/** The records of each table a link can be opened into. */
-const RECORDS: Record<string, ReadonlyArray<object>> = { Project: projects, Sequence: sequences, Person: people };
+function fieldsOf(table: string, projectId: string | null): EffectiveField[] {
+  const scoped = table === 'Person' || table === 'Project' ? null : projectId;
+  return resolveTableConfig(table, scoped)?.fields ?? [];
+}
 
-/** Field types a related column can show as they are; links, images, and formulas of the linked record are not yet. */
-const SHOWABLE = new Set<FieldType>(['text', 'number', 'currency', 'percent', 'date', 'duration', 'checkbox', 'list', 'user', 'url']);
+/** A link that can be opened into the fields of the records it points at. */
+export function hopLink(field: EffectiveField): { tables: string[]; many: boolean } | null {
+  if (field.related?.field === '') return null;
+  if (field.type === 'user') return { tables: ['Person'], many: !!field.related?.many };
+  if ((field.type === 'entity' || field.type === 'multi-entity') && field.linkTo && field.linkTo.length > 0) {
+    return { tables: [...field.linkTo], many: field.type === 'multi-entity' || !!field.related?.many };
+  }
+  return null;
+}
+
+/** @deprecated Use hopLink. Kept for callers that only need to know a link opens. */
+export function linkTarget(field: EffectiveField): string | null {
+  return hopLink(field)?.tables[0] ?? null;
+}
+
+function leaf(parent: EffectiveField, child: EffectiveField, table: string, many: boolean, steps: RelatedSteps): EffectiveField {
+  return {
+    ...child,
+    code: `${parent.code}.${child.code}`,
+    label: `${parent.label} > ${child.label}`,
+    system: false,
+    related: {
+      link: parent.code,
+      linkLabel: parent.label,
+      table,
+      field: child.code,
+      fieldLabel: child.label,
+      many,
+      steps,
+    },
+  };
+}
+
+type RelatedSteps = NonNullable<EffectiveField['related']>['steps'];
 
 /**
- * The table a field opens into: a link to exactly one record (Project, Sequence, Created by), whose fields can then be
- * shown through it. A link to many records (Assets) cannot be opened, since a column shows one value.
+ * The next level under a link: one row per field of the linked table, or one row per table when the link
+ * can point at several. Loaded when the row is opened, so a path can be as deep as someone clicks.
  */
-export function linkTarget(field: EffectiveField): string | null {
-  if (field.related) return null;
-  if (field.type === 'user') return 'Person';
-  const target = field.type === 'entity' && field.linkTo?.length === 1 ? field.linkTo[0]! : null;
-  return target && RECORDS[target] ? target : null;
+export function hopChildren(field: EffectiveField, projectId: string | null): EffectiveField[] {
+  if (field.related?.field === '') {
+    const many = !!field.related.many;
+    return fieldsOf(field.related.table, projectId).map((child) => leaf(field, child, field.related!.table, many || child.type === 'multi-entity', field.related!.steps));
+  }
+  const hop = hopLink(field);
+  if (!hop) return [];
+  const many = hop.many;
+  if (hop.tables.length > 1) {
+    return hop.tables.map((table) => {
+      const steps: RelatedSteps = [...(field.related?.steps ?? []), { field: field.related?.field || field.code, table, many }];
+      return {
+        code: `${field.code}.${table}`,
+        label: `${field.label} > ${tableLabel(table)}`,
+        type: 'text' as const,
+        system: false,
+        hidden: false,
+        related: {
+          link: field.code,
+          linkLabel: field.label,
+          table,
+          field: '',
+          fieldLabel: tableLabel(table),
+          many,
+          steps,
+        },
+      };
+    });
+  }
+  const table = hop.tables[0]!;
+  const steps: RelatedSteps = [...(field.related?.steps ?? []), { field: field.related?.field || field.code, table, many }];
+  return fieldsOf(table, projectId).map((child) => leaf(field, child, table, many || child.type === 'multi-entity', steps));
 }
 
-/** Every field of the linked record that a related column can show, as fields of this table ("Project > Created by"). */
+/** One hop, the fields directly through this link. */
 export function relatedFields(link: EffectiveField, projectId: string | null): EffectiveField[] {
-  const table = linkTarget(link);
-  if (!table) return [];
-  const config = resolveTableConfig(table, table === 'Person' || table === 'Project' ? null : projectId);
-  return (config?.fields ?? [])
-    .filter((field) => !field.hidden && SHOWABLE.has(field.type))
-    .map((field) => ({
-      ...field,
-      code: `${link.code}.${field.code}`,
-      label: `${link.label} > ${field.label}`,
-      system: false,
-      related: { link: link.code, linkLabel: link.label, table, field: field.code, fieldLabel: field.label },
-    }));
+  return hopChildren(link, projectId).filter((field) => field.related?.field !== '');
 }
 
-/** A related field from its code ("projectId.createdById"), through one of the table's own link fields. */
+/** A stored path ("sequenceId.projectId.name", "entityId.Shot.status") back to the field it shows. */
 export function relatedField(code: string, fields: EffectiveField[], projectId: string | null): EffectiveField | undefined {
-  const dot = code.indexOf('.');
-  if (dot < 0) return undefined;
-  const link = fields.find((field) => field.code === code.slice(0, dot));
-  return link ? relatedFields(link, projectId).find((field) => field.code === code) : undefined;
+  if (!code.includes('.')) return undefined;
+  const parts = code.split('.');
+  let current: EffectiveField | undefined = fields.find((field) => field.code === parts[0] && !field.related);
+  if (!current) return undefined;
+  for (let index = 1; index < parts.length; index++) {
+    const nextCode = parts.slice(0, index + 1).join('.');
+    const next: EffectiveField | undefined = hopChildren(current, projectId).find((field) => field.code === nextCode);
+    if (!next) return undefined;
+    current = next;
+  }
+  return current.related?.field === '' ? undefined : current;
 }
 
-/** The record with each related field's value read through its link, under the related field's code. */
-export function withRelatedValues<T extends object>(record: T, related: EffectiveField[]): T {
+/** The linked value. A to-many path returns a list, even of one. */
+export function readHop(record: AnyRecord, field: EffectiveField, overrides?: Partial<Record<string, AnyRecord[]>>): unknown {
+  const related = field.related;
+  if (!related || !related.steps.length || related.field === '') return record[field.code];
+  let current: AnyRecord[] = [record];
+  for (const step of related.steps) {
+    const ids = current.flatMap((row) => idsOfValue(row[step.field]));
+    current = ids.flatMap((id) => {
+      const found = findRecord([step.table], id, overrides);
+      return found ? [found.record] : [];
+    });
+  }
+  const values = current.map((row) => row[related.field]).filter((value) => value != null && value !== '');
+  if (related.many) return values;
+  return values[0];
+}
+
+/** The record with each related field's value read through its links, under the related field's code. */
+export function withRelatedValues<T extends object>(record: T, related: EffectiveField[], overrides?: Partial<Record<string, AnyRecord[]>>): T {
   if (related.length === 0) return record;
   const values: Record<string, unknown> = {};
   for (const field of related) {
     if (!field.related) continue;
-    const id = (record as Record<string, unknown>)[field.related.link];
-    const target = RECORDS[field.related.table]?.find((item) => (item as { id?: unknown }).id === id) as Record<string, unknown> | undefined;
-    values[field.code] = target?.[field.related.field];
+    values[field.code] = readHop(record as AnyRecord, field, overrides);
   }
   return { ...record, ...values };
 }

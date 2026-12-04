@@ -1,18 +1,18 @@
-import { issueComments, issues, projects, statusValues } from '@sgp/mock-data';
+import { choiceLabel, issueComments, issues, projects } from '@sgp/mock-data';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { formatDateTime } from './notes';
 import { PersonChip, personName } from './people';
-import { StatusPill } from './StatusPill';
+import { ChoicePill } from './StatusPill';
+import { useStatusField } from './projectFields';
 import { ThreadedDetail, type ThreadedRecord } from './ThreadedDetail';
-
-const statusLabel = (code: string) => statusValues.find((s) => s.code === code)?.label ?? code;
 
 /** Issue detail: the same threaded-table standard as Notes. */
 export function IssueDetail({ issueId, direction, breadcrumbs }: { issueId: string; direction: Direction; breadcrumbs?: Breadcrumb[] }) {
   const issue = issues.find((i) => i.id === issueId)!;
   const comments = issueComments.filter((c) => c.issueId === issue.id);
+  const issueStatus = useStatusField('Issue', issue.projectId);
   const project = projects.find((p) => p.id === issue.projectId);
   const updated = [issue.createdAt, ...comments.map((c) => c.createdAt), ...(issue.statusChanges ?? []).map((c) => c.at)]
     .sort()
@@ -22,6 +22,7 @@ export function IssueDetail({ issueId, direction, breadcrumbs }: { issueId: stri
     icon: 'bug',
     subject: issue.title,
     status: issue.status,
+    statusField: issueStatus,
     replyToId: issue.reporterId,
     breadcrumb: breadcrumbs ? (
       <Breadcrumbs crumbs={breadcrumbs} />
@@ -50,7 +51,7 @@ export function IssueDetail({ issueId, direction, breadcrumbs }: { issueId: stri
         id: `status-${i}`,
         at: c.at,
         icon: 'arrow-right-left',
-        text: `${personName(c.byId)} changed the status of the Issue from ${statusLabel(c.from)} to ${statusLabel(c.to)}`,
+        text: `${personName(c.byId)} changed the status of the Issue from ${choiceLabel(issueStatus, c.from)} to ${choiceLabel(issueStatus, c.to)}`,
       })),
       ...(issue.assigneeId
         ? [{ id: 'assigned', at: issue.readBy?.[0]?.at ?? issue.createdAt, icon: 'user-plus', text: `${personName(issue.assigneeId)} was assigned` }]
@@ -60,7 +61,7 @@ export function IssueDetail({ issueId, direction, breadcrumbs }: { issueId: stri
       {
         title: 'Issue',
         fields: [
-          { label: 'Status', value: <StatusPill code={issue.status} pillStyle={direction.pillStyle} display="long" /> },
+          { label: 'Status', value: <ChoicePill field={issueStatus} code={issue.status} pillStyle={direction.pillStyle} display="long" /> },
           { label: 'Priority', value: <span className="capitalize">{issue.priority ?? 'normal'}</span> },
           { label: 'Assignee', value: issue.assigneeId ? <PersonChip personId={issue.assigneeId} /> : '-' },
           { label: 'Requester', value: <PersonChip personId={issue.reporterId} /> },

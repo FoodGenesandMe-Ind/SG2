@@ -24,7 +24,7 @@ import { ChoicePill, isChoiceField } from './StatusPill';
 import { useToast } from './Toast';
 import { FitList } from './FitList';
 import { EditBlockContext } from './editRules';
-import { foldSplitCodes, queryDescription, QueryCell, QuerySourceContext, splitColumns, type SplitField } from './queryFields';
+import { foldSplitCodes, queryDescription, QueryCell, QueryExpandProvider, QuerySourceContext, splitColumns, type SplitField } from './queryFields';
 import { canWrap } from './wrap';
 import { PersonChip } from './people';
 import { useRecordNav } from './recordNav';
@@ -62,6 +62,7 @@ function startWidth(field: EffectiveField | undefined, nameField: string) {
   if (!field) return '8rem';
   if (field.code === 'description') return 'minmax(14rem, 1fr)';
   if (field.code === nameField) return '9rem';
+  if ('splitOf' in field && field.splitOf) return '18rem';
   return TYPE_WIDTH[field.type] ?? '8rem';
 }
 const STATUS_WIDTH: Record<StatusDisplay, string> = { long: '8.5rem', short: '5rem', icon: '4rem' };
@@ -195,6 +196,15 @@ export function RecordCell({
   const raw = shot[field.code];
   if (field.code === nameField) {
     return onOpenRecord ? <RecordNameLink code={name} onOpen={() => onOpenRecord(shot.id)} /> : <span className="font-medium text-accent">{name}</span>;
+  }
+  if (isChoiceField(field) && Array.isArray(raw)) {
+    return (
+      <span className="flex min-w-0 flex-wrap items-center gap-1">
+        {raw.map((code, index) => (
+          <ChoicePill key={`${String(code)}-${index}`} field={field} code={String(code ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />
+        ))}
+      </span>
+    );
   }
   if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
   if (field.type === 'todos') return <TodoCell raw={raw} />;
@@ -732,6 +742,7 @@ export function TableGrid({
   let rowIndex = 0;
 
   return (
+    <QueryExpandProvider recordIds={allRecords.map((record) => record.id)}>
     <div
       className="min-w-0 flex-1 overflow-auto bg-surface"
       data-record-surface
@@ -752,15 +763,15 @@ export function TableGrid({
           {columns.map((col) => (
             <span
               key={col.code}
-              {...layout.headerProps(col.code, col.label, col.type === 'media' || col.type === 'query' ? undefined : onSortColumn)}
+              {...layout.headerProps(col.code, col.label, col.type === 'media' ? undefined : onSortColumn)}
               className={`relative flex h-full min-w-0 cursor-grab items-center gap-1 px-2 hover:bg-row-hover ${cellLine} ${align(col.code)} ${
                 layout.movingCode === col.code ? 'opacity-50' : ''
               }`}
               role="columnheader"
               aria-label={col.label}
               title={`${col.label}. ${col.type === 'calculated' ? 'Calculated field. ' : ''}${
-                col.type === 'query' ? `Query field. ${queryDescription(col, querySource)} ` : ''
-              }${onSortColumn && col.type !== 'media' && col.type !== 'query' ? 'Click to sort, drag' : 'Drag'} to move, right-click for options`}
+                col.type === 'query' ? `Query field. ${queryDescription(col, querySource)} ${col.query?.show.kind === 'summary' && col.query.show.summary === 'breakdown' ? 'Sorting uses the share at the furthest status. ' : ''}` : ''
+              }${onSortColumn && col.type !== 'media' ? 'Click to sort, drag' : 'Drag'} to move, right-click for options`}
               onContextMenu={(event) => {
                 if (!onColumnContextMenu) return;
                 event.preventDefault();
@@ -768,12 +779,15 @@ export function TableGrid({
               }}
             >
               {col.type === 'calculated' && <Icon name="square-function" size={12} className="shrink-0 text-fg-subtle" />}
-              {col.type === 'query' && !col.splitOf && <Icon name="sigma" size={12} className="shrink-0 text-fg-subtle" />}
-              {col.splitOf?.icon && <Icon name={col.splitOf.icon} size={12} className="shrink-0" style={{ color: col.splitOf.color }} />}
+              {col.type === 'query' && (
+                <span title="Query field" className="flex shrink-0">
+                  <Icon name="sigma" size={12} className="text-fg-subtle" />
+                </span>
+              )}
               {col.type === 'media' ? (
                 <Icon name="image" size={13} className="mx-auto shrink-0 text-fg-subtle" />
               ) : (
-                <span className="truncate">{col.splitOf ? col.splitOf.valueLabel : col.label}</span>
+                <span className="truncate">{col.label}</span>
               )}
               <SortArrow sort={sort} code={col.code} />
               {layout.handle(col.code, col.label)}
@@ -903,5 +917,6 @@ export function TableGrid({
       </div>
       {edit.toast}
     </div>
+    </QueryExpandProvider>
   );
 }

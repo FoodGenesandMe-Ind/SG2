@@ -2,7 +2,7 @@
 
 Status: preliminary. This is a working document for brainstorming with agents and people. Every recommendation here is a starting position, not a decision. Decisions get recorded in the Decision log at the bottom.
 
-Companions: [product_master_plan.md](product_master_plan.md) (vision) and [Expectations_Fundamentals.md](Expectations_Fundamentals.md) and business_model.md (foundational requirements for the hierarchy, configuration, navigation, events, production management, and page types).
+Companions: [product_master_plan.md](product_master_plan.md) (vision), [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [Business_model.md](Business_model.md), and root [roadmap.md](../roadmap.md) (executive master to-do).
 
 ## 1. Constraints that drive the architecture
 
@@ -292,7 +292,7 @@ A Shotgun-style query interface: table, filters (including through links, such a
 
 ### 4.8 The Event table
 
-The fundamentals say clients rely on the Event table to trigger their own processes, so it is a product surface, not just an audit log.
+The fundamentals say clients rely on the Event table to trigger their own processes, so it is a product surface, not just an audit log. Full Flow analysis, webhook/AMI contracts, and API schema: [api_plan.md](api_plan.md) §9.
 
 What it records:
 

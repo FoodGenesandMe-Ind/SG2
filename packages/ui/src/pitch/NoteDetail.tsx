@@ -1,13 +1,12 @@
-import { notes, shots, statusValues, tasks, versions, type StatusDisplay } from '@sgp/mock-data';
+import { choiceLabel, notes, shots, tasks, versions, type StatusDisplay } from '@sgp/mock-data';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { FrameGrab, formatDateTime, noteSubject } from './notes';
 import { PersonChip, personName } from './people';
-import { StatusPill } from './StatusPill';
+import { ChoicePill } from './StatusPill';
+import { useStatusField } from './projectFields';
 import { ThreadedDetail, type ThreadEvent, type ThreadedRecord } from './ThreadedDetail';
-
-const statusLabel = (code: string) => statusValues.find((s) => s.code === code)?.label ?? code;
 
 function Chip({ children }: { children: string }) {
   return <span className="rounded-sm bg-accent-subtle px-1.5 text-xs">{children}</span>;
@@ -32,6 +31,8 @@ export function NoteDetail({
 }) {
   const note = notes.find((n) => n.id === noteId)!;
   const version = versions.find((v) => v.id === note.versionId)!;
+  const noteStatus = useStatusField('Note', note.projectId);
+  const versionStatus = useStatusField('Version', version.projectId);
   const task = tasks.find((t) => t.id === version.taskId)!;
   const shot = shots.find((s) => s.id === task.entityId);
   const replies = notes.filter((n) => n.parentNoteId === note.id);
@@ -50,7 +51,7 @@ export function NoteDetail({
       id: `status-${i}`,
       at: c.at,
       icon: 'arrow-right-left',
-      text: `${personName(c.byId)} changed the status of the Note from ${statusLabel(c.from)} to ${statusLabel(c.to)}`,
+      text: `${personName(c.byId)} changed the status of the Note from ${choiceLabel(noteStatus, c.from)} to ${choiceLabel(noteStatus, c.to)}`,
     })),
   ];
 
@@ -58,6 +59,7 @@ export function NoteDetail({
     icon: 'message-square',
     subject: noteSubject(note),
     status: note.status,
+    statusField: noteStatus,
     replyToId: note.authorId,
     breadcrumb: breadcrumbs ? (
       <Breadcrumbs crumbs={breadcrumbs} />
@@ -101,7 +103,7 @@ export function NoteDetail({
       {
         title: 'Note',
         fields: [
-          { label: 'Status', value: <StatusPill code={note.status} pillStyle={direction.pillStyle} display="long" /> },
+          { label: 'Status', value: <ChoicePill field={noteStatus} code={note.status} pillStyle={direction.pillStyle} display="long" /> },
           { label: 'Type', value: <Chip>{kind}</Chip> },
           { label: 'To', value: <PersonChip personId={note.toId} /> },
           { label: 'From', value: <PersonChip personId={note.authorId} /> },
@@ -138,7 +140,7 @@ export function NoteDetail({
             ),
           },
           { label: 'Version', value: <span className="truncate font-mono text-xs">{version.code}</span> },
-          { label: 'Version status', value: <StatusPill code={version.status} pillStyle={direction.pillStyle} display={statusDisplay} /> },
+          { label: 'Version status', value: <ChoicePill field={versionStatus} code={version.status} pillStyle={direction.pillStyle} display={statusDisplay} /> },
           { label: 'Task', value: task.name },
           { label: 'Frame', value: <span className="font-mono text-xs">{note.frame ?? '-'}</span> },
         ],

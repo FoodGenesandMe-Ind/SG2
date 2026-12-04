@@ -1,6 +1,7 @@
 import {
+  choiceLabel,
+  choiceOptions,
   notes,
-  statusValues,
   tasks as allTasks,
   versions,
   type Asset,
@@ -17,7 +18,8 @@ import { Icon } from './Icon';
 import { FrameGrab, formatDateTime, NoteCard } from './notes';
 import { Avatar, PersonChip, personName } from './people';
 import type { RecordSpec } from './RecordPage';
-import { StatusPill } from './StatusPill';
+import { ChoicePill } from './StatusPill';
+import { savedFields, statusFieldIn, type ChoiceFieldDef, type FieldsOf } from './projectFields';
 import { formatDate, viewsFor } from './tablePage';
 import { entityCode, taskBucket, TasksGantt, TodoSummary } from './TasksPage';
 
@@ -26,20 +28,24 @@ const PROJECT_ID = 'prj01';
 interface Ctx {
   direction: Direction;
   statusDisplay: StatusDisplay;
+  /** Fields per table and project, with the session's schema edits. Absent: the saved configuration. */
+  fieldsOf?: FieldsOf;
 }
+
+/** Statuses belong to each project, so a record's status reads through its own project's Status field. */
+const statusOf = (ctx: Ctx, table: string, projectId: string | null) => statusFieldIn(ctx.fieldsOf ?? savedFields, table, projectId ?? PROJECT_ID);
 
 function textBucket(key: string, label: string, sort: number | string = label): GroupBucket {
   return { key: key || 'none', label: label || 'None', detail: '', sort: label ? sort : '\uffff' };
 }
 
-function statusBucket(code: string): GroupBucket {
-  const value = statusValues.find((item) => item.code === code);
-  const order = statusValues.findIndex((item) => item.code === code);
-  return { key: code || 'none', label: value?.label ?? code ?? 'None', detail: '', sort: order < 0 ? 999 : order };
+function statusBucket(field: ChoiceFieldDef, code: string): GroupBucket {
+  const order = choiceOptions(field).findIndex((item) => item.code === code);
+  return { key: code || 'none', label: choiceLabel(field, code) || 'None', detail: '', sort: order < 0 ? 999 : order };
 }
 
-const pill = (ctx: Ctx, code: string) => (
-  <StatusPill code={code} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />
+const pill = (ctx: Ctx, table: string, record: { status: string; projectId: string | null }) => (
+  <ChoicePill field={statusOf(ctx, table, record.projectId)} code={record.status} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />
 );
 
 function dependencyText(task: Task) {
@@ -79,7 +85,7 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
         ? [{ key: 'link', label: 'Link', width: '7rem', render: (t: Task) => <span className="font-medium text-accent">{entityCode(t)}</span>, sortValue: (t: Task) => entityCode(t) }]
         : []),
       { key: 'assignee', label: 'Assigned to', width: '10rem', render: (t) => <PersonChip personId={t.assigneeId} />, sortValue: (t) => personName(t.assigneeId) },
-      { key: 'status', label: 'Status', width: ctx.statusDisplay === 'long' ? '8.5rem' : '5rem', render: (t) => pill(ctx, t.status) },
+      { key: 'status', label: 'Status', width: ctx.statusDisplay === 'long' ? '8.5rem' : '5rem', render: (t) => pill(ctx, 'Task', t) },
       { key: 'start', label: 'Start', width: '7rem', render: (t) => formatDate(t.startDate), sortValue: (t) => t.startDate },
       { key: 'due', label: 'Due', width: '7rem', render: (t) => formatDate(t.dueDate), sortValue: (t) => t.dueDate },
       { key: 'deps', label: 'Depends on', width: '7rem', render: (t) => <span className="text-xs text-fg-muted">{dependencyText(t) || '-'}</span>, sortValue: (t) => dependencyText(t) },
@@ -114,7 +120,7 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
           <span className="text-accent">{entityCode(t)}</span> <span className="truncate">{t.name}</span>
         </span>
       ),
-      status: (t) => pill(ctx, t.status),
+      status: (t) => pill(ctx, 'Task', t),
       fields: [
         { label: 'Assigned to', render: (t) => <PersonChip personId={t.assigneeId} /> },
         { label: 'Start', render: (t) => formatDate(t.startDate) },
@@ -130,14 +136,15 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
           <span className="truncate">
             <span className="text-accent">{entityCode(t)}</span> {t.name}
           </span>
-          <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, t.status)}</span>
+          <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, 'Task', t)}</span>
         </>
       ),
       badge: (t) => `${t.bidDays}d`,
     },
     group: {
+      statusField: statusOf(ctx, 'Task', list[0]?.projectId ?? null),
       fields: taskGroupFields('Link', PROJECT_ID).filter((field) => opts.showLink || field.code !== 'entityId'),
-      value: (task, field) => taskBucket(task, field, ctx.statusDisplay),
+      value: (task, field) => taskBucket(task, field, ctx.statusDisplay, (ctx.fieldsOf ?? savedFields)('Task', task.projectId)),
     },
     gantt: {
       zoom: 19,
@@ -174,7 +181,7 @@ export function versionSpec(list: Version[], ctx: Ctx): RecordSpec<Version> {
       { key: 'code', label: 'Version', width: 'minmax(13rem, 1fr)', render: (v) => <span className="font-mono text-xs text-accent">{v.code}</span> },
       { key: 'task', label: 'Task', width: '7rem', render: taskName, sortValue: taskName },
       { key: 'artist', label: 'Artist', width: '10rem', render: (v) => <PersonChip personId={v.createdById} />, sortValue: (v) => personName(v.createdById) },
-      { key: 'status', label: 'Status', width: ctx.statusDisplay === 'long' ? '8.5rem' : '5rem', render: (v) => pill(ctx, v.status) },
+      { key: 'status', label: 'Status', width: ctx.statusDisplay === 'long' ? '8.5rem' : '5rem', render: (v) => pill(ctx, 'Version', v) },
       { key: 'submitted', label: 'Submitted', width: '8.5rem', render: (v) => formatDateTime(v.submittedAt), sortValue: (v) => v.submittedAt },
       { key: 'desc', label: 'Description', width: 'minmax(12rem, 1fr)', render: (v) => <span className="truncate text-fg-muted">{v.description}</span>, sortValue: (v) => v.description },
     ],
@@ -182,7 +189,7 @@ export function versionSpec(list: Version[], ctx: Ctx): RecordSpec<Version> {
       columns: 3,
       media: (v) => v.code,
       title: (v) => <span className="font-mono text-xs text-accent">{v.code}</span>,
-      status: (v) => pill(ctx, v.status),
+      status: (v) => pill(ctx, 'Version', v),
       fields: [
         { label: 'Task', render: taskName },
         { label: 'Artist', render: (v) => <PersonChip personId={v.createdById} /> },
@@ -195,12 +202,13 @@ export function versionSpec(list: Version[], ctx: Ctx): RecordSpec<Version> {
       caption: (v) => (
         <>
           <span className="truncate font-mono text-xs text-accent">{v.code}</span>
-          <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, v.status)}</span>
+          <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, 'Version', v)}</span>
         </>
       ),
       badge: (v) => `${v.frameOut - v.frameIn + 1}f`,
     },
     group: {
+      statusField: statusOf(ctx, 'Version', list[0]?.projectId ?? null),
       fields: [
         { code: 'status', label: 'Status' },
         { code: 'taskId', label: 'Task' },
@@ -208,7 +216,7 @@ export function versionSpec(list: Version[], ctx: Ctx): RecordSpec<Version> {
         { code: 'submittedAt', label: 'Submitted' },
       ],
       value: (version, field) => {
-        if (field === 'status') return statusBucket(version.status);
+        if (field === 'status') return statusBucket(statusOf(ctx, 'Version', version.projectId), version.status);
         if (field === 'taskId') return textBucket(version.taskId, taskName(version));
         if (field === 'createdById') return textBucket(version.createdById, personName(version.createdById));
         return textBucket(version.submittedAt.slice(0, 10), formatDateTime(version.submittedAt), version.submittedAt);
@@ -252,7 +260,7 @@ export function noteSpec(
       { key: 'regarding', label: 'Regarding', width: '11rem', render: (n) => <span className="truncate font-mono text-xs text-accent">{versionCode(n)}</span>, sortValue: (n) => versionCode(n) },
       { key: 'from', label: 'From', width: '9rem', render: (n) => <PersonChip personId={n.authorId} />, sortValue: (n) => personName(n.authorId) },
       { key: 'to', label: 'To', width: '9rem', render: (n) => <PersonChip personId={n.toId} />, sortValue: (n) => personName(n.toId) },
-      { key: 'status', label: 'Status', width: '6rem', render: (n) => pill(ctx, n.status) },
+      { key: 'status', label: 'Status', width: '6rem', render: (n) => pill(ctx, 'Note', n) },
       { key: 'created', label: 'Created', width: '8.5rem', render: (n) => formatDateTime(n.createdAt), sortValue: (n) => n.createdAt },
       { key: 'frame', label: 'Frame', width: '4.5rem', align: 'end', render: (n) => <span className="font-mono text-xs tabular-nums">{n.frame ?? '-'}</span> },
       { key: 'replies', label: 'Replies', width: '4.5rem', align: 'end', render: (n) => repliesOf(n).length, sum: (n) => repliesOf(n).length, sortValue: (n) => repliesOf(n).length },
@@ -268,12 +276,13 @@ export function noteSpec(
       caption: (n) => (
         <>
           <span className="truncate text-sm">{personName(n.authorId)}</span>
-          <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, n.status)}</span>
+          <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, 'Note', n)}</span>
         </>
       ),
       badge: (n) => (n.frame !== undefined ? `Frame ${n.frame}` : 'Note'),
     },
     group: {
+      statusField: statusOf(ctx, 'Note', threads[0]?.projectId ?? null),
       fields: [
         { code: 'status', label: 'Status' },
         { code: 'authorId', label: 'From' },
@@ -281,7 +290,7 @@ export function noteSpec(
         { code: 'createdAt', label: 'Created' },
       ],
       value: (note, field) => {
-        if (field === 'status') return statusBucket(note.status);
+        if (field === 'status') return statusBucket(statusOf(ctx, 'Note', note.projectId), note.status);
         if (field === 'authorId') return textBucket(note.authorId, personName(note.authorId));
         if (field === 'toId') return textBucket(note.toId, personName(note.toId));
         return textBucket(note.createdAt.slice(0, 10), formatDateTime(note.createdAt), note.createdAt);
@@ -385,13 +394,13 @@ export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
       { key: 'code', label: 'Code', width: '9rem', render: (a) => <span className="font-mono text-xs">{a.code}</span> },
       { key: 'type', label: 'Type', width: '6rem', render: (a) => <span className="capitalize">{a.type}</span> },
       { key: 'scope', label: 'Scope', width: '6rem', render: library, sortValue: (a) => (a.projectId === null ? 'Library' : 'Project') },
-      { key: 'status', label: 'Status', width: '8.5rem', render: (a) => pill(ctx, a.status) },
+      { key: 'status', label: 'Status', width: '8.5rem', render: (a) => pill(ctx, 'Asset', a) },
     ],
     card: {
       columns: 3,
       media: (a) => a.code,
       title: (a) => a.name,
-      status: (a) => pill(ctx, a.status),
+      status: (a) => pill(ctx, 'Asset', a),
       fields: [
         { label: 'Code', render: (a) => <span className="font-mono text-xs">{a.code}</span> },
         { label: 'Type', render: (a) => <span className="capitalize">{a.type}</span> },
@@ -403,18 +412,19 @@ export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
       caption: (a) => (
         <>
           <span className="truncate">{a.name}</span>
-          <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, a.status)}</span>
+          <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, 'Asset', a)}</span>
         </>
       ),
     },
     group: {
+      statusField: statusOf(ctx, 'Asset', list[0]?.projectId ?? null),
       fields: [
         { code: 'type', label: 'Type' },
         { code: 'status', label: 'Status' },
         { code: 'scope', label: 'Scope' },
       ],
       value: (asset, field) => {
-        if (field === 'status') return statusBucket(asset.status);
+        if (field === 'status') return statusBucket(statusOf(ctx, 'Asset', asset.projectId), asset.status);
         if (field === 'type') return textBucket(asset.type, asset.type);
         return textBucket(asset.projectId ?? 'library', asset.projectId === null ? 'Library' : 'Project');
       },

@@ -16,7 +16,7 @@ isProject: false
 
 # Business and infrastructure plan
 
-Living document. Companions: [Business_model.md](Business_model.md) (pricing), [product_master_plan.md](product_master_plan.md) (vision), [roadmap.md](roadmap.md) (product build), [architecture.md](architecture.md) (tech), [api_plan.md](api_plan.md), [all_app_actions.md](all_app_actions.md).
+Living document. Companions: [Business_model.md](Business_model.md) (pricing), [product_master_plan.md](product_master_plan.md) (vision), [roadmap.md](../roadmap.md) (product build), [architecture.md](architecture.md) (tech), [api_plan.md](api_plan.md), [all_app_actions.md](all_app_actions.md).
 
 Working product name: **SGPipeline**. Company legal name TBD.
 
@@ -54,7 +54,7 @@ Gates are **outcome-based**, not calendar-based. Dates below are order-of-magnit
 | **E — Broader availability** | Free-to-start public cloud + support tiers | After D proves service load | Pricing live; docs; hire plan funded; legal terms public |
 | **F — Steady state** | Iterate product + culture; optional raise or stay independent | Ongoing | See §8 Investment |
 
-Product detail stays in [roadmap.md](roadmap.md). This file owns **company, people, money, culture, and ops readiness** around that product.
+Product detail stays in [roadmap.md](../roadmap.md). This file owns **company, people, money, culture, and ops readiness** around that product.
 
 ---
 
@@ -62,7 +62,7 @@ Product detail stays in [roadmap.md](roadmap.md). This file owns **company, peop
 
 ### 3.1 Product (pointer)
 
-Follow [roadmap.md](roadmap.md) Phase 0–1 and the Permissions / Configure work already in Storybook. Do not invent a second roadmap here.
+Follow [roadmap.md](../roadmap.md) Phase 0–1 and the Permissions / Configure work already in Storybook. Do not invent a second roadmap here.
 
 ### 3.2 Company shell (even before “real” customers)
 

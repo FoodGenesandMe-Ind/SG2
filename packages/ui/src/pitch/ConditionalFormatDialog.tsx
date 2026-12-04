@@ -13,7 +13,9 @@ import {
   ruleMatches,
   styleCss,
 } from './conditionalFormat';
+import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
+import { relatedField } from './relatedFields';
 import { ChoicePill, isChoiceField } from './StatusPill';
 
 type AnyRecord = Record<string, unknown>;
@@ -74,11 +76,13 @@ function ValueEditor({
   condition,
   field,
   fields,
+  projectId = null,
   onChange,
 }: {
   condition: FormatCondition;
   field: EffectiveField;
   fields: EffectiveField[];
+  projectId?: string | null;
   onChange: (value: ConditionValue) => void;
 }) {
   const kind = kindOf(field, fields);
@@ -165,19 +169,16 @@ function ValueEditor({
         />
       )}
       {value?.kind === 'field' && (
-        <select
-          aria-label="Field to compare with"
-          className={control}
-          style={height}
+        <HopSelect
+          fields={fields.filter((item) => item.code !== field.code)}
+          projectId={projectId}
           value={value.field}
-          onChange={(e) => onChange({ kind: 'field', field: e.target.value })}
-        >
-          {sameKind.map((f) => (
-            <option key={f.code} value={f.code}>
-              {f.label}
-            </option>
-          ))}
-        </select>
+          ariaLabel="Field to compare with"
+          className={`${control} w-40`}
+          title="Another field of the same kind. Open a link to use one of its fields."
+          leaf={(item) => kindOf(item, fields) === kind}
+          onChange={(code) => onChange({ kind: 'field', field: code })}
+        />
       )}
     </span>
   );
@@ -186,31 +187,32 @@ function ValueEditor({
 export function ConditionRow({
   condition,
   fields,
+  projectId = null,
   onChange,
   onRemove,
 }: {
   condition: FormatCondition;
   fields: EffectiveField[];
+  projectId?: string | null;
   onChange: (condition: FormatCondition) => void;
   onRemove?: () => void;
 }) {
-  const field = fields.find((f) => f.code === condition.field) ?? fields[0];
+  const field = fields.find((item) => item.code === condition.field) ?? relatedField(condition.field, fields, projectId) ?? fields[0];
   const kind = kindOf(field, fields);
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-md bg-surface-sunken/60 p-1.5" role="group" aria-label="Condition">
-      <select
-        aria-label="Field"
-        className={`${control} w-40`}
-        style={height}
-        value={field.code}
-        onChange={(e) => onChange(newCondition(fields.find((f) => f.code === e.target.value)!, fields))}
-      >
-        {fields.map((f) => (
-          <option key={f.code} value={f.code}>
-            {f.label}
-          </option>
-        ))}
-      </select>
+      <HopSelect
+        fields={fields}
+        projectId={projectId}
+        value={field?.code ?? ''}
+        ariaLabel="Field"
+        className={`${control} w-44`}
+        title="The field this condition tests. Open a link to use one of its fields."
+        onChange={(code) => {
+          const next = fields.find((item) => item.code === code) ?? relatedField(code, fields, projectId);
+          if (next) onChange(newCondition(next, fields));
+        }}
+      />
       <select
         aria-label="Operator"
         className={control}
@@ -227,7 +229,7 @@ export function ConditionRow({
           </option>
         ))}
       </select>
-      <ValueEditor condition={condition} field={field} fields={fields} onChange={(value) => onChange({ ...condition, value })} />
+      <ValueEditor condition={condition} field={field} fields={fields} projectId={projectId} onChange={(value) => onChange({ ...condition, value })} />
       {onRemove && (
         <button className="ml-auto flex size-6 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg" aria-label="Remove condition" onClick={onRemove}>
           <Icon name="x" size={13} />
@@ -273,6 +275,7 @@ export function ConditionalFormatDialog({
   rules: pageRules,
   projectRules,
   canEditProject,
+  projectId = null,
   startColumn,
   onApply,
   onClose,
@@ -294,6 +297,7 @@ export function ConditionalFormatDialog({
   /** Project-wide rules for this table, in order. */
   projectRules: ConditionalFormat[];
   canEditProject: boolean;
+  projectId?: string | null;
   /** The column whose header was right-clicked. */
   startColumn?: string;
   onApply: (pageRules: ConditionalFormat[], projectRules: ConditionalFormat[]) => void;
@@ -537,6 +541,7 @@ export function ConditionalFormatDialog({
                   key={ci}
                   condition={c}
                   fields={fields}
+                  projectId={projectId}
                   onChange={(next) => update({ conditions: rule.conditions.map((x, xi) => (xi === ci ? next : x)) })}
                   onRemove={rule.conditions.length > 1 ? () => update({ conditions: rule.conditions.filter((_, xi) => xi !== ci) }) : undefined}
                 />

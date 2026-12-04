@@ -1262,7 +1262,7 @@ function fieldChoices(model: TablePageModel) {
   const eligible = model.fields.filter((field) => field.type !== 'media');
   const inColumns = model.columns.map((column) => eligible.find((field) => field.code === column.code)).filter((field): field is EffectiveField => !!field);
   const rest = eligible.filter((field) => !inColumns.includes(field)).sort((a, b) => a.label.localeCompare(b.label));
-  return [...inColumns, ...rest].map((field) => ({ code: field.code, label: field.label }));
+  return [...inColumns, ...rest].map((field) => ({ code: field.code, label: field.label, type: field.type }));
 }
 
 /** Card columns stay compact: a long value is shortened so several fields can share a row. */

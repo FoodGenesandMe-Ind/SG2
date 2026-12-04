@@ -1,4 +1,6 @@
 import {
+  choiceLabel,
+  resolveTableConfig,
   assets,
   buildNavTree,
   company,
@@ -9,7 +11,6 @@ import {
   people,
   projects,
   shots,
-  statusValues,
   tables,
   tasks,
   branchStatus,
@@ -38,8 +39,9 @@ const plannedScreens = [
 
 const VIEWER_ID = 'p01';
 
-function statusLabel(code: string) {
-  return statusValues.find((s) => s.code === code)?.label ?? code;
+/** Statuses belong to each project, so a shot's status reads through its project's Shot Status field. */
+function statusLabel(projectId: string, code: string) {
+  return choiceLabel(resolveTableConfig('Shot', projectId)?.fields.find((field) => field.code === 'status') ?? { type: 'status' }, code);
 }
 
 function NavLevelOutline({ level }: { level: NavLevel }) {
@@ -121,7 +123,7 @@ export function App() {
         {productions.map((project) => {
           const projectShots = shots.filter((s) => s.projectId === project.id);
           const byStatus = [...new Set(projectShots.map((s) => s.status))].map(
-            (code) => `${statusLabel(code)} ${projectShots.filter((s) => s.status === code).length}`,
+            (code) => `${statusLabel(project.id, code)} ${projectShots.filter((s) => s.status === code).length}`,
           );
           const branch = branchStatus(project.id);
           const count = (status: string) => branch?.incoming.filter((c) => c.status === status).length ?? 0;

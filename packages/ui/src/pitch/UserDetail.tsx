@@ -9,7 +9,8 @@ import {
   type StatusDisplay,
   type Task,
 } from '@sgp/mock-data';
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
+import { ProjectFieldsContext } from './projectFields';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { directions, type Direction } from './directions';
 import { Icon } from './Icon';
@@ -238,7 +239,7 @@ export function UserDetail({
     const next = (peerIndex + delta + peerCount) % peerCount;
     onNavigate(peers[next]!, next);
   };
-  const ctx = { direction, statusDisplay };
+  const ctx = { direction, statusDisplay, fieldsOf: useContext(ProjectFieldsContext) };
 
   const tabs: Array<{ id: UserTab; label: string; count?: number }> = [
     { id: 'activity', label: 'Activity', count: data.activity.length },

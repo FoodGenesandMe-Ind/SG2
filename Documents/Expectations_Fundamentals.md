@@ -1,6 +1,6 @@
 # Expectations — Fundamentals
 
-Stream-of-thought requirements for the platform. Organized for reading, not rewritten into a different product. Build order lives in [roadmap.md](roadmap.md); architecture decisions in [architecture.md](architecture.md).
+Stream-of-thought requirements for the platform. Organized for reading, not rewritten into a different product. Build order lives in [roadmap.md](../roadmap.md); architecture decisions in [architecture.md](architecture.md).
 
 ---
 
@@ -25,7 +25,7 @@ The UI is organized around this hierarchy. Some tables are **system** (Company, 
 
 Projects are where clients create work, each with a distinct pipeline **type**—film, animation, manga, design, video games, etc. We ship several pipeline-type templates to start from, and clients can create their own.
 
-Same system table, different meaning per project: in "Nemo" the Shots Status field (system, but customizable) might be Not Ready → Ready to Start → In Story → In Layout → In Animation → In Comp/Light → Final; in "Pirates" they only want Ready to Start, In Progress, and Final Render Complete. Statuses represent progress in *that* pipeline. Each project owns its statuses and List values: a new project copies its template's, and changing them never reaches another project. People, exports, and the API use the names, never a hidden code.
+Same system table, different meaning per project: in "Nemo" the Shots Status field (system, but customizable) might be Not Ready → Ready to Start → In Story → In Layout → In Animation → In Comp/Light → Final; in "Pirates" they only want Ready to Start, In Progress, and Final Render Complete. Statuses represent progress in _that_ pipeline. Each project owns its statuses and List values: a new project copies its template's, and changing them never reaches another project. People, exports, and the API use the names, never a hidden code.
 
 Related: the app must hide/show fields and their nuances based on project, template, and permissions. That means a robust platform that tracks a lot of **meta** about tables, fields, and data—not hard-coded screens.
 
@@ -50,9 +50,11 @@ We embrace that clients want customizable colors, status names, and icons; condi
 
 **Field types:** all the usual Postgres-ish types, **plus** specialized ones—query fields, calculated fields, Status fields (long: "In Progress", short: "IP", plus a customizable icon).
 
-**Query fields:** e.g. on Shot, "Finished Props" = linked Assets of type Prop with status Finished; or "Latest Version" = latest linked Version (or a hyperlinked count). Scope can be per-page (saved with the view), per-project, or per-company. Placeholder: computed on the fly (not stored rows), but **exportable and available via the API**—the API runs the same query-on-the-fly rather than making scripts rebuild it.
+**Query fields:** e.g. on Shot, "Animation Dept" = Tasks where Link is this Shot and Stage is Animation, shown as a status breakdown or a status percentage; "Latest approved version" = Versions where the task's link is this Shot and Status is Approved, the newest one. Scope can be per-page (saved with the view), per-project, or per-company. Placeholder: computed on the fly (not stored rows), but **exportable and available via the API**—the API runs the same query-on-the-fly rather than making scripts rebuild it, for every parent id on the page in one grouped query.
 
-A query field reaches its records along a path of links, the same path a detail-page tab uses (a shot's Tasks, then their Versions), with filters on the way. Its result is one of: a count, a summary (sum, average, min, max), a list of records, or **one record** picked by an order ("the latest by Submitted"). A one-record result behaves like a link field: it shows the record's name as a hyperlink, and its fields (including its media) can be shown through it like any related field.
+A query field is a query: a table, filter groups (the same filters as a page, including through links, and a This record value), then a display. The display is a summary (the same kinds as a column summary, including a status breakdown bar and a status percentage), a list, or **one record** picked by an order ("the latest by Submitted"). A one-record result behaves like a link field: it shows the record's name as a hyperlink, and its fields (including its media) can be shown through it like any related field.
+
+**Hops through links** are one path, used everywhere a field is picked: page columns (table, cards, thumbnails, kanban, gantt), page filters, query fields, group, sort, formulas, and conditional formatting. A link opens as far as you click. A link to one record shows that field. A link to many shows each value.
 
 **Media playback (building blocks, never tied to one table):**
 
@@ -123,7 +125,7 @@ Notes addressed to you always land in the inbox: read/unread, from, timestamp, a
 
 ## 8. API and the Event table
 
-We embrace that pipelines are deeply wired into other business logic, so the **API is extremely robust**. Key to that is the **Event table**: it tracks *every single thing* that happens in the pipeline, because clients rely on it to trigger their own processes.
+We embrace that pipelines are deeply wired into other business logic, so the **API is extremely robust**. Key to that is the **Event table**: it tracks _every single thing_ that happens in the pipeline, because clients rely on it to trigger their own processes.
 
 ---
 
@@ -135,7 +137,7 @@ Production management (accountants, producers, third-party funders, studio execu
 
 **Scheduling (core):** Gantt, task dependencies, basic resource views—already in the staples above.
 
-**Scheduling (enhanced) — Footage Charts:** like Disney / Pixar footage charts (Nephi pioneered sophisticated ones at Pixar/Disney; still used there and at places like Illumination). A detailed plan where each step depends on both **staffing** and **output from previous steps**. **Inventory** is key—no inventory to work on is bad; people sit idle. Inputs are staffing assumptions and that staff's productivity. A series assumes faster output; a big-budget feature assumes lower productivity and higher quality. Full build breakdown: [roadmap.md](roadmap.md) §5.1.1.
+**Scheduling (enhanced) — Footage Charts:** like Disney / Pixar footage charts (Nephi pioneered sophisticated ones at Pixar/Disney; still used there and at places like Illumination). A detailed plan where each step depends on both **staffing** and **output from previous steps**. **Inventory** is key—no inventory to work on is bad; people sit idle. Inputs are staffing assumptions and that staff's productivity. A series assumes faster output; a big-budget feature assumes lower productivity and higher quality. Full build breakdown: [roadmap.md](../roadmap.md) §5.1.1.
 
 ---
 
@@ -183,7 +185,13 @@ Switching tools is scary. AI-assisted migration: ask for existing schema or API 
 
 **Voice:** help studios with quick voice-over / voices (connected tech or in-app). Integral: employees use their own voice (or voice models), and agents create / manipulate lines with that voice—"that line is perfect but needs to be half a second faster," or "almost perfect, just a little more raspiness for this character."
 
-
 **Nephi Notes**
-- Some system Tables are not eligible to be a 'link' -- e.g. when creating fields of type 'link' or 'multiple link'.  Those tables are:  Permissions, 
-- If configuring a table from scratch, here are a list of all the options / legos that can be added: project based? has Tasks? 
+
+- Some system Tables are not eligible to be a 'link' -- e.g. when creating fields of type 'link' or 'multiple link'. Those tables are: Permissions,
+- If configuring a table from scratch, here are a list of all the options / legos that can be added: project based? has Tasks?
+
+**What ships as "System"**
+Tables: Permissions, Users (sometimes referred to as People), Notes, Tasks, Issues, Timecards, Projects, Templates, Tables (a list of all the Tables in the Company),
+
+**Automated backups on the cloud if you like, and the option to back everything up and store locally manually, at will.**
+This gives multiple layers of fail-overs: we have timely backups of clients data that is stored in a secure location, one that is separate and accessed via a security / 2fa that originates with the client, so even if our entire tech stack is compromised, clients have a fire-walled backup they can fail over to.

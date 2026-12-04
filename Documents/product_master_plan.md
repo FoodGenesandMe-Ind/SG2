@@ -86,7 +86,7 @@ A customizable database platform than facilitates creating customizable pipeline
 
 ## Architecture
 
-[architecture.md](architecture.md) is where we brainstorm with Agents over which tech is best suited for this app, and where decisions are logged.
+[architecture.md](architecture.md) is where we brainstorm with Agents over which tech is best suited for this app, and where decisions are logged. Executive build order: [roadmap.md](../roadmap.md).
 
 ## UI
 

@@ -191,6 +191,7 @@ export function RulesBoard({
   columns,
   records,
   noun,
+  projectId = null,
   enabled = ALL_VIEWS,
   onPageRules,
   onProjectRules,
@@ -206,6 +207,8 @@ export function RulesBoard({
   records: Array<Record<string, unknown>>;
   /** Plural record name, for example "shots". */
   noun: string;
+  /** The page's project, for fields read through links. */
+  projectId?: string | null;
   /** Views turned on for the page. */
   enabled?: TableView[];
   onPageRules: (rules: ConditionalFormat[]) => void;
@@ -263,6 +266,7 @@ export function RulesBoard({
           records={records}
           noun={noun}
           onSave={(rule, scope) => save(rule, scope ?? editing.scope)}
+          projectId={projectId}
           onCancel={() => setEditing(null)}
         />
       )}
@@ -280,6 +284,7 @@ function RuleForm({
   records,
   noun,
   onSave,
+  projectId = null,
   onCancel,
 }: {
   rule: ConditionalFormat;
@@ -295,6 +300,7 @@ function RuleForm({
   records?: Array<Record<string, unknown>>;
   noun?: string;
   onSave: (rule: ConditionalFormat, scope?: 'page' | 'project') => void;
+  projectId?: string | null;
   onCancel: () => void;
 }) {
   const [rule, setRule] = useState(initial);
@@ -323,6 +329,7 @@ function RuleForm({
             condition={condition}
             fields={fields}
             onChange={(next) => update({ conditions: rule.conditions.map((item, at) => (at === index ? next : item)) })}
+            projectId={projectId}
             onRemove={rule.conditions.length > 1 ? () => update({ conditions: rule.conditions.filter((_, at) => at !== index) }) : undefined}
           />
         ))}

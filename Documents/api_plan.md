@@ -16,7 +16,7 @@ isProject: false
 
 # API plan
 
-Living document at the repo root. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md) (product requirements the API must serve), [architecture.md](architecture.md) (stack and Event/query decisions), [roadmap.md](roadmap.md) (§1.12 Public API and SDK), [product_master_plan.md](product_master_plan.md) (vision). Where this plan and the fundamentals overlap, the fundamentals win on *what* the product does; this plan wins on *how the public API exposes it*.
+Living document under Documents. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md) (product requirements the API must serve), [architecture.md](architecture.md) (stack and Event/query decisions), [roadmap.md](../roadmap.md) (§1.12 Public API and SDK), [product_master_plan.md](product_master_plan.md) (vision). Where this plan and the fundamentals overlap, the fundamentals win on *what* the product does; this plan wins on *how the public API exposes it*.
 
 Working product name: **SGPipeline**. The API is the product surface that pipeline TDs, DCC tools, the web app, the desktop agent, MCP agents, and client automations all share. There is no private UI-only API.
 
@@ -32,10 +32,11 @@ Working product name: **SGPipeline**. The API is the product surface that pipeli
 6. **SGPipeline API principles** — one public API, permissions in SQL, schema as data
 7. **Parity matrix** — Flow capability → our answer
 8. **One-ups** — where we deliberately beat them
-9. **Surface design** — REST, Python SDK, OpenAPI, events, uploads, MCP
-10. **Migration and familiarity** — Shotgun-shaped SDK without locking ourselves to their bugs
-11. **Phased delivery** — tied to roadmap
-12. **Open** — unresolved decisions
+9. **Events, webhooks, and Action Menu Items (deep dive)** — Flow analysis + fully baked SGPipeline contract
+10. **Surface design** — REST, Python SDK, OpenAPI, events, uploads, MCP
+11. **Migration and familiarity** — Shotgun-shaped SDK without locking ourselves to their bugs
+12. **Phased delivery** — tied to roadmap
+13. **Open** — unresolved decisions
 
 ---
 
@@ -145,16 +146,19 @@ Python methods / REST equivalents:
 
 ### 2.6 Events and automation
 
+Inventory only—**full analysis in §9**.
+
 | Job | Flow |
 | --- | --- |
 | EventLogEntry entity | Poll via `find` (classic event daemon pattern) |
-| Event type naming | `Shotgun_{Entity}_{New\|Change\|Retirement\|Revival}` plus Toolkit / custom |
+| Event type naming | `Shotgun_{Entity}_{New|Change|Retirement|Revival}` plus Toolkit / custom |
 | Webhooks CRUD | REST webhooks + deliveries + redeliver |
 | Webhook filters | project, entity, field (partially honored — see traps) |
 | Signed payloads | secret token + signature headers |
 | Custom / system events | login, AMI triggered, import, permission rule changes, etc. |
 | Exclusions | EventLogEntry itself, API users, connection entities not webhookable |
-| Action Menu Items | UI → HTTP / protocol handler with selection context (not a CRUD method, but an integration contract) |
+| Action Menu Items | UI → HTTP / protocol handler with selection context (integration contract) |
+
 
 ### 2.7 Toolkit-adjacent (filesystem / DCC)
 
@@ -263,7 +267,7 @@ Drawn from architecture and fundamentals; restated as API law:
 2. **Permissions and layered config applied in the query engine**, not after fetch.
 3. **Schema, pages, formulas, conditional formatting, and query fields are data** — readable and writable under permission.
 4. **Events are transactional with the change** — if it happened, the event exists; strictly increasing IDs per company; immutable.
-5. **Query fields and calculated fields evaluate on the server** and are returnable/exportable (fundamentals §29) — clients must not re-implement the query.
+5. **Query fields and calculated fields evaluate on the server** and are returnable/exportable (fundamentals §29) — clients must not re-implement the query. `schema.fields.evaluate` takes the parent ids on the page and returns every query field's values in one grouped query. A query per row is the Flow performance bug. Evaluation uses the same permission filters as reading records.
 6. **Tokens** (`current_user`, `today`, `assigned_to`, …) work in filters, permissions, and formulas the same way in API and UI.
 7. **UUIDs strategically** for public IDs where renumbering/merge would hurt; integer cursors fine for event streaming.
 8. **Versioned REST + OpenAPI**; Python SDK is the TD-facing primary; TypeScript client generated for the web app.
@@ -292,9 +296,9 @@ Status key: **Must** = ship for TD credibility; **Should** = near-term; **Later*
 | Activity / follow | Yes | Yes (Follow config per project) | Must |
 | Work schedule | Yes | Yes (feeds timecards / Gantt) | Should |
 | Preferences | Read subset | Read/write under admin perms | Should / Beat |
-| Event poll / daemon pattern | Yes | Cursor API | Must / Beat |
-| Webhooks + deliveries | Yes | Signed + honest filters + health | Must / Beat |
-| AMI-like actions | Yes | Action hooks / menu items as data | Should |
+| Event poll / daemon pattern | Yes | Cursor API + monotonic ids (§9) | Must / Beat |
+| Webhooks + deliveries | Yes | Signed + **enforced** filters + health (§9) | Must / Beat |
+| AMI-like actions | Yes | Actions as data + invoke Event (§9) | Must / Beat |
 | Hierarchy nav API | Yes | Nav tree from pages/folders | Must |
 | OpenAPI discovery | Yes | Yes (source of truth) | Must |
 | OAuth / script keys / user auth | Yes | OIDC + API keys + user tokens | Must |
@@ -330,11 +334,8 @@ These are not nice-to-haves. They are the answer to Autodesk’s published gaps 
 
 ### 8.2 Events that studios can trust
 
-- Transactional write + event (architecture §4.8).
-- Cursor: `GET /events?after_id=&table=&type=` with stable ordering.
-- Webhooks that **reject** unenforceable filters; delivery log; redelivery; admin-visible throttle/backlog state (fix the “we were quarantined and didn’t know” failure).
-- Hosted automation runners optional; self-hosted workers still first-class.
-- Export/archive event ranges (CSV/Parquet) without silent gaps.
+See **§9** for the fully baked contract (schema, ordering, webhooks, AMIs, automations, traps we refuse to copy). One-line summary: transactional write + event; monotonic cursor; enforced webhook filters + health; Actions as data; export with gap markers.
+
 
 ### 8.3 Performance and honesty
 
@@ -363,9 +364,170 @@ These are not nice-to-haves. They are the answer to Autodesk’s published gaps 
 
 ---
 
-## 9. Surface design
+## 9. Events, webhooks, and Action Menu Items (deep dive)
 
-### 9.1 Transports
+Flow’s integration power is not the CRUD alone—it is the **EventLogEntry stream**, **webhooks**, and **Action Menu Items (AMIs)**. Studios automate pipelines by reacting to that stream. Our earlier sections only sketched this; this section is the contract. Roadmap: [../roadmap.md](../roadmap.md) §1.5, §1.12, §2.3, §8.3. Architecture guarantees: [architecture.md](architecture.md) §4.8. Agent tools: [all_app_actions.md](all_app_actions.md).
+
+### 9.1 How Flow / ShotGrid handles events
+
+**EventLogEntry is an entity.** Every meaningful action creates a row studios can `find` / REST-search like any other type. Common fields TDs rely on: `id`, `event_type`, `attribute_name`, `meta`, `entity` (type/id/name), `user`, `created_at`, `project`, and session correlation.
+
+**Event type grammar.** Lifecycle pattern:
+
+`Shotgun_{EntityType}_{New|Change|Retirement|Revival}`
+
+Examples: `Shotgun_Task_New`, `Shotgun_Shot_Change`, `Shotgun_Version_Retirement`. Toolkit and custom tools may use their own application prefix. **Change** events typically include which attribute changed and old/new values inside `meta`.
+
+**Who generates events.** Web UI, Python/REST API scripts, Toolkit, imports, logins/logouts, AMI triggers, preference and permission-rule changes, and other custom system events (see webhook custom-event lists in Autodesk docs).
+
+**Ordering reality (Flow sharp edge).** Autodesk documents that under transactions, event IDs may **gap** and may appear **out of order**. The self-hosted **event daemon** waits for gaps so plugins see ID order. **Webhooks deliver as events appear**, not necessarily in ID order. Consumers must dedupe and tolerate holes. Sources: [Writing Event-Driven Triggers](https://developers.shotgridsoftware.com/0d8a11d9/), [Webhooks Guide](https://help.autodesk.com/view/SGDEV/ENU/?contextId=WE_WEBOOK_GUIDE), Python API Event Types.
+
+### 9.2 How clients use the event stream to automate
+
+Flow leaves **business logic to the studio**. The platform emits the stream; plugins and webhooks do the work.
+
+| Pattern | Typical use |
+| --- | --- |
+| Self-hosted **event daemon** + Python plugins | Firehose; resume from last ID; backlog; register plugin paths; hand events to callbacks |
+| Poll `EventLogEntry` in scripts | Lightweight / one-off jobs |
+| Status cascade | Upstream Task Final → open downstream Tasks |
+| Disk / path create | Shot/Asset New → mkdir via Toolkit templates |
+| Note → Task signal | Note created → Task status “retakes” / notify assignee |
+| External systems | Farm submit, Slack/email, ShotGrid↔ftrack/Jira bridges |
+| AMI + events | AMI stores payload on an EventLogEntry (`meta.ami_payload`); light payload returns event id for fetch |
+
+Daemon responsibilities studios babysit today: remember last processed id, recover backlog, reconnect, plugin load/reload, ordered processing. That ops burden is a primary one-up target for us.
+
+### 9.3 Webhooks — Flow analysis and our requirements
+
+From Autodesk’s webhook docs ([Webhooks](https://developers.shotgridsoftware.com/3d448f5e/), Webhooks Guide):
+
+| | Flow webhooks | Flow event daemon |
+| --- | --- | --- |
+| Scope | Few selected event types | Firehose; filter in plugin |
+| Ops | Managed by Autodesk | Customer-hosted Python service |
+| Language | Any (HTTP) | Python |
+| Throttling | ~6s per delivery; site can be quarantined | None (your box) |
+| Failed recovery | Resend via UI/API | Restart from event ID |
+| Delivery log retention | ~7 days | Your event retention prefs |
+| Ordering | As events appear (not always ID order) | Waits for gaps; ID order |
+
+**Subscriptions:** entity lifecycle (create/update/delete/revive) for API-visible entities; **custom** events (login, AMI triggered, import, preference/permission changes, …). **Excluded:** EventLogEntry itself, API users, connection entities.
+
+**Filters:** project / entity / field—**partially honored in practice** (probes report filters accepted then ignored). Signed secret, SSL validation, batching, acknowledgements, redeliver.
+
+**Community pain:** opaque rate-limit / quarantine with no admin banner ([Webhook Rate Limiting](https://community.shotgridsoftware.com/t/webhook-rate-limiting/13543)).
+
+**SGPipeline webhook requirements (fully baked):**
+
+1. Validate and **enforce** filters; reject unenforceable config at create/update time.  
+2. Signed payloads; at-least-once delivery; **event id** for dedupe.  
+3. Delivery log with redeliver; **health / backlog / throttle visibility** in UI and API (admin events when degraded).  
+4. Delivery log retention longer than seven days **or** exportable before purge.  
+5. Firehose still available via **cursor API** for daemon-class consumers.  
+6. Optional hosted workers; self-hosted consumers first-class.
+
+### 9.4 Action Menu Items (AMIs) — Flow analysis and our requirements
+
+From [Custom Action Menu Items](https://developers.shotgridsoftware.com/67695b40/):
+
+**Config fields.** Title; entity type (or all); URL (HTTP(S) or **custom protocol**); list order; folder (one level); modal iframe; selection required; permission groups; projects; secret token; light payload; poll_for_data_updates; placements (right-click, Add Entity menu, override Add Entity, user-menu Internal Resources).
+
+**Click contract.** HTTP → POST in new window/modal with page context. Custom protocol → GET (size limits → **light payload** recommended). Payload includes: `user_id` / `user_login`, `entity_type`, `selected_ids`, `ids` (page query), page title/id, hostname, referrer, `session_uuid`, visible `cols` / display names, view, sort/group fields, and `project_id`/`project_name` when uniform.
+
+**Light payload.** Handler receives EventLogEntry id; fetches full AMI data from `meta.ami_payload`.
+
+**Classic studio examples.** Open in Maya; Send to render farm; Build PDF report; Version packager.
+
+**SGPipeline Actions (AMI) requirements:**
+
+1. Actions are **data**—CRUD via API and Permissions admin, not opaque admin-only UI.  
+2. Modern JSON selection payload (same information as Flow’s form fields).  
+3. HTTP URL and/or desktop protocol via our desktop agent.  
+4. Invoke emits `action.invoked` Event; optional realtime/poll refresh of the calling page via correlation/session id.  
+5. Per-action ACL **and** the asking user’s record gates ([all_app_actions.md](all_app_actions.md)). Prefer per-action ACL over “anyone who can Edit the entity” (roadmap gate P10).
+
+### 9.5 Fully baked SGPipeline Events model
+
+```mermaid
+flowchart TB
+  Mutate[Record or config mutate] --> Tx[Same DB transaction]
+  Tx --> Row[Domain row committed]
+  Tx --> Ev[Event row committed]
+  Ev --> Cursor[Event cursor API]
+  Ev --> WH[Signed webhooks]
+  Ev --> RT[Realtime WebSocket]
+  Ev --> Auto[Built-in automations]
+  Ev --> UI[Events table pages]
+  AMI[Action menu invoke] --> Ev
+  AMI --> Handler[HTTP or desktop protocol]
+```
+
+#### Event record schema (API)
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Strictly increasing integer **per company** (cursor resume) |
+| `uuid` | Stable public id |
+| `type` | Taxonomy below |
+| `table` / `record_id` | Subject record (null for some auth/config events) |
+| `project_id` | When scoped |
+| `actor` | `{ kind: user\|api_key\|assistant, id, on_behalf_of? }` |
+| `changes` | `[{ field, old, new }]` for updates |
+| `meta` | Extensible bag (AMI payload, import batch id, …) |
+| `correlation_id` / `session_id` | Tie UI window, AMI, or batch |
+| `created_at` | Immutable timestamp |
+
+**Immutability.** Events are never edited or deleted in place. Retention export may remove a **range** and write a **gap marker** event so consumers know the hole is intentional (architecture open #22 / roadmap P4 — **recommended yes**).
+
+#### Type taxonomy
+
+- Lifecycle: `record.created` | `record.updated` | `record.deleted` | `record.revived`  
+- Config: `config.*` (schema, fields, pages, permissions, status lists, formulas, …)  
+- Auth: `auth.login` | `auth.logout` | `auth.failed_login` | …  
+- Media / review: uploads, approvals, markup as distinct types where useful  
+- `action.invoked` — AMI/Action ran  
+- `automation.*` — built-in rule fired / failed  
+- `events.range_exported` — gap marker after archive download  
+
+#### Ordering guarantee (one-up vs Flow)
+
+Event `id` is assigned in the **same database commit** as the domain mutate. Consumers may assume **monotonic id order per company**. No “wait for gaps because commits reorder ids.” At-least-once webhook delivery still requires idempotent handlers keyed by `id` / `uuid`.
+
+#### Cursor API
+
+`GET /events?after_id=&table=&type=&project_id=&actor_id=&limit=`  
+Python: `events.since(id, **filters)`. Lag metrics for ops. Browseable as Company > Events table pages.
+
+#### Built-in automations
+
+“When X then Y” rules consume **this same stream** (not a second bus). Phase 1: MVP + webhooks/cursor. Phase 8: richer rule builder ([../roadmap.md](../roadmap.md) §8.3).
+
+#### Permissions and redaction
+
+Who can read Events (often admin/TD). If a user cannot Read a field, event payloads they fetch must **omit or redact** that field’s old/new—not leak via the audit stream. Actions gated per [all_app_actions.md](all_app_actions.md).
+
+#### Agent tools
+
+`events.find`, `events.cursor`, `events.export`, `webhooks.*`, `actions.list|invoke|define`, `automations.*`, plus `permissions.can` / `explain_denial` before mutate.
+
+### 9.6 Flow traps we refuse to copy
+
+| Trap | Our rule |
+| --- | --- |
+| Event ID gaps / out-of-order under transactions | Same-commit monotonic ids |
+| Webhook filters accepted then ignored | Reject or enforce |
+| Opaque throttle / quarantine | Health API + admin-visible state |
+| AMI only via admin UI / not API-addressable | Actions as data |
+| Daemon as the only serious firehose | First-class cursor + optional hosted workers |
+| Short delivery-log retention without export | Longer retention or export-before-purge |
+| Silent event holes after client download | Gap marker events |
+
+---
+
+## 10. Surface design
+
+### 10.1 Transports
 
 | Surface | Role |
 | --- | --- |
@@ -377,7 +539,7 @@ These are not nice-to-haves. They are the answer to Autodesk’s published gaps 
 | MCP server | AI / agents; same authz |
 | GraphQL | Optional façade later — same query engine, not a second permission model |
 
-### 9.2 Resource groups (v1)
+### 10.2 Resource groups (v1)
 
 Sketch — names can move; jobs cannot:
 
@@ -399,7 +561,7 @@ Sketch — names can move; jobs cannot:
 
 Finance, payroll depth, and migration dual-run get their own versioned prefixes when those modules land — still on the same authz kernel.
 
-### 9.3 Python SDK familiarity map
+### 10.3 Python SDK familiarity map
 
 Keep muscle memory, drop the footguns:
 
@@ -421,13 +583,13 @@ Keep muscle memory, drop the footguns:
 
 Compatibility shim (Later): optional `shotgun_api3`-like adapter for migration that translates common calls, with a clear unsupported list — never pretend permissions/pages work through the shim if the target still uses Flow.
 
-### 9.4 Query shape (shared with UI)
+### 10.4 Query shape (shared with UI)
 
 Align with architecture / design registry: one structured `PageQuery` (table, filters, fields, sort, group, summaries, include). The Configure Data builder, saved pages, dashboards, Python `find`, and REST search all serialize the same object. That is the structural one-up over Flow’s split between UI page JSON and API3 filters.
 
 ---
 
-## 10. Migration and familiarity
+## 11. Migration and familiarity
 
 Goals from fundamentals §28 and roadmap migration:
 
@@ -440,9 +602,9 @@ Success metric: a TD can port a `find` / `batch` / event plugin in a day, and ga
 
 ---
 
-## 11. Phased delivery
+## 12. Phased delivery
 
-Tied to [roadmap.md](roadmap.md):
+Tied to [roadmap.md](../roadmap.md):
 
 | Phase | API deliverable |
 | --- | --- |
@@ -460,8 +622,9 @@ First production milestone (roadmap): company, template, project, Shots/Assets/T
 
 ---
 
-## 12. Open
+## 13. Open
 
+- Redact hidden fields in event payloads vs omit those change rows entirely (lean: redact field values).
 - Exact URL naming (`/tables/shots` vs `/entity/Shot`) — lean human/REST-friendly with SDK aliases for Shotgun names.
 - Integer vs UUID external ids per table — strategy per fundamentals §31; decide before public beta.
 - How far the `shotgun_api3` compatibility shim goes in v1 vs “familiar but native” only.
@@ -515,3 +678,13 @@ Auth grants · Info · OpenAPI · Entity CRUD · Batch · Search · Text search 
 ## Misc
 
 This plan does not claim SGPipeline is a clone of Autodesk products. It inventories the jobs those APIs do, the gaps Autodesk documents, and the wishes users still post in 2025 — then requires our public API to cover and exceed that set under our own model (Company → Projects, layered config, Events, one API for everyone).
+
+## Appendix D — Flow event / webhook / AMI checklists
+
+**Event daemon jobs:** register plugins; poll EventLogEntry; persist last id; ordered processing; reconnect; hand to callbacks.
+
+**Webhook custom events (sample):** login/logout/failed login; AMI triggered; import start/complete/fail; preference/permission rule changes; PAT add/exchange/remove; page setting change; and others listed in Autodesk webhook docs.
+
+**AMI payload keys (Flow):** user_id, user_login, entity_type, selected_ids, ids, title, page_id, server_hostname, referrer_path, session_uuid, cols, column_display_names, view, sort_*, grouping_*, project_id, project_name.
+
+**SGPipeline agent tools:** `events.find`, `events.cursor`, `events.export`, `webhooks.*`, `actions.list`, `actions.invoke`, `actions.define`, `automations.*`.

@@ -347,11 +347,12 @@ export const QueryFields: StoryObj = {
       title="Studio neutral: query fields"
       intro={
         <>
-          A query field sums up records linked to each record: a count, the share of one value, or a breakdown bar. Asset
-          status and Tasks approved by Stage are query fields of Shots, so every Shots page can show them. Tasks approved
-          by Stage is split by Stage, so it shows one column per Stage the shots&apos; tasks use, in the project&apos;s order.
-          Click a value (67%, for example) to list the tasks behind it under the value, in the configured order; the row
-          grows to fit. Make one under Page &gt; Configure &gt; Data &gt; Create custom field, with the type Query.
+          A query field is a query: which records, filters that can walk links and say This shot, then a summary, one
+          record, or a list. Animation Dept is the status breakdown of Tasks whose Stage is Animation. Latest approved
+          version is the newest approved Version through the shot&apos;s tasks, as a link. Asset status and Tasks approved
+          by Stage stay. Tasks approved by Stage is one column per Stage. Click a summary to list the records; click a
+          version name to open it. A count of zero reads 0. Make one under Page &gt; Configure &gt; Data, type Query. Open a
+          link with + in Display, the query, group, or sort to use a field further along.
         </>
       }
     >
@@ -436,7 +437,7 @@ export const ManageFields: StoryObj = {
   render: () => (
     <StoryFrame
       title="Manage fields: one dialog, Page > Configure"
-      intro="Right-click a column header and pick Manage fields: Page > Configure opens on Data with that field selected, the same way Conditional formatting opens on its own tab. Field configuration (uniqueness, formulas, statuses, links, permissions, new fields, edit and delete) lives only in Configure > Data; there is no separate Manage fields dialog or gear."
+      intro="Right-click a column header and pick Manage fields: Page > Configure opens on Database with that field selected, the same way Conditional formatting opens on its own tab. Field configuration (uniqueness, formulas, statuses, links, permissions, new fields, edit and delete) lives only in Configure > Database; there is no separate Manage fields dialog or gear."
     >
       <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={760} />
     </StoryFrame>
@@ -449,18 +450,18 @@ export const ManageFields: StoryObj = {
     header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 200 }));
     await userEvent.click(await canvas.findByRole('menuitem', { name: /Manage fields/ }));
     const dialog = within(await canvas.findByRole('dialog', { name: 'Configure views' }));
-    await expect(dialog.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Database' })).toHaveAttribute('aria-selected', 'true');
     await expect(dialog.getByRole('heading', { level: 3, name: 'Due' })).toBeVisible();
   },
 };
 
 export const ConfigureDataTab: StoryObj = {
-  name: 'Configure Data tab',
+  name: 'Configure Database tab',
   tags: ['proposed'],
   render: () => (
     <StoryFrame
-      title="Configure views: Data tab"
-      intro="Page > Configure: rename the page from the header, then use Data, Display, or Conditional formatting tabs. Data is three panes: with Gantt on, Shot | Task selector then page query (Shot.tasks like Shot.assets; no separate Task query) | field list for the selected table | field configuration. Disable Gantt and Task leaves the selector. API JSON widgets have a copy control and Ctrl/Cmd+A selects JSON only. Display: field list | display options | preview. Conditional formatting is the rules board."
+      title="Configure views: Database tab"
+      intro="Page > Configure: rename the page from the header, then use Database, Display, or Conditional formatting tabs. Database is three panes: with Gantt on, Shot | Task selector then page query (Shot.tasks like Shot.assets; no separate Task query) | field list for the selected table | field configuration. Disable Gantt and Task leaves the selector. API JSON widgets have a copy control and Ctrl/Cmd+A selects JSON only. Display: field list | display options | preview. Conditional formatting is the rules board."
     >
       <Specimen
         direction={studioNeutral}
@@ -477,7 +478,7 @@ export const ConfigureDataTab: StoryObj = {
     const canvas = within(canvasElement);
     await pause(400);
     const dialog = within(canvas.getByRole('dialog', { name: 'Configure views' }));
-    await expect(dialog.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Database' })).toHaveAttribute('aria-selected', 'true');
     await expect(dialog.getByLabelText('Page name')).toHaveTextContent('Shots');
     await expect(dialog.getByRole('button', { name: 'Edit Page name' })).toBeVisible();
     await expect(dialog.getByLabelText('Page query')).toBeVisible();

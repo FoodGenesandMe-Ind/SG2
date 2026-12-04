@@ -29,8 +29,22 @@ export interface EffectiveField extends FieldDef {
   hidden: boolean;
   /** Link fields a layer narrowed: every table the field can link to, of which `linkTo` is this project's choice. */
   linkToAll?: string[];
-  /** A field of the record a link points to, shown through that link (Project > Created by). Read-only there. */
-  related?: { link: string; linkLabel: string; table: string; field: string; fieldLabel: string };
+  /**
+   * A field reached through one or more links (Sequence > Project > Name). Read-only on this page.
+   * `steps` is the walk; `field` is the leaf. An empty `field` is a table branch in the picker (Link > Shot), not a column.
+   */
+  related?: {
+    /** Parent path this row hangs under in the field tree. */
+    link: string;
+    linkLabel: string;
+    /** Table the leaf field belongs to. */
+    table: string;
+    field: string;
+    fieldLabel: string;
+    /** Any step is to-many, so the value is a list. */
+    many?: boolean;
+    steps: Array<{ field: string; table: string; many: boolean }>;
+  };
 }
 
 export interface EffectiveTable extends Omit<TableDef, 'fields' | 'traits'> {

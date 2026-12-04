@@ -195,9 +195,9 @@ export function PageMenu({
         } ${open ? 'bg-row-hover' : 'hover:bg-row-hover'}`}
         style={height}
       >
-        <Icon name={dirty ? 'file-pen-line' : 'file-check'} className={dirty ? 'text-warning' : ''} />
+        <Icon name={dirty ? 'file-pen-line' : 'file-check'} size={14} className={dirty ? 'text-warning' : ''} />
         Page
-        {dirty && <span className="size-1.5 rounded-full bg-warning" aria-hidden />}
+        <span className={`size-1.5 shrink-0 rounded-full ${dirty ? 'bg-warning' : 'invisible'}`} aria-hidden />
       </button>
 
       {open && (
@@ -243,7 +243,15 @@ export function PageMenu({
               </span>
             </button>
           )}
-          <button role="menuitem" className={item} disabled={!dirty} onClick={() => act(onRevert, 'Reverted')}>
+          <button
+            role="menuitem"
+            className={item}
+            disabled={!dirty}
+            onClick={() => {
+              onRevert();
+              setOpen(false);
+            }}
+          >
             <Icon name="undo-2" className="mt-0.5 shrink-0 text-fg-subtle" />
             <span className="flex flex-col">
               Revert

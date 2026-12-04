@@ -1,6 +1,9 @@
-import type { GroupLevel } from '@sgp/mock-data';
+import type { EffectiveField, GroupLevel } from '@sgp/mock-data';
 import { useEffect, useRef, useState } from 'react';
+import { fieldTypeLabel } from './fieldTypeLabel';
+import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
+import { relatedField } from './relatedFields';
 import { useReorder } from './reorder';
 
 const MAX_LEVELS = 10;
@@ -23,6 +26,8 @@ const orderOf = (rows: GroupLevel[]) => JSON.stringify(plain(rows));
 export interface GroupField {
   code: string;
   label: string;
+  /** Field type, shown beside the name in the menu. */
+  type?: string;
 }
 
 /**
@@ -93,7 +98,7 @@ function LevelList({
             >
               {options.map((field) => (
                 <option key={field.code} value={field.code}>
-                  {field.label}
+                  {field.label}{field.type ? ` ${fieldTypeLabel(field)}` : ''}
                 </option>
               ))}
             </select>
@@ -149,6 +154,8 @@ export function CompactGroupSort({
   sortFields,
   onChange,
   note,
+  hopFields,
+  projectId = null,
 }: {
   levels: GroupLevel[];
   fields: GroupField[];
@@ -156,6 +163,9 @@ export function CompactGroupSort({
   sortFields: GroupField[];
   onChange: (levels: GroupLevel[], sort: GroupLevel[]) => void;
   note?: string;
+  /** When set, each field menu opens links to any depth. */
+  hopFields?: EffectiveField[];
+  projectId?: string | null;
 }) {
   const [groupDraft, setGroupDraft] = useState<DraftLevel[]>(() => levels.map(keyed));
   const [sortDraft, setSortDraft] = useState<DraftLevel[]>(() => sort.map(keyed));
@@ -181,6 +191,8 @@ export function CompactGroupSort({
           nextLabel="Then by"
           rows={groupDraft}
           fields={fields}
+          hopFields={hopFields}
+          projectId={projectId}
           max={MAX_LEVELS}
           onRows={(rows) => {
             setGroupDraft(rows);
@@ -193,6 +205,8 @@ export function CompactGroupSort({
           nextLabel="Then by"
           rows={sortDraft}
           fields={sortFields}
+          hopFields={hopFields}
+          projectId={projectId}
           onRows={(rows) => {
             setSortDraft(rows);
             onChange(plain(groupDraft), plain(rows));
@@ -209,6 +223,8 @@ function CompactLevelColumn({
   nextLabel,
   rows,
   fields,
+  hopFields,
+  projectId = null,
   max,
   onRows,
 }: {
@@ -217,6 +233,8 @@ function CompactLevelColumn({
   nextLabel: string;
   rows: DraftLevel[];
   fields: GroupField[];
+  hopFields?: EffectiveField[];
+  projectId?: string | null;
   max?: number;
   onRows: (rows: DraftLevel[]) => void;
 }) {
@@ -255,23 +273,36 @@ function CompactLevelColumn({
       {rows.map((level, index) => {
         const options = fields.filter((field) => field.code === level.field || !used.has(field.code));
         const last = index === rows.length - 1;
-        const fieldLabel = fields.find((field) => field.code === level.field)?.label ?? 'level';
+        const hopLabel = hopFields ? relatedField(level.field, hopFields, projectId)?.label : undefined;
+        const fieldLabel = hopLabel ?? fields.find((field) => field.code === level.field)?.label ?? 'level';
         return (
           <div key={level.key} className="flex min-w-0 items-center gap-1.5">
             <span className="w-16 shrink-0 text-sm text-fg-muted">{index === 0 ? label : nextLabel}</span>
-            <select
-              aria-label={index === 0 ? label : `${nextLabel} ${index}`}
-              className={`${control} min-w-0 flex-1`}
-              style={height}
-              value={level.field}
-              onChange={(event) => update(level.key, { field: event.target.value })}
-            >
-              {options.map((field) => (
-                <option key={field.code} value={field.code}>
-                  {field.label}
-                </option>
-              ))}
-            </select>
+            {hopFields ? (
+              <HopSelect
+                fields={hopFields}
+                projectId={projectId}
+                value={level.field}
+                ariaLabel={index === 0 ? label : `${nextLabel} ${index}`}
+                className={`${control} min-w-0 flex-1`}
+                title={`${fieldLabel}. Open a link to group or sort by one of its fields.`}
+                onChange={(code) => update(level.key, { field: code })}
+              />
+            ) : (
+              <select
+                aria-label={index === 0 ? label : `${nextLabel} ${index}`}
+                className={`${control} min-w-0 flex-1`}
+                style={height}
+                value={level.field}
+                onChange={(event) => update(level.key, { field: event.target.value })}
+              >
+                {options.map((field) => (
+                  <option key={field.code} value={field.code}>
+                    {field.label}{field.type ? ` ${fieldTypeLabel(field)}` : ''}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               aria-label={`${fieldLabel} direction`}
               className={`${control} w-28 shrink-0`}

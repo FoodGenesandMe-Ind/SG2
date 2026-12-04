@@ -2,6 +2,8 @@
 
 Follow the rules in `.cursor/rules/` and this file. When they conflict, Nephi’s latest instruction wins.
 
+Planning docs live in [`Documents/`](Documents/). The executive master to-do (app + business) is root [`roadmap.md`](roadmap.md).
+
 ## Reuse established UI and UX
 
 Whenever you create or change UI:
@@ -32,4 +34,4 @@ Our goal is to have very few hard-coded or system things. Tables, fields, lists,
 
 ## New app features / actions
 
-- If a new action has been added, removed, or updated -- update the all_app_acgtion.md document.
+- If a new action has been added, removed, or updated — update [`Documents/all_app_actions.md`](Documents/all_app_actions.md).

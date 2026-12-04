@@ -1,7 +1,7 @@
 # Competition research
 
 **Date:** 26 November 2026  
-**Product context:** SGPipeline — customizable production-tracking platform (Company → Projects → entities/pages/permissions/events), free-to-start, unlimited users, usage-based metering (storage / bandwidth / agents), paid support bands, single-tenant and local install. See [Business_model.md](Business_model.md), [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [roadmap.md](roadmap.md).
+**Product context:** SGPipeline — customizable production-tracking platform (Company → Projects → entities/pages/permissions/events), free-to-start, unlimited users, usage-based metering (storage / bandwidth / agents), paid support bands, single-tenant and local install. See [Business_model.md](Business_model.md), [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [roadmap.md](../roadmap.md).
 
 **Method:** Public pricing pages, vendor IR / Sacra estimates, Autodesk Q3 FY26 results, industry write-ups, community threads. Figures marked *estimate* are third-party (mostly Sacra) unless from a company’s own filing. Markets move; refresh before fundraising or pricing launches.
 
@@ -69,7 +69,7 @@
 | **AI** | Generative Scheduling + in-product Assistant. Real, marketed, but still bolted onto a classic tracker—not “AI builds your whole studio template” |
 | **Support** | Community reports (2026) of AI-gated human support (“ask the Assistant to create a case”). Matches the master-plan thesis that Autodesk hollowed out specialized Shotgun-era service |
 | **Strengths** | Schema depth, Toolkit ecosystem, RV, enterprise security (SSO, 2FA, IP allowlist, project isolation), brand lock-in at Disney-class studios |
-| **Weaknesses** | Seat tax; cloud-first / on-prem retreat; support friction; slow M&E growth; customization cost of ownership; no Footage Charts–class inventory planning; Finance not a firewalled module |
+| **Weaknesses** | Seat tax; cloud-first / on-prem retreat; support friction; slow M&E growth; customization cost of ownership; no Footage Charts–class inventory planning; Finance not a firewalled module. Query fields cannot be sorted, and pipeline-step columns are hard-coded rather than a query |
 
 **Implication:** Compete on **price architecture + support + migration + indie onboarding**, not by cloning Autodesk’s UI. Match the entity/page/event/API spine; win on unlimited users and specialist care.
 

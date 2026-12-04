@@ -1,5 +1,8 @@
 import type { EffectiveField, Expr } from '@sgp/mock-data';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { fieldTypeLabel } from './fieldTypeLabel';
+import { HopSelect } from './hopPicker';
+import { relatedField } from './relatedFields';
 import { useReorder } from './reorder';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -11,7 +14,7 @@ export function systemName(label: string): string {
 
 /** A field's system name. A record's own name field is named for its table, as in shot_name and task_name. */
 export function fieldSystemName(field: { code: string; label: string; related?: { linkLabel: string; field: string; fieldLabel: string } }): string {
-  if (field.related) return `${systemName(field.related.linkLabel)}.${fieldSystemName({ code: field.related.field, label: field.related.fieldLabel })}`;
+  if (field.related) return field.label.split(' > ').map((part) => systemName(part)).join('.');
   const base = systemName(field.label);
   return (field.code === 'code' || field.code === 'name') && base !== 'name' && base !== 'code' ? `${base}_name` : base;
 }
@@ -351,6 +354,21 @@ function chipText(chip: Chip): string {
 
 const ELIGIBLE = new Set(['number', 'date', 'duration', 'currency', 'percent', 'calculated']);
 
+function fieldCodes(expr: Expr | undefined, into: string[] = []): string[] {
+  if (!expr) return into;
+  if ('field' in expr && typeof expr.field === 'string') into.push(expr.field);
+  if ('args' in expr) expr.args.forEach((arg) => fieldCodes(arg, into));
+  if ('fn' in expr) expr.args.forEach((arg) => fieldCodes(arg, into));
+  if ('cond' in expr) {
+    expr.cond.branches.forEach((branch) => {
+      fieldCodes(branch.when, into);
+      fieldCodes(branch.then, into);
+    });
+    fieldCodes(expr.cond.otherwise, into);
+  }
+  return into;
+}
+
 /** Chip formula. The cursor sits between chips and is where the next piece lands. */
 export function FormulaEditor({
   formula,
@@ -365,18 +383,28 @@ export function FormulaEditor({
   canManage: boolean;
   onSave: (formula: Expr) => void;
 }) {
+  const [linked, setLinked] = useState<EffectiveField[]>([]);
   const names = new Map<string, string>();
-  for (const field of fields) {
+  const linkedKnown = [
+    ...linked,
+    ...fieldCodes(formula).flatMap((code) => {
+      if (!code.includes('.')) return [];
+      const hop = relatedField(code, fields, null);
+      return hop ? [hop] : [];
+    }),
+  ];
+  for (const field of [...fields, ...linkedKnown]) {
     if (field.code === selfCode || !ELIGIBLE.has(field.type)) continue;
     const name = fieldSystemName(field);
     if (!names.has(name)) names.set(name, field.code);
   }
+  const knownFields = [...fields, ...linkedKnown];
   const nameOf = (code: string) => {
-    const field = fields.find((item) => item.code === code);
+    const field = knownFields.find((item) => item.code === code);
     return field ? fieldSystemName(field) : code;
   };
-  const known = new Set(fields.map((item) => item.code));
-  const knownKey = fields.map((item) => item.code).join('|');
+  const known = new Set(knownFields.map((item) => item.code));
+  const knownKey = knownFields.map((item) => item.code).join('|');
   const initial = formulaToChips(formula, nameOf, known);
   const savedKey = signature(initial);
   const [chips, setChips] = useState<Chip[]>(initial);
@@ -633,14 +661,29 @@ export function FormulaEditor({
               key={code}
               type="button"
               disabled={!canManage}
-              className="rounded-sm bg-accent-subtle px-1.5 font-mono text-xs text-fg hover:bg-row-hover disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-sm bg-accent-subtle px-1.5 font-mono text-xs text-fg hover:bg-row-hover disabled:opacity-40"
               style={height}
               onClick={() => add([fieldChip(code, name)])}
             >
               {name}
+              <span className="text-fg-subtle">{fieldTypeLabel(knownFields.find((item) => item.code === code) ?? { type: '' })}</span>
             </button>
           ))}
         </div>
+        <HopSelect
+          fields={fields}
+          value=""
+          ariaLabel="Add a field through a link"
+          className="w-fit rounded-sm bg-accent-subtle px-1.5 font-mono text-xs text-fg"
+          title="Add a number or date from a linked record. Open a link to see its fields."
+          leaf={(field) => ELIGIBLE.has(field.type)}
+          onChange={(code) => {
+            const hop = relatedField(code, fields, null) ?? fields.find((item) => item.code === code);
+            if (!hop || !ELIGIBLE.has(hop.type)) return;
+            setLinked((current) => (current.some((item) => item.code === hop.code) ? current : [...current, hop]));
+            add([fieldChip(hop.code, fieldSystemName(hop))]);
+          }}
+        />
         <span className="text-xs text-fg-subtle">Operators</span>
         <div className="flex flex-wrap gap-1">
           {[...MATH, ...COMPARE].map((op) => (

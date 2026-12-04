@@ -4,9 +4,6 @@ import {
   people,
   permissionsFor,
   type EffectiveField,
-  type Filter,
-  type FilterGroup,
-  type FilterMatch,
   normalizeFilterGroups,
   normalizeGroupMatch,
   projectConditionalFormats,
@@ -21,7 +18,8 @@ import {
   type ViewDisplay,
 } from '@sgp/mock-data';
 import { useCallback, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
-import { relatedField, relatedFields, withRelatedValues } from './relatedFields';
+import { recordMatchesFilterGroups } from './filterMatch';
+import { relatedField, withRelatedValues } from './relatedFields';
 import { ColumnMenu } from './ColumnMenu';
 import { ManageFieldsDialog, type DraftField } from './ManageFieldsDialog';
 import { resolveReplacement } from './StatusConfig';
@@ -47,7 +45,8 @@ import { notes, tasks as allTasks } from '@sgp/mock-data';
 import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
 import { RecordNavContext, type RecordNav } from './recordNav';
 import { findRecord, idsOfValue, recordById, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
-import { QuerySourceContext, type QuerySource } from './queryFields';
+import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
+import { ProjectFieldsContext, type FieldsOf } from './projectFields';
 import { conditionBlock, EditBlockContext, type EditBlock } from './editRules';
 import { useProjectRoles } from './roleStore';
 import type { Breadcrumb } from './Breadcrumbs';
@@ -424,7 +423,18 @@ export function Specimen({
   // Fields of linked records the page shows (Project > Created by), each read through its link.
   const relatedUsed = [
     ...new Set(
-      [draft.columns, draft.cardHeader, draft.cardBody, draft.thumbInside, draft.thumbBelow, draft.kanbanHeader, draft.kanbanBody].flatMap((codes) => codes ?? []),
+      [
+        draft.columns,
+        draft.cardHeader,
+        draft.cardBody,
+        draft.thumbInside,
+        draft.thumbBelow,
+        draft.kanbanHeader,
+        draft.kanbanBody,
+        draft.grouping.map((level) => level.field),
+        pageSort.map((level) => level.field),
+        Object.values(draft.viewDisplay ?? {}).flatMap((view) => [...(view?.grouping ?? []), ...(view?.sort ?? [])].map((level) => level.field)),
+      ].flat(),
     ),
   ]
     .map((code) => relatedField(code, patchedFields, projectId))
@@ -434,7 +444,7 @@ export function Specimen({
   const queryGroups = draft.queryFilterGroups ?? normalizeFilterGroups(dataPage.query);
   const groupMatch = draft.queryGroupMatch ?? normalizeGroupMatch(dataPage.query);
   const queried = patchedPage.allRecords
-    .filter((record) => recordMatchesFilterGroups(record, queryGroups, groupMatch))
+    .filter((record) => recordMatchesFilterGroups(record, queryGroups, groupMatch, { fields: patchedFields, projectId }))
     .map((record) => withRelatedValues(record, relatedUsed));
   const quickFilterColumns = useMemo(() => {
     const codes = draft.columns ?? dataPage.query.columns ?? [];
@@ -552,8 +562,12 @@ export function Specimen({
     kind.gantt === 'records'
       ? (model.allRecords as unknown as Task[])
       : kind.gantt === 'tasks'
-        ? allTasks.filter((task) => model.allRecords.some((record) => record.id === task.entityId))
+        ? allTasks
+            .filter((task) => model.allRecords.some((record) => record.id === task.entityId))
+            .map((task) => ({ ...task, ...recordPatches.Task?.[task.id] }) as Task)
         : [];
+  const patchTask = (id: string, patch: Partial<AnyRecord>) =>
+    setRecordPatches((all) => ({ ...all, Task: { ...all.Task, [id]: { ...all.Task?.[id], ...patch } } }));
   /** Links a field holds to records in one table. */
   const linksTo = (records: ReadonlyArray<object>, code: string, linked: string) => {
     const ids = new Set(recordsOf(linked).map((record) => record.id));
@@ -641,6 +655,7 @@ export function Specimen({
     return [...inColumns, ...rest.filter((field) => !field.hidden).sort(byName), ...rest.filter((field) => field.hidden).sort(byName)].map((field) => ({
       code: field.code,
       label: field.hidden ? `${field.label} (hidden)` : field.label,
+      type: field.type,
     }));
   };
   /** With the fields this project hides, and session custom fields and edits. */
@@ -703,6 +718,13 @@ export function Specimen({
       code === table ? patchedPage.allRecords : recordsOf(code).map((record) => ({ ...record, ...recordPatches[code]?.[record.id] })),
     fieldsOf: (code) => (code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : undefined),
     onOpen: recordNav.openRecord,
+  };
+  const projectFields: FieldsOf = (code, project) => {
+    const key = `${project ?? ''}:${code}`;
+    return [
+      ...(resolveTableConfig(code, project)?.fields ?? []).map((field) => ({ ...field, ...fieldPatchesBy[key]?.[field.code] })),
+      ...(customFieldsBy[key] ?? []),
+    ];
   };
   /** A field the viewer may edit only under a condition reads only on records that do not meet it. */
   const editBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, projectId, table, record, field, manageFields);
@@ -944,6 +966,8 @@ export function Specimen({
               statusDisplay={statusDisplay}
               zoom={draft.zoom}
               taskList={ganttTasks}
+              fields={taskFields}
+              onEditTask={permissionsFor(viewerId).readOnly ? undefined : patchTask}
               levels={draft.taskGrouping}
               {...ganttProps}
               onColumnContextMenu={(event, column) => setMenu({ x: event.clientX, y: event.clientY, field: column.code, label: column.label })}
@@ -1051,15 +1075,24 @@ export function Specimen({
                 };
               }
               return {
-                onHide: () => update((layout) => ({ columns: (layout.columns ?? draft.columns).filter((code) => code !== menu.field) })),
+                onHide: () => update((layout) => ({ columns: (layout.columns ?? draft.columns).filter((code) => code !== splitParent(menu.field)) })),
               };
             })()}
-            onConditionalFormat={canFormat ? () => openFields('view', menu.field, 'formats') : undefined}
+            onConditionalFormat={canFormat ? () => openFields('view', splitParent(menu.field), 'formats') : undefined}
             conditionalFormatBlocked={
               canFormat ? undefined : 'Your permissions don\'t allow formats on this shared page. Save into My Pages to format your own copy.'
             }
-            onManageFields={() => openFields('view', menu.field, 'data')}
-            manageFieldsTitle={`Open Page > Configure > Data with ${menu.label} selected`}
+            onManageFields={() => openFields('view', splitParent(menu.field), 'data')}
+            manageFieldsTitle={
+              splitParent(menu.field) === menu.field
+                ? `Open Page > Configure > Database with ${menu.label} selected`
+                : `Open Page > Configure > Database with ${menu.label.slice(0, menu.label.lastIndexOf(': '))} selected. This column is one value of that query field.`
+            }
+            hideTitle={
+              splitParent(menu.field) === menu.field
+                ? undefined
+                : `Hide ${menu.label.slice(0, menu.label.lastIndexOf(': '))} in this view. That removes every column it splits into. Show it again from the eye at the end of the headers, or Page > Configure > Display.`
+            }
             wrap={wrapColumn ? (draft.wrap.table ?? []).includes(menu.field) : undefined}
             onWrap={wrapColumn ? () => toggleWrapIn('table', menu.field) : undefined}
             onClose={closeMenu}
@@ -1221,7 +1254,7 @@ export function Specimen({
               [scoped('Task')]: fields.filter((field) => field.code.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
             }));
           }}
-          relatedOf={(link) => relatedFields(link, projectId)}
+          projectId={projectId}
           viewPreview={{
             direction,
             model: pageBase,
@@ -1343,6 +1376,7 @@ export function Specimen({
             projectName="The Last Lamplighter"
             projectRules={projectFormats}
             canEditProject={permissionsFor(viewerId).managesSchema}
+            projectId={projectId}
             fields={model.fields}
             columns={draft.columns.map(model.fieldByCode).filter((f): f is NonNullable<typeof f> => !!f)}
             records={model.allRecords}
@@ -1360,49 +1394,14 @@ export function Specimen({
     </div>
   );
   return (
-    <QuerySourceContext.Provider value={querySource}>
-      <EditBlockContext.Provider value={editBlock}>{screen}</EditBlockContext.Provider>
-    </QuerySourceContext.Provider>
+    <ProjectFieldsContext.Provider value={projectFields}>
+      <QuerySourceContext.Provider value={querySource}>
+        <EditBlockContext.Provider value={editBlock}>{screen}</EditBlockContext.Provider>
+      </QuerySourceContext.Provider>
+    </ProjectFieldsContext.Provider>
   );
 
   function fieldIsStatus(code: string) {
     return (model.fieldByCode(code) ?? taskFields.find((field) => field.code === code))?.type === 'status';
   }
-}
-
-/** Prototype filter match for one filter against a record. */
-function recordMatchesFilter(record: AnyRecord, filter: Filter): boolean {
-  const raw = record[filter.field];
-  if (filter.op === 'is_null') return raw == null || raw === '';
-  if (filter.op === 'is') return raw === filter.value;
-  if (filter.op === 'is_not') return raw !== filter.value;
-  if (filter.op === 'in') return Array.isArray(filter.value) && filter.value.includes(String(raw));
-  if (filter.op === 'not_in') return Array.isArray(filter.value) && !filter.value.includes(String(raw));
-  if (filter.op === 'lt') return typeof raw === 'number' && typeof filter.value === 'number' && raw < filter.value;
-  if (filter.op === 'gt') return typeof raw === 'number' && typeof filter.value === 'number' && raw > filter.value;
-  return true;
-}
-
-/**
- * Groups combine with groupMatch (all/any). Within a group, match is all or any.
- * Project-binding filters are always required, outside the group boolean.
- */
-function recordMatchesFilterGroups(record: AnyRecord, groups: FilterGroup[], groupMatch: FilterMatch = 'all'): boolean {
-  const bindings = groups.flatMap((group) => group.filters.filter(isProjectBinding));
-  if (!bindings.every((filter) => recordMatchesFilter(record, filter))) return false;
-  const stripped = groups
-    .map((group) => ({ ...group, filters: group.filters.filter((filter) => !isProjectBinding(filter)) }))
-    .filter((group) => group.filters.length);
-  if (!stripped.length) return true;
-  const groupOk = (group: FilterGroup) =>
-    group.match === 'any'
-      ? group.filters.some((filter) => recordMatchesFilter(record, filter))
-      : group.filters.every((filter) => recordMatchesFilter(record, filter));
-  return groupMatch === 'any' ? stripped.some(groupOk) : stripped.every(groupOk);
-}
-
-function isProjectBinding(filter: Filter): boolean {
-  if (filter.field !== 'projectId') return false;
-  if (filter.op === 'is' && typeof filter.value === 'string') return true;
-  return filter.op === 'in' && Array.isArray(filter.value) && filter.value.length === 1;
 }

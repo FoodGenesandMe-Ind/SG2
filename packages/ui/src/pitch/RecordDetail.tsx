@@ -11,7 +11,8 @@ import {
   type Task,
   type Version,
 } from '@sgp/mock-data';
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
+import { ProjectFieldsContext } from './projectFields';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { placeholderThumb } from './color';
 import { formatDate } from './dates';
@@ -302,7 +303,7 @@ export function RecordDetail({
   onNavigate: (id: string) => void;
 }) {
   const nav = useRecordNav();
-  const ctx = { direction, statusDisplay };
+  const ctx = { direction, statusDisplay, fieldsOf: useContext(ProjectFieldsContext) };
   const record = recordById(table, id, source.overrides);
   const [tab, setTabState] = useState(initialTab);
   const setTab = (next: string) => {
@@ -454,7 +455,7 @@ export function LinkedRecordsPage({
   backLabel: string;
 }) {
   const nav = useRecordNav();
-  const ctx = { direction, statusDisplay };
+  const ctx = { direction, statusDisplay, fieldsOf: useContext(ProjectFieldsContext) };
   const [groupings, setGroupings] = useState<Record<string, GroupLevel[]>>({});
   const found = ids.map((id) => findRecord(field.linkTo ?? [], id, source.overrides)).filter((item) => !!item);
   const byTable = (field.linkTo ?? [])

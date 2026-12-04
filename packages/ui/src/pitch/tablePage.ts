@@ -17,6 +17,7 @@ import { calculateField, formulaText } from './formulaValue';
 import { formatNumber } from './numberDisplay';
 import { personName } from './people';
 import { groupByLevels, groupingFromQuery, type DataGroup, type GroupBucket } from './grouping';
+import { querySortValue, splitParent } from './queryEngine';
 import { findRecord, recordName, recordsOf, type AnyRecord } from './records';
 import { defaultColumns, kindOf, tableKind, type TableKind } from './tableKind';
 
@@ -109,6 +110,10 @@ function linkedOrder(field: EffectiveField, id: string): number {
 
 function recordBucket(record: AnyRecord, field: EffectiveField): GroupBucket {
   const raw = record[field.code];
+  if (Array.isArray(raw)) {
+    const label = cellText(field, record);
+    return label ? { key: label, label, detail: '', sort: label.toLowerCase() } : NONE;
+  }
   if (field.type === 'entity') {
     if (raw == null || raw === '') return NONE;
     const found = findRecord(field.linkTo ?? [], String(raw));
@@ -133,7 +138,15 @@ function recordBucket(record: AnyRecord, field: EffectiveField): GroupBucket {
 }
 
 /** A value that orders like the field: numbers as numbers, statuses in workflow order, links by their name. */
-function sortKey(record: AnyRecord, field: EffectiveField, fields: EffectiveField[]): string | number | null {
+function sortKey(record: AnyRecord, field: EffectiveField, fields: EffectiveField[], table?: string, projectId?: string | null): string | number | null {
+  if (field.type === 'query' && table) return querySortValue(field, record, table, projectId ?? null);
+  if (field.related) {
+    const raw = record[field.code];
+    if (Array.isArray(raw)) return raw.length ? raw.map((item) => String(item)).join(', ').toLowerCase() : null;
+    if (typeof raw === 'number') return raw;
+    if (raw == null || raw === '') return null;
+    return String(raw).toLowerCase();
+  }
   if (field.type === 'multi-entity') return linkedNameList(field, linkIdsOf(record, field)).join(', ').toLowerCase() || null;
   if (field.type === 'calculated') {
     const value = calculateField(field, record, fields);
@@ -184,6 +197,15 @@ export function withSubRows(records: AnyRecord[], parentField: string | undefine
   return out;
 }
 
+function queryFieldForSort(code: string, fields: EffectiveField[], fieldByCode: (code: string) => EffectiveField | undefined): EffectiveField | undefined {
+  const direct = fields.find((item) => item.code === code) ?? fieldByCode(code);
+  if (direct) return direct;
+  if (!code.includes('~')) return undefined;
+  const parent = fields.find((item) => item.code === splitParent(code)) ?? fieldByCode(splitParent(code));
+  if (!parent?.query) return undefined;
+  return { ...parent, code, query: { ...parent.query, splitValue: code.slice(code.indexOf('~') + 1) } };
+}
+
 /** Sorts by each level in turn; empty values go last either way. Sub-rows stay under their parent. */
 export function sortRecords(
   records: AnyRecord[],
@@ -197,13 +219,13 @@ export function sortRecords(
   const levels = sort
     .map((level) => ({
       level,
-      field: fields.find((item) => item.code === level.field) ?? fieldByCode(level.field) ?? (kind ? anyField(kind.table, level.field, projectId) : undefined),
+      field: queryFieldForSort(level.field, fields, fieldByCode) ?? (kind ? anyField(kind.table, level.field, projectId) : undefined),
     }))
     .filter((entry): entry is { level: GroupLevel; field: EffectiveField } => !!entry.field);
   const sorted = [...records].sort((a, b) => {
     for (const { level, field } of levels) {
-      const left = sortKey(a, field, fields);
-      const right = sortKey(b, field, fields);
+      const left = sortKey(a, field, fields, kind?.table, projectId);
+      const right = sortKey(b, field, fields, kind?.table, projectId);
       if (left === right) continue;
       if (left === null) return 1;
       if (right === null) return -1;
@@ -264,6 +286,19 @@ export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: 
     return formulaText(value);
   }
   const raw = shot[field.code];
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => {
+        if (field.type === 'status' || field.type === 'list') {
+          const value = choiceOf(field, String(item ?? ''));
+          if (!value) return item == null || item === '' ? '' : String(item);
+          return statusDisplay === 'long' ? value.label : value.shortLabel || value.label;
+        }
+        return item == null ? '' : String(item);
+      })
+      .filter(Boolean)
+      .join(', ');
+  }
   if (typeof raw === 'number' && field.display) return formatNumber(raw, field.display);
   if (field.type === 'status' || field.type === 'list') {
     const value = raw ? choiceOf(field, String(raw)) : undefined;

@@ -1,14 +1,87 @@
 # SGPipeline roadmap
 
-Living build order for product features and company infrastructure. Sources: [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [Business_model.md](Business_model.md), [product_master_plan.md](product_master_plan.md), [architecture.md](architecture.md), and the competitive surface of Autodesk Flow Production Tracking (formerly ShotGrid) as documented in the [Flow Help Center](https://help.autodesk.com/view/SGSUB/ENU/).
-
-**How to read this.** Phases are sequential: later phases assume earlier ones ship. Within a phase, items are roughly dependency order. Competitive parity with Flow is necessary but not sufficient—our differentiators (usage-based pricing, AI template builder, Finance module, migration assistant, indie-first AI path) are called out explicitly. UI comes only from the approved design library (`design/registry.md`); missing pieces get proposed there first.
+**Executive master to-do** for the **application and the business**. Detail lives under [`Documents/`](Documents/); this file is the ordered checklist that keeps Nephi on track. Competitive surface of Autodesk Flow Production Tracking (formerly ShotGrid): [Flow Help Center](https://help.autodesk.com/view/SGSUB/ENU/).
 
 Working product name: **SGPipeline** (renameable).
+
+**How to read this.** Phases are sequential: later phases assume earlier ones ship. Within a phase, items are roughly dependency order. Competitive parity with Flow is necessary but not sufficient—our differentiators (usage-based pricing, AI template builder, Finance module, migration assistant, indie-first AI path) are called out explicitly. UI comes only from the approved design library ([`design/registry.md`](design/registry.md)); missing pieces get proposed there first.
+
+---
+
+## Unresolved questions and issues (gate)
+
+Resolve or **consciously defer** these before treating the next roadmap stretch as unblocked. Owner doc linked. Recommended defaults noted where the docs already lean.
+
+### Blocks Phase 0 (company / brand / money)
+
+| # | Question | Owner | Lean / note |
+| --- | --- | --- | --- |
+| G1 | Legal entity home / founder tax residency; when to incorporate | [business_infra_plan.md](Documents/business_infra_plan.md) §14 | DE C-Corp before options/investment; simple entity before first paid contractor |
+| G2 | Brand / company legal name (SGPipeline vs something else) | business_infra + Business_model | Needed for contracts and trademark |
+| G3 | Co-founder(s) vs intentional solo through beta | business_infra §14 | Paper equity before private-beta success |
+| G4 | Bootstrap vs “raise if X”—what is X? | business_infra §8, §14 | Default: don’t raise until hiring/infra pain is obvious |
+| G5 | Exact free-tier quotas (storage, bandwidth, agent) | [Business_model.md](Documents/Business_model.md), metering | Needed for signup UX; can ship soft caps first |
+| G6 | First strategic hire order: engineer then specialist, or reverse once dogfood starts? | business_infra §9 | Plan default: engineer → specialist |
+
+### Blocks Phase 1 (platform core) or first production milestone
+
+| # | Question | Owner | Lean / note |
+| --- | --- | --- | --- |
+| P1 | Data grid: AG Grid (license) vs TanStack Table (more work) | [architecture.md](Documents/architecture.md) §14 | Prototype both against mock data, then choose |
+| P2 | Public API URL shape (`/tables/shots` vs `/entity/Shot`) and Shotgun SDK aliases | [api_plan.md](Documents/api_plan.md) §12 | Human/REST-friendly URLs + SDK aliases for Shotgun names |
+| P3 | Integer vs UUID external ids per table | api_plan §12, fundamentals | Decide before public beta; UUIDs strategically |
+| P4 | Event export gap markers after download/delete (“range exported on date X”) | architecture §14 #22, api_plan Events | **Yes (recommended)** so integrations don’t treat silence as “nothing happened” |
+| P5 | Webhook concurrency / batching defaults by free vs paid tier | api_plan §12 | Set before selling paid support SLAs |
+| P6 | Query / summarize cost: soft-warn vs hard-cap on free tier | api_plan §12 | Soft-warn first |
+| P7 | Query fields: always ephemeral vs optionally materialized | architecture formulas | Ephemeral with optional materialization later |
+| P8 | Personal multi-project pages: Company Personal folder vs Multi-project pages folder | architecture §14 #21 | **Company Personal folder (current assumption)** |
+| P9 | Two upstreams on Incoming changes (source project + root template) | architecture §14 #20 | **Yes, labeled by source (recommended)** |
+| P10 | AMI permission model: per-action ACL vs reuse entity Edit | [all_app_actions.md](Documents/all_app_actions.md) Open | Spec in api_plan Actions; prefer per-action ACL |
+| P11 | Agent `help.*` when Agent panel is Hidden | all_app_actions Open | Product help yes; site-data tools no |
+
+### Blocks later phases (defer OK for Phase 1)
+
+| # | Question | Owner | Phase |
+| --- | --- | --- | --- |
+| L1 | Asset assembly: OpenUSD day one vs .blend linking first | architecture §14 #6 | 4 |
+| L2 | `shotgun_api3` compatibility shim depth in v1 | api_plan §12 | 1–7 (migration) |
+| L3 | GraphQL schedule | api_plan §12 | After REST proven |
+| L4 | API deprecation SLA length | api_plan §12 | Propose 12 mo stable / 3 mo preview |
+| L5 | Progressive pay-ratio model (not literal 10% to reports) | business_infra §11.3 | Before hire offers |
+| L6 | PBC / mission lock vs culture-doc only | business_infra §14 | Before raise / brand legal |
+| L7 | Friend production: which show, friends, honorarium | business_infra Phase B | Before dogfood |
+| L8 | Payroll “roll your own” depth vs integrations-only for v1 | fundamentals, Phase 6 | 6 |
+| L9 | Timecards as their own table (export) | Expectations fundamentals | 6 |
+| L10 | Wiki format (.md?) and air-gapped agent approach | Expectations §14 | 7 / 9 |
+| L11 | Footage Charts defaults (work unit, apply writes dates and/or assignments, status→inventory) | roadmap 5.1.1 | 5 |
+| L12 | Community edition / open-sourcing client SDKs | Deferred polish | 9+ |
+| L13 | Competition research follow-ups (Flow attach rate, Airtable post-close, etc.) | [competition_research.md](Documents/competition_research.md) | Ongoing |
+
+---
+
+## Document map (logical order)
+
+Detail documents; this roadmap is the tracker. Read in roughly this order when onboarding yourself or a hire:
+
+1. [Vision — product_master_plan.md](Documents/product_master_plan.md)
+2. [Fundamentals — Expectations_Fundamentals.md](Documents/Expectations_Fundamentals.md)
+3. [Business model — Business_model.md](Documents/Business_model.md)
+4. [Business / company infra — business_infra_plan.md](Documents/business_infra_plan.md)
+5. [Competition — competition_research.md](Documents/competition_research.md)
+6. [Architecture — architecture.md](Documents/architecture.md)
+7. [API — api_plan.md](Documents/api_plan.md) (incl. Events / webhooks / AMI deep dive)
+8. [Actions — all_app_actions.md](Documents/all_app_actions.md)
+9. [Agents brain — App_Brains_and_Agents_plan.md](Documents/App_Brains_and_Agents_plan.md)
+10. [UI registry — design/registry.md](design/registry.md)
+11. **This file** — phased to-do (app + business)
+
+Agent coding rules: root [AGENTS.md](AGENTS.md).
 
 ---
 
 ## Phase 0 — Company and engineering infrastructure
+
+**Detail docs:** [business_infra_plan.md](Documents/business_infra_plan.md), [Business_model.md](Documents/Business_model.md), [architecture.md](Documents/architecture.md) (ops), [competition_research.md](Documents/competition_research.md).
 
 Stand up the company and the delivery machine before (and alongside) the first product surface. Without this, free-to-start multi-tenant hosting and pay-as-you-go metering cannot work.
 
@@ -17,19 +90,19 @@ Stand up the company and the delivery machine before (and alongside) the first p
 - [ ] Terms of service, privacy policy, DPA / subprocessors list
 - [ ] Acceptable use and IP / media content policy (studios care about this)
 - [ ] Standard customer agreement + paid support terms
-- [ ] Enterprise path: custom SLA, negotiated legal agreement (per Business_model)
+- [ ] Enterprise path: custom SLA, negotiated legal agreement (per [Business_model](Documents/Business_model.md))
 - [ ] Open-source license audit for every dependency we ship (AG Grid, MinIO/R2, Keycloak, etc.)
 
 ### 0.2 Identity of the product and go-to-market shell
 - [ ] Product name, domain, brand basics
 - [ ] Marketing site (separate from the app SPA) with clear free-to-start CTA
-- [ ] Pricing page that matches Business_model: free users, usage (storage, bandwidth, agent use at cost + overhead + modest margin), paid support bands (0–25 / 26–100 / 101–500 / 500+ custom), single-tenant and local-install offerings
+- [ ] Pricing page that matches [Business_model](Documents/Business_model.md): free users, usage (storage, bandwidth, agent use at cost + overhead + modest margin), paid support bands (0–25 / 26–100 / 101–500 / 500+ custom), single-tenant and local-install offerings
 - [ ] Docs site skeleton (admin, artist, producer, TD / API) — parity with how Flow structures role guides
 - [ ] Status page and incident communication channel
 
 ### 0.3 Cloud tenancy and ops foundation
 - [ ] Multi-tenant hosted control plane (one company ≈ one site / URL)
-- [ ] Per-company Postgres isolation strategy (schema or database) as decided in architecture
+- [ ] Per-company Postgres isolation strategy (schema or database) as decided in [architecture](Documents/architecture.md)
 - [ ] S3-compatible object storage with cold tiers for archived projects
 - [ ] Container images + Helm chart + Docker Compose (same artifacts for cloud and on-prem)
 - [ ] CI/CD, preview environments, staging, production
@@ -48,7 +121,7 @@ Stand up the company and the delivery machine before (and alongside) the first p
 - [ ] Vulnerability scanning and dependency updates
 - [ ] Penetration test before first paying enterprise
 
-### 0.5 Metering and billing (required by Business_model from day one)
+### 0.5 Metering and billing (required by [Business_model](Documents/Business_model.md) from day one)
 - [ ] Usage event pipeline: storage bytes, bandwidth, AI / agent tokens or minutes, optional compute
 - [ ] Stripe (or equivalent) for cards; invoices for studios
 - [ ] Free tier with hard / soft quotas and clear upgrade prompts
@@ -71,6 +144,8 @@ Stand up the company and the delivery machine before (and alongside) the first p
 ---
 
 ## Phase 1 — Platform core (everything else sits on this)
+
+**Detail docs:** [Expectations_Fundamentals.md](Documents/Expectations_Fundamentals.md), [architecture.md](Documents/architecture.md), [api_plan.md](Documents/api_plan.md), [all_app_actions.md](Documents/all_app_actions.md), [design/registry.md](design/registry.md).
 
 Flow’s power is a configurable entity database with pages, permissions, and events. Our fundamentals demand the same spine, with stronger layered configuration and template branching. **Ship this before specialized creative tools.**
 
@@ -107,13 +182,18 @@ Flow’s power is a configurable entity database with pages, permissions, and ev
 - [ ] Starter template shells: Film, Animation, Episodic, Games, Design, Manga, Live Action, Stop Motion, VR, VFX (content filled as platform matures)
 
 ### 1.5 Query engine and Event table
+Primary detail: [api_plan.md](Documents/api_plan.md) (Events deep dive), [architecture.md](Documents/architecture.md) §4.8.
 - [ ] Shotgun-style find: filters (including through links), fields, sort, group, summaries, pagination
 - [ ] Calculated / summary / query fields compiled to SQL; available via API (not client-only)
 - [ ] Query field results: count, summary, list of records, or one record by an order (the latest); one-record results act as a link and expose the record's fields, including media
 - [ ] Event table: every create/update/delete and config change, same transaction, immutable, strictly increasing IDs
-- [ ] Events browsable as a normal table; cursor API; signed webhooks with delivery log
+- [ ] Event payload shape: field-level old/new, actor (user / API key / assistant-on-behalf-of), correlation/session id, config vs record types
+- [ ] Ordering guarantee for consumers: monotonic per-company event ids (no Flow gap / out-of-order copy)
+- [ ] Events browsable as a normal table; cursor API (`after_id` + filters); signed webhooks with delivery log
+- [ ] Webhook filter **enforcement** (reject what we will not honor); delivery health / throttle visibility; redeliver API
 - [ ] Realtime UI updates from the event stream
-- [ ] Event retention / export / archive policy (billable storage)
+- [ ] Event retention / export / archive (billable storage); export-then-delete with **gap markers** so integrations see intentional gaps
+- [ ] Built-in automations MVP shares the same Event stream (rule-builder depth can deepen in §8.3)
 
 ### 1.6 Permissions
 - [ ] Permission roles (Admin, Manager, Artist, Vendor baselines — Flow parity — plus Accounting, Executive, Funder, External Reviewer as needed)
@@ -170,12 +250,15 @@ Baseline scheduling every production needs. Enhanced **Footage Charts** (invento
 - [ ] Notification preference center
 
 ### 1.12 Public API and SDK
-- [ ] Versioned REST + OpenAPI (CRUD, search, schema, events, uploads)
-- [ ] Python SDK (primary for pipeline TDs)
+Primary detail: [api_plan.md](Documents/api_plan.md), [all_app_actions.md](Documents/all_app_actions.md).
+- [ ] Versioned REST + OpenAPI (CRUD, search, schema, uploads)
+- [ ] Event cursor API + webhook CRUD / deliveries / health (not only “events” buried in OpenAPI)
+- [ ] Python SDK (primary for pipeline TDs), including `events.since` / familiar find/batch
 - [ ] Generated TypeScript client for the web app
 - [ ] API keys as named integrations with their own permission sets
 - [ ] Batch create/update/delete
 - [ ] Thumbnail and file upload / local-path link patterns (Flow parity)
+
 
 ---
 
@@ -208,7 +291,11 @@ Stand up the entities studios expect from Flow’s schema, then prove the platfo
 - [ ] Fields admin page (field code vs display name)
 - [ ] Enable/disable entities per project
 - [ ] Default page layouts and create forms
-- [ ] Action menu items (extensibility hook)
+- [ ] **Action menu items (AMI / Actions)** — definitions as data (API CRUD): title, table(s), HTTP URL and/or desktop protocol, order, folder, selection required, permission/project scope, secret ([api_plan](Documents/api_plan.md); [all_app_actions](Documents/all_app_actions.md))
+- [ ] Invoke from right-click / selection; emit `action.invoked` Event; light-payload or full payload pattern
+- [ ] Desktop protocol handler via desktop agent (Phase 4 wires local handler; Phase 2 ships definition + HTTP invoke)
+- [ ] Poll or realtime refresh of calling page after action mutates data
+
 
 ---
 
@@ -274,7 +361,7 @@ Flow’s Toolkit / Desktop layer is how studios keep disk and DCC tools honest. 
 
 ## Phase 5 — Production management depth
 
-Flow sells “pulse on tasks, budgets, timelines,” Resource Planning, Production Insights, and AI Generative Scheduling. Fundamentals require artist-centric *and* producer/executive-grade tools on the same data—including Footage Charts–class scheduling (Expectations_Fundamentals §37) that major animation studios still run by hand or in bespoke tools.
+Flow sells “pulse on tasks, budgets, timelines,” Resource Planning, Production Insights, and AI Generative Scheduling. Fundamentals require artist-centric *and* producer/executive-grade tools on the same data—including Footage Charts–class scheduling ([Expectations_Fundamentals](Documents/Expectations_Fundamentals.md)) that major animation studios still run by hand or in bespoke tools.
 
 ### 5.1 Scheduling and resources (beyond core Gantt)
 - [ ] Richer Gantt + calendar
@@ -349,7 +436,7 @@ Fundamentals §§23–27: top-of-class time + a firewalled Finance module. This 
 
 Master plan: platform first, then story → world → visualize → artist pipeline. AI drafts; humans approve.
 
-**Brains & agents (summary).** Target: an in-app agent as good as Cursor. Quality comes from a **frontier model**, a **multi-step harness**, a **few general tools** over the one public API, and **ground-truth verification** (dry run, diff, read-back), with drafts and Event-backed undo so users trust it to act. Knowledge (docs, company/project wikis) is one ACL-filtered tool, not the core. **Evals first:** a benchmark of real tasks graded by final state gates every stage. No foundation model trained on customer data. BYOA (Claude, Cursor, etc.) uses the **same** tools via API and optional MCP. Full plan: [App_Brains_and_Agents_plan.md](App_Brains_and_Agents_plan.md).
+**Brains & agents (summary).** Target: an in-app agent as good as Cursor. Quality comes from a **frontier model**, a **multi-step harness**, a **few general tools** over the one public API, and **ground-truth verification** (dry run, diff, read-back), with drafts and Event-backed undo so users trust it to act. Knowledge (docs, company/project wikis) is one ACL-filtered tool, not the core. **Evals first:** a benchmark of real tasks graded by final state gates every stage. No foundation model trained on customer data. BYOA (Claude, Cursor, etc.) uses the **same** tools via API and optional MCP. Full plan: [App_Brains_and_Agents_plan.md](Documents/App_Brains_and_Agents_plan.md).
 
 ### 7.1 In-app assistant and shared brain
 - [ ] Shared knowledge base: product docs, action catalog, schema intros, company/project wikis (ACL-scoped retrieval)
@@ -359,7 +446,7 @@ Master plan: platform first, then story → world → visualize → artist pipel
 - [ ] Tool access over the same public API; optional MCP wrapper for IDE agents
 - [ ] BYOA: same knowledge + tools jumpstart Claude / Cursor / customer agents (no second brain)
 - [ ] Company switch: hosted models vs local models vs “no data leaves the building”
-- [ ] Metered agent usage (Business_model); quotas for free tier
+- [ ] Metered agent usage ([Business_model](Documents/Business_model.md)); quotas for free tier
 - [ ] Feedback → docs / retrieval / evals loop (aggregated, not raw cross-tenant training)
 
 ### 7.2 Template Builder agent
@@ -402,15 +489,17 @@ Master plan: platform first, then story → world → visualize → artist pipel
 - [ ] Nested linked fields in calculated fields (deeper than one hop as needed)
 
 ### 8.3 Automations
-- [ ] Built-in “when X then Y” rules on the Event stream
+Webhook/cursor MVP ships in Phase 1 (§1.5 / §1.12). This section is rule-builder depth on the **same** Event stream—not a second bus. See [api_plan.md](Documents/api_plan.md) Events deep dive.
+- [ ] Built-in “when X then Y” rules on the Event stream (UI + API)
 - [ ] Retire / restore records; soft-delete policies
 - [ ] Cross-project pages and global search
+
 
 ---
 
 ## Phase 9 — Deployment modes and enterprise packaging
 
-Business_model: multi-tenant free-to-start is default; single-tenant and local install are paid paths.
+[Business_model](Documents/Business_model.md): multi-tenant free-to-start is default; single-tenant and local install are paid paths.
 
 ### 9.1 Multi-tenant SaaS (default)
 - [ ] Self-serve signup
@@ -477,7 +566,7 @@ A pragmatic cut of the phases above for “what we actually build first”:
 3. **Second milestone:** Phase 2 templates + Phase 3 browser review (Versions, playlists, markup, approve).
 4. **Third milestone:** Phase 4 Blender bridge + desktop agent + publish/submit.
 5. **Fourth milestone:** Phase 5 producer views (budgets, resource planning, Footage Charts MVP, reports) + Phase 6 timecards MVP.
-6. **Then:** Shared brain + free in-app agent + BYOA/MCP (Phase 7.1; [App_Brains_and_Agents_plan.md](App_Brains_and_Agents_plan.md)), Template Builder + Migration Assistant (rest of Phase 7), Finance module depth, on-prem packaging (Phase 9), generative scheduling on top of Footage Charts, and render farm (Phases 5.1 / 10).
+6. **Then:** Shared brain + free in-app agent + BYOA/MCP (Phase 7.1; [App_Brains_and_Agents_plan.md](Documents/App_Brains_and_Agents_plan.md)), Template Builder + Migration Assistant (rest of Phase 7), Finance module depth, on-prem packaging (Phase 9), generative scheduling on top of Footage Charts, and render farm (Phases 5.1 / 10).
 
 ---
 
@@ -496,7 +585,7 @@ A pragmatic cut of the phases above for “what we actually build first”:
 | Media / versions / playlists | 3 |
 | Time logs | 1 (basic), 6 (full) |
 | Toolkit / integrations / Maya / Unreal | 4 |
-| REST / Python API / events | 1.5, 1.12 |
+| REST / Python API / events / webhooks / AMI | 1.5, 1.12, 2.3; contract in api_plan |
 | SSO, 2FA, IP allowlist, project isolation | 0.4 |
 | Generative Scheduling / Autodesk Assistant | 5.1, 7.1 |
 | What’s New polish | 8.2 |
@@ -505,27 +594,12 @@ A pragmatic cut of the phases above for “what we actually build first”:
 
 ---
 
-## Open / TBD
+## Deferred product polish
 
-Capture decisions here as they land; do not block Phase 1 on them.
-
-- Final product name and trademark
-- Exact free-tier quotas
-- Whether query fields are always ephemeral or optionally materialized
-- Payroll “roll your own” depth vs integrations-only for v1
-- Shot assembly approach inside Blender (native linking vs USD)
-- Community edition / open-sourcing any client SDKs
-- Footage Charts: default work unit per template (feet vs frames vs shots); whether “apply scenario” writes task dates, assignments, or both; how tightly charts bind to live status→inventory mapping
+Non-blocking notes; tracked in the **Unresolved questions** gate above with owners. Do not duplicate long debate here—update the gate when you decide.
 
 ---
 
 ## Related docs
 
-- [Expectations_Fundamentals.md](Expectations_Fundamentals.md) — hierarchy, pages, events, timecards, finance, migration, wikis/agents
-- [App_Brains_and_Agents_plan.md](App_Brains_and_Agents_plan.md) — shared intelligence layer, free agent, BYOA, MCP, RAG
-- [Business_model.md](Business_model.md) — free-to-start, usage pricing, support bands, single-tenant / local
-- [product_master_plan.md](product_master_plan.md) — vision and artist path
-- [architecture.md](architecture.md) — tech stack and platform design decisions
-- [api_plan.md](api_plan.md) — public API / SDK the agents call
-- [all_app_actions.md](all_app_actions.md) — catalog of user/API/agent actions
-- [design/registry.md](design/registry.md) — approved UI only
+See **Document map** at the top. All planning narratives: [`Documents/`](Documents/). UI: [`design/registry.md`](design/registry.md). Agents: [`AGENTS.md`](AGENTS.md).

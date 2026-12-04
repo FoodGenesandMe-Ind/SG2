@@ -3,7 +3,8 @@ import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { formatDateTime } from './notes';
 import { Avatar, personName } from './people';
-import { StatusPill } from './StatusPill';
+import { ChoicePill, StatusPill } from './StatusPill';
+import type { ChoiceFieldDef } from './projectFields';
 
 export interface ThreadMessage {
   id: string;
@@ -36,6 +37,8 @@ export interface ThreadedRecord {
   icon: string;
   subject: string;
   status: string;
+  /** The Status field of the record's table in its project, which owns the values. */
+  statusField?: ChoiceFieldDef;
   breadcrumb: ReactNode;
   messages: ThreadMessage[];
   events: ThreadEvent[];
@@ -142,7 +145,11 @@ export function ThreadedDetail({ record, direction }: { record: ThreadedRecord; 
           <div className="flex items-center gap-3">
             <Icon name={record.icon} size={18} className="text-fg-subtle" />
             <h1 className="truncate text-xl font-semibold">{record.subject}</h1>
-            <StatusPill code={record.status} pillStyle={direction.pillStyle} display="long" />
+            {record.statusField ? (
+              <ChoicePill field={record.statusField} code={record.status} pillStyle={direction.pillStyle} display="long" />
+            ) : (
+              <StatusPill code={record.status} pillStyle={direction.pillStyle} display="long" />
+            )}
             <span className="ml-auto flex items-center gap-1.5">
               <span className="mr-1 text-xs text-fg-subtle">{record.messages.length} messages</span>
               <IconButton

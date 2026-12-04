@@ -1,8 +1,9 @@
-import { statusValues, type EffectiveField, type GroupLevel, type TableView } from '@sgp/mock-data';
+import { choiceOptions, type EffectiveField, type GroupLevel, type TableView } from '@sgp/mock-data';
 import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { placeholderThumb } from './color';
 import { nextSort, SortArrow, trackWidth, useColumnLayout } from './columns';
 import type { Direction } from './directions';
+import { fieldTypeLabel } from './fieldTypeLabel';
 import { Gantt, GanttZoomSlider, type GanttColumn, type GanttRow } from './Gantt';
 import { GroupDialog, type GroupField } from './GroupDialog';
 import { ColumnMenu } from './ColumnMenu';
@@ -10,7 +11,8 @@ import { ConfigureFieldDialog, ManageFieldsDialog } from './ManageFieldsDialog';
 import { allGroupIds, groupByLevels, groupingLabel, groupingResetKey, idsAtDepth, useOpenSet, type DataGroup, type GroupBucket } from './grouping';
 import { Icon } from './Icon';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
-import { StatusPill } from './StatusPill';
+import { ChoicePill } from './StatusPill';
+import type { ChoiceFieldDef } from './projectFields';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
 
 export interface RecordColumn<T> {
@@ -51,7 +53,8 @@ export interface RecordSpec<T> {
   };
   thumb: { media: (row: T) => string; caption: (row: T) => ReactNode; badge?: (row: T) => ReactNode };
   /** Fields the Group dialog can stack these records by. Absent means the button still opens, with nothing to pick. */
-  group?: { fields: GroupField[]; value: (row: T, field: string) => GroupBucket; initial?: GroupLevel[] };
+  /** `statusField`: the records' Status field in their project, for kanban column headers. */
+  group?: { fields: GroupField[]; value: (row: T, field: string) => GroupBucket; initial?: GroupLevel[]; statusField?: ChoiceFieldDef };
   gantt?:
     | {
         render: (
@@ -391,7 +394,7 @@ export function KanbanFieldSelect({ fields, value, onChange }: { fields: GroupFi
     >
       {fields.map((field) => (
         <option key={field.code} value={field.code}>
-          {field.label}
+          {field.label}{field.type ? ` ${fieldTypeLabel(field)}` : ''}
         </option>
       ))}
     </select>
@@ -471,12 +474,13 @@ export function RecordKanban<T>({
         <div className="grid min-h-0 min-w-0 flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${visible}, minmax(0, 1fr))` }}>
           {columns.slice(offset, offset + visible).map(({ bucket, rows }) => {
             const groups = value && grouping.length ? groupByLevels(rows, grouping, value) : null;
-            const status = field === 'status' && statusValues.some((item) => item.code === bucket.key);
+            const statusField = field === 'status' ? spec.group?.statusField : undefined;
+            const status = !!statusField && choiceOptions(statusField).some((item) => item.code === bucket.key);
             return (
               <section key={bucket.key} className="flex min-h-0 min-w-0 flex-col gap-2 rounded-md bg-surface-sunken p-2" aria-label={bucket.label}>
                 <header className="flex items-center gap-2 px-1 text-sm">
                   {status ? (
-                    <StatusPill code={bucket.key} pillStyle={direction.pillStyle} display="long" />
+                    <ChoicePill field={statusField!} code={bucket.key} pillStyle={direction.pillStyle} display="long" />
                   ) : (
                     <span className="min-w-0 truncate font-semibold">{bucket.label}</span>
                   )}
