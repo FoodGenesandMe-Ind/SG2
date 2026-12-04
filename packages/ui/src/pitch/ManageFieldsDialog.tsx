@@ -2098,7 +2098,7 @@ function FieldRow({
     <div
       {...drag?.props}
       data-flip={field.code}
-      className={`group flex w-max min-w-full items-center gap-1.5 rounded-sm pr-2 pl-0.5 transition-opacity ${selected ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${drag?.dim ?? ''}`}
+      className={`group flex w-max min-w-full items-center gap-1.5 rounded-sm pl-0.5 transition-opacity ${selected ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${drag?.dim ?? ''}`}
       style={height}
     >
       {/* Every row keeps the grip's space, so names line up whether or not the row can be dragged. */}
@@ -2146,7 +2146,7 @@ function FieldRow({
           className="accent-[var(--sgp-color-accent)] disabled:pointer-events-none disabled:opacity-50"
         />
       </span>
-      <button className="flex shrink-0 items-center gap-1.5 self-stretch pr-2 text-left text-sm whitespace-nowrap" onClick={onSelect}>
+      <button className="flex flex-1 shrink-0 items-center gap-1.5 self-stretch pr-2 text-left text-sm whitespace-nowrap" onClick={onSelect}>
         {field.type === 'calculated' && (
           <span title="Calculated field: its value comes from a formula" className="flex shrink-0">
             <Icon name="square-function" size={12} className="text-fg-subtle" />
@@ -2173,7 +2173,7 @@ function FieldRow({
       {move && (
         <button
           type="button"
-          className="invisible shrink-0 text-xs whitespace-nowrap text-accent hover:underline group-hover:visible focus-visible:visible"
+          className="invisible shrink-0 pr-2 text-xs whitespace-nowrap text-accent hover:underline group-hover:visible focus-visible:visible"
           onClick={move.onClick}
         >
           {move.label}
