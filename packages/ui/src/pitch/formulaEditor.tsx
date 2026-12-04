@@ -628,6 +628,24 @@ export function FormulaEditor({
   const compiled = compile(preview);
   const changed = signature(preview) !== savedKey;
   const canSave = canManage && changed && compiled !== null && (typed.rest.length === 0 || restReady);
+  const hasError = preview.some((chip) => chip.kind === 'error');
+  const unfinishedWord = typed.rest.length > 0 && !restReady;
+  const unfinishedNote = !unfinishedWord
+    ? null
+    : typed.rest.startsWith('"')
+      ? 'Close the text with a double quote.'
+      : `Finish typing “${typed.rest}”, or pick it from the lists below.`;
+  const saveTitle = !canManage
+    ? 'Changing a calculated field needs permission to manage the schema.'
+    : hasError
+      ? 'Fix the highlighted piece before saving.'
+      : unfinishedNote
+        ? unfinishedNote
+        : !changed
+          ? 'The formula has no unsaved changes.'
+          : !compiled
+            ? 'Finish the formula to save it.'
+            : 'Save this formula';
   const wordChip = (chip: Chip) => chip.kind === 'field' || chip.kind === 'keyword' || chip.kind === 'fn';
 
   const saveFormula = () => {
@@ -724,6 +742,23 @@ export function FormulaEditor({
           </span>
         )}
       </div>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${canSave ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+          style={height}
+          disabled={!canSave}
+          title={saveTitle}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={saveFormula}
+        >
+          Save formula
+        </button>
+        {hasError && <span className="text-xs text-danger">Fix the highlighted piece before saving.</span>}
+        {!hasError && unfinishedNote && <span className="text-xs text-fg-subtle">{unfinishedNote}</span>}
+        {changed && !hasError && !unfinishedNote && !compiled && <span className="text-xs text-fg-subtle">Finish the formula to save it.</span>}
+        {!canManage && <span className="text-xs text-fg-subtle">Changing a calculated field needs permission to manage the schema.</span>}
+      </div>
       <div className="flex flex-col gap-2">
         <span className="text-xs text-fg-subtle">Fields</span>
         <div className="flex flex-wrap gap-1">
@@ -801,23 +836,6 @@ export function FormulaEditor({
             </button>
           ))}
         </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${canSave ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
-          style={height}
-          disabled={!canSave}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={saveFormula}
-        >
-          Save formula
-        </button>
-        {preview.some((chip) => chip.kind === 'error') && <span className="text-xs text-danger">Fix the highlighted piece before saving.</span>}
-        {changed && !preview.some((chip) => chip.kind === 'error') && !compiled && (
-          <span className="text-xs text-fg-subtle">Finish the formula to save it.</span>
-        )}
-        {!canManage && <span className="text-xs text-fg-subtle">Changing a calculated field needs permission to manage the schema.</span>}
       </div>
     </div>
   );

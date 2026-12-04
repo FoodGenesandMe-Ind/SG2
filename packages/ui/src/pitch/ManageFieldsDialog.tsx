@@ -520,6 +520,11 @@ export function ManageFieldsDialog({
   const displayOn = (item: FieldsSection) => views?.enabledViews.includes(item) && !(item === 'gantt' && ganttUnavailable);
   /** The table whose fields the open pane edits: Task when Data has Task selected, else the page's table. */
   const fieldTable = () => (dataSchemaTable === 'Task' && topTab === 'data' ? 'Task' : views?.queryTable);
+  /** Whether the table being edited has Cut in and Cut out, the starting formula of a new calculated field. */
+  const hasCutRange = () => {
+    const own = fieldTable() === 'Task' ? draftTaskFields : draftFields;
+    return own.some((field) => field.code === 'frameIn') && own.some((field) => field.code === 'frameOut');
+  };
   /** A new field starts with the access each permission has to the table's name field. */
   const seedAccess = (table: string, code: string) => {
     const seed = (roles: RoleDraft[]) =>
@@ -570,7 +575,7 @@ export function ManageFieldsDialog({
       type,
       hidden: false,
       ...(type === 'text' && createUnique ? { unique: createUnique } : {}),
-      ...(type === 'calculated' ? { formula: binaryFormula('frameOut', 'subtract', 'frameIn', 'field') } : {}),
+      ...(type === 'calculated' && hasCutRange() ? { formula: binaryFormula('frameOut', 'subtract', 'frameIn', 'field') } : {}),
       ...(type === 'list' ? { options: createOptions, validValues: createValues, listIcons: createIcons } : {}),
       ...(type === 'query' && createQuery ? { query: queryFromDraft(createQuery) } : {}),
       ...(isLinkType(type) ? { linkTo: linkTables } : {}),
@@ -1017,7 +1022,11 @@ export function ManageFieldsDialog({
             onChange={(project, global) => setCreateUnique(global ? 'table' : project ? 'project' : undefined)}
           />
         )}
-        {type === 'calculated' && <p className="text-sm text-fg-muted">A calculated field starts as Cut out − Cut in. You can change that after adding it.</p>}
+        {type === 'calculated' && (
+          <p className="text-sm text-fg-muted">
+            {hasCutRange() ? 'A calculated field starts as Cut out − Cut in. You can change that after adding it.' : 'Write its formula after adding it.'}
+          </p>
+        )}
         {type === 'query' && name.trim() && createQuery && (
           <QuerySetup
             ownerTable={fieldTable() ?? ''}
