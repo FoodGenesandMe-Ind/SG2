@@ -358,20 +358,8 @@ export function ManageFieldsDialog({
     const next = Math.min(maxMid, current + overflow + 12) / total;
     if (next > dataPanes.splits.mid + 0.01) dataPanes.setSplits({ left: dataPanes.splits.left, mid: next });
   }, [topTab, dataPanes.splits, draftFields, dataPanes]);
-  const [name, setName] = useState('');
-  // No type until one is picked.
-  const [type, setType] = useState<FieldType | ''>('');
-  /** A query being built in the new-field form. Empty until each part is chosen. */
-  const [createQuery, setCreateQuery] = useState<QueryDraft | null>(null);
   /** Numbered query steps kept per field so Database shows them as left after create or edit. */
   const [queryDrafts, setQueryDrafts] = useState<Record<string, QueryDraft>>({});
-  // New List fields: their values, made in the create form.
-  const [createOptions, setCreateOptions] = useState<ListValue[]>([]);
-  const [createValues, setCreateValues] = useState<string[]>([]);
-  const [createIcons, setCreateIcons] = useState<boolean | undefined>(undefined);
-  const [createUnique, setCreateUnique] = useState<'project' | 'table' | undefined>(undefined);
-  // New link fields: the tables they can point to.
-  const [linkTables, setLinkTables] = useState<string[]>([]);
   // Field permissions edited here are drafts until Save, then shared with the Permissions page.
   const [sharedRoles, setSharedRoles] = useProjectRoles();
   const [draftRoles, setDraftRoles] = useState<RoleDraft[]>(() => structuredClone(sharedRoles));
@@ -525,70 +513,40 @@ export function ManageFieldsDialog({
     const own = fieldTable() === 'Task' ? draftTaskFields : draftFields;
     return own.some((field) => field.code === 'frameIn') && own.some((field) => field.code === 'frameOut');
   };
-  /** A new field starts with the access each permission has to the table's name field. */
-  const seedAccess = (table: string, code: string) => {
-    const seed = (roles: RoleDraft[]) =>
+  /** A field's access as set in its form, for every permission; saved at once with the field, like the field itself. */
+  const applyAccess = (table: string, code: string, local: RoleDraft[], from = code) => {
+    const apply = (roles: RoleDraft[]) =>
       roles.map((role) => {
-        const own = role.tables[table] ?? {};
-        if (own[code]) return role;
-        const base = own.code ?? own.name ?? Object.values(own)[0] ?? HIDDEN;
-        return { ...role, tables: { ...role.tables, [table]: { ...own, [code]: structuredClone(base) } } };
+        const mine = local.find((item) => item.id === role.id);
+        if (!mine) return role;
+        const access = mine.tables[table]?.[from] ?? HIDDEN;
+        const condition = mine.conditions?.[table]?.[from];
+        const { [code]: _old, ...otherConditions } = role.conditions?.[table] ?? {};
+        return {
+          ...role,
+          tables: { ...role.tables, [table]: { ...(role.tables[table] ?? {}), [code]: structuredClone(access) } },
+          conditions: { ...(role.conditions ?? {}), [table]: condition ? { ...otherConditions, [code]: structuredClone(condition) } : otherConditions },
+        };
       });
-    // A new field is saved as soon as it is added, with its access.
-    setDraftRoles(seed);
-    setSavedRoles(seed);
-    setSharedRoles((current) => seed(current));
+    setDraftRoles(apply);
+    setSavedRoles(apply);
+    setSharedRoles((current) => apply(current));
   };
-  /** What a new field still needs before Add field lights up, or null when it is ready. */
-  const createMissing = !name.trim()
-    ? 'Type a name for the field first'
-    : !type
-      ? 'Pick a type for the field first'
-      : isLinkType(type) && linkTables.length === 0
-        ? 'Pick the table this field links to first'
-        : type === 'list' && createIcons === undefined
-          ? 'Choose whether its values have icons first'
-          : type === 'list' && createValues.length === 0
-            ? 'Add at least one value first'
-            : type === 'query'
-              ? queryDraftHint(createQuery, projectId)
-              : null;
-  const createReady = !createMissing;
-  const resetCreate = () => {
-    setCreating(null);
-    setName('');
-    setType('');
-    setCreateQuery(null);
-    setCreateOptions([]);
-    setCreateValues([]);
-    setCreateIcons(undefined);
-    setCreateUnique(undefined);
-    setLinkTables([]);
-  };
-  const addField = () => {
-    const label = name.trim();
-    if (!createReady || !type) return;
-    const code = `cf-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'field'}`;
-    const next: EffectiveField = {
-      code,
-      label,
-      type,
-      hidden: false,
-      ...(type === 'text' && createUnique ? { unique: createUnique } : {}),
-      ...(type === 'calculated' && hasCutRange() ? { formula: binaryFormula('frameOut', 'subtract', 'frameIn', 'field') } : {}),
-      ...(type === 'list' ? { options: createOptions, validValues: createValues, listIcons: createIcons } : {}),
-      ...(type === 'query' && createQuery ? { query: queryFromDraft(createQuery) } : {}),
-      ...(isLinkType(type) ? { linkTo: linkTables } : {}),
-    };
+  const createField = (field: EffectiveField, access: RoleDraft[], query?: QueryDraft) => {
+    const own = dataSchemaTable === 'Task' && topTab === 'data' ? draftTaskFields : draftFields;
+    const stem = `cf-${field.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'field'}`;
+    let code = stem;
+    for (let n = 2; own.some((item) => item.code === code); n += 1) code = `${stem}-${n}`;
+    const next: EffectiveField = { ...field, code, hidden: false };
     const table = fieldTable();
-    if (table) seedAccess(table, code);
-    // Adding a field saves it at once; the dialog's other unsaved changes stay pending.
-    if (type === 'query' && createQuery) setQueryDrafts((all) => ({ ...all, [code]: createQuery }));
+    if (table) applyAccess(table, code, access, NEW_FIELD_CODE);
+    // Creating a field saves it at once; the dialog's other unsaved changes stay pending.
+    if (query) setQueryDrafts((all) => ({ ...all, [code]: query }));
     if (dataSchemaTable === 'Task' && topTab === 'data') {
       setDraftTaskFields((all) => [...all, next]);
       persistTaskFields([...savedTaskFields, next]);
       setTaskSelected(code);
-      resetCreate();
+      setCreating(null);
       return;
     }
     setDraftFields((all) => [...all, next]);
@@ -605,7 +563,7 @@ export function ManageFieldsDialog({
     setView(inBody);
     persistFields([...saved.fields, next], [...saved.shown, code], saved.views ? { ...saved.views, ...inBody(saved.views) } : saved.views);
     setSelected(code);
-    resetCreate();
+    setCreating(null);
   };
 
   const removeField = (code: string) => {
@@ -952,116 +910,39 @@ export function ManageFieldsDialog({
     const fieldList = kind === 'display' ? viewFieldList : schemaFieldList;
 
     const zoneId = placeOf(selectedCode);
+    const permissionsFor = (): { table: string; tableLabel: string; roles: RoleDraft[]; disabledReason?: string } | undefined => {
+      const table = configuringTasks ? 'Task' : views?.queryTable;
+      if (!table) return undefined;
+      return {
+        table,
+        tableLabel: tables.find((item) => item.code === table)?.label ?? table,
+        roles: draftRoles,
+        disabledReason: canManage ? undefined : 'Changing who can see and edit fields needs permission to manage the schema',
+      };
+    };
+    const starterFormula = hasCutRange() ? binaryFormula('frameOut', 'subtract', 'frameIn', 'field') : undefined;
     const newFieldForm = (
-      <>
-        <h3 className="text-sm font-semibold">New field</h3>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-fg-muted">Name</span>
-          <input className={control} style={height} value={name} placeholder="Field name" onChange={(event) => setName(event.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-fg-muted">Type</span>
-          <select
-            className={control}
-            style={height}
-            value={type}
-            aria-label="Field type"
-            title={type ? `The kind of value ${name.trim() || 'the field'} holds` : 'Pick the kind of value the field holds'}
-            onChange={(event) => {
-              const nextType = event.target.value as FieldType;
-              setType(nextType);
-              if (!isLinkType(nextType)) setLinkTables([]);
-              setCreateQuery(nextType === 'query' ? emptyQueryDraft() : null);
-            }}
-          >
-            <option value="" disabled>
-              Pick a type…
-            </option>
-            {TYPES.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-        </label>
-        {type && <LinkTablePickers type={type} fieldName={name.trim() || 'This field'} tables={linkTables} onTables={setLinkTables} />}
-        {type === 'list' && (
-          <ListIconsChoice
-            fieldName={name.trim() || 'This field'}
-            value={createIcons}
-            hasValues={createValues.length > 0}
-            onChange={(icons) => {
-              setCreateIcons(icons);
-              if (!icons) setCreateOptions(namesOnly);
-            }}
-          />
-        )}
-        {type === 'list' && createIcons !== undefined && (
-          <StatusOptions
-            key={String(createIcons)}
-            values={createValues}
-            replacements={{}}
-            usage={() => 0}
-            canManage
-            noun={noun}
-            pool={createOptions}
-            term={LIST_TERM}
-            look={createIcons ? 'icons' : 'names'}
-            minValues={0}
-            onDeleteValue={(code) => setCreateOptions((all) => all.filter((item) => item.code !== code))}
-            onEditValue={(value) => setCreateOptions((all) => all.map((item) => (item.code === value.code ? value : item)))}
-            onChange={(values) => setCreateValues(values)}
-            onCreateValue={(value, values) => {
-              setCreateOptions((all) => [...all, value]);
-              setCreateValues(values);
-            }}
-          />
-        )}
-        {type === 'text' && (
-          <UniqueOptions
-            unique={createUnique}
-            disabled={false}
-            onChange={(project, global) => setCreateUnique(global ? 'table' : project ? 'project' : undefined)}
-          />
-        )}
-        {type === 'calculated' && (
-          <p className="text-sm text-fg-muted">
-            {hasCutRange() ? 'A calculated field starts as Cut out − Cut in. You can change that after adding it.' : 'Write its formula after adding it.'}
-          </p>
-        )}
-        {type === 'query' && name.trim() && createQuery && (
-          <QuerySetup
-            ownerTable={fieldTable() ?? ''}
-            projectId={projectId}
-            ownerFields={dataSchemaTable === 'Task' && topTab === 'data' ? draftTaskFields : draftFields}
-            draft={createQuery}
-            onChange={setCreateQuery}
-          />
-        )}
-        {type === 'query' ? (
-          queryDraftReady(createQuery, projectId) && name.trim() ? (
-            <button className="self-start rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover" style={height} title={`Add ${name.trim()}`} onClick={addField}>
-              Add field
-            </button>
-          ) : (
-            <p className="text-sm text-fg-muted">{!name.trim() ? 'Type a name for the field first.' : queryDraftHint(createQuery, projectId)}</p>
-          )
-        ) : (
-          <button
-            className={`self-start rounded-md px-3 text-sm font-medium text-fg-inverse ${createReady ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
-            style={height}
-            disabled={!createReady}
-            title={createMissing ?? `Add ${name.trim()}`}
-            onClick={addField}
-          >
-            Add field
-          </button>
-        )}
-      </>
+      <CustomFieldEditor
+        mode="create"
+        key={`new:${configuringTasks ? 'task' : 'page'}:${section}`}
+        table={configuringTasks ? 'Task' : undefined}
+        ownerTable={fieldTable()}
+        field={{ code: NEW_FIELD_CODE, label: '', type: '' as FieldType, hidden: false } as DraftField}
+        noun={configuringTasks ? 'task' : noun}
+        hasData={false}
+        onCreate={createField}
+        projectId={projectId}
+        ownerFields={schemaFields}
+        starterFormula={starterFormula}
+        permissions={permissionsFor()}
+      />
     );
+    const editable = !!schemaField && canManage && !schemaField.system && !schemaField.related && schemaField.code !== 'locked';
     const configDetail = creating === section ? (
       newFieldForm
     ) : schemaField ? (
       <div data-field-detail className="contents">
-        {canManage && !schemaField.system && !schemaField.related && schemaField.code !== 'locked' ? (
+        {editable ? (
           <CustomFieldEditor
             key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
             table={configuringTasks ? 'Task' : undefined}
@@ -1081,59 +962,70 @@ export function ManageFieldsDialog({
                 ? taskUsage && ((value) => taskUsage(schemaField.code, value))
                 : usage && ((value) => usage(schemaField.code, value))
             }
+            onDelete={() => removeField(schemaField.code)}
+            onFormula={onFormula}
+            savedQuery={queryDrafts[schemaField.code]}
+            starterFormula={starterFormula}
+            permissions={permissionsFor()}
+            onAccess={(local) => {
+              const table = permissionsFor()?.table;
+              if (table) applyAccess(table, schemaField.code, local);
+            }}
           />
         ) : (
-          <FieldHeading table={configuringTasks ? 'Task' : undefined} field={schemaField} noun={configuringTasks ? 'task' : noun} />
+          <>
+            <FieldHeading table={configuringTasks ? 'Task' : undefined} field={schemaField} noun={configuringTasks ? 'task' : noun} />
+            <ConfigurationSection>
+              <FieldConfig
+                key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
+                heading={false}
+                valuesInEditor={canManage && !schemaField.system && !schemaField.related && schemaField.code !== 'locked'}
+                ownerTable={configuringTasks ? 'Task' : views?.queryTable}
+                field={schemaField}
+                fields={schemaFields}
+                canManage={canManage}
+                hasData={
+                  configuringTasks ? (taskHasData?.(schemaField.code) ?? false) : (hasData?.(schemaField.code) ?? false)
+                }
+                usage={
+                  configuringTasks
+                    ? taskUsage
+                      ? (value) => taskUsage(schemaField.code, value)
+                      : undefined
+                    : usage
+                      ? (value) => usage(schemaField.code, value)
+                      : undefined
+                }
+                noun={configuringTasks ? 'task' : noun}
+                onPatch={(change) => patch(schemaField.code, change)}
+                onFormula={onFormula}
+                onDelete={canManage && !schemaField.system ? () => removeField(schemaField.code) : undefined}
+                queryDraft={
+                  schemaField.type === 'query'
+                    ? (queryDrafts[schemaField.code] ?? (schemaField.query ? draftFromQuery(schemaField.query) : emptyQueryDraft()))
+                    : undefined
+                }
+                onQueryDraft={
+                  schemaField.type === 'query'
+                    ? (draft) => setQueryDrafts((all) => ({ ...all, [schemaField.code]: draft }))
+                    : undefined
+                }
+                projectId={projectId}
+                permissions={(() => {
+                  const table = configuringTasks ? 'Task' : views?.queryTable;
+                  if (!table) return undefined;
+                  return {
+                    table,
+                    tableLabel: tables.find((item) => item.code === table)?.label ?? table,
+                    roles: draftRoles,
+                    onChange: (next: RoleDraft) => setDraftRoles((all) => all.map((role) => (role.id === next.id ? next : role))),
+                    disabledReason: canManage ? undefined : 'Changing who can see and edit fields needs permission to manage the schema',
+                  };
+                })()}
+              />
+            </ConfigurationSection>
+          </>
         )}
-        <ConfigurationSection>
-          <FieldConfig
-            key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
-            heading={false}
-            valuesInEditor={canManage && !schemaField.system && !schemaField.related && schemaField.code !== 'locked'}
-            ownerTable={configuringTasks ? 'Task' : views?.queryTable}
-            field={schemaField}
-            fields={schemaFields}
-            canManage={canManage}
-            hasData={
-              configuringTasks ? (taskHasData?.(schemaField.code) ?? false) : (hasData?.(schemaField.code) ?? false)
-            }
-            usage={
-              configuringTasks
-                ? taskUsage
-                  ? (value) => taskUsage(schemaField.code, value)
-                  : undefined
-                : usage
-                  ? (value) => usage(schemaField.code, value)
-                  : undefined
-            }
-            noun={configuringTasks ? 'task' : noun}
-            onPatch={(change) => patch(schemaField.code, change)}
-            onFormula={onFormula}
-            onDelete={canManage && !schemaField.system ? () => removeField(schemaField.code) : undefined}
-            queryDraft={
-              schemaField.type === 'query'
-                ? (queryDrafts[schemaField.code] ?? (schemaField.query ? draftFromQuery(schemaField.query) : emptyQueryDraft()))
-                : undefined
-            }
-            onQueryDraft={
-              schemaField.type === 'query'
-                ? (draft) => setQueryDrafts((all) => ({ ...all, [schemaField.code]: draft }))
-                : undefined
-            }
-            projectId={projectId}
-            permissions={(() => {
-              const table = configuringTasks ? 'Task' : views?.queryTable;
-              if (!table) return undefined;
-              return {
-                table,
-                tableLabel: tables.find((item) => item.code === table)?.label ?? table,
-                roles: draftRoles,
-                onChange: (next: RoleDraft) => setDraftRoles((all) => all.map((role) => (role.id === next.id ? next : role))),
-                disabledReason: canManage ? undefined : 'Changing who can see and edit fields needs permission to manage the schema',
-              };
-            })()}
-          />
-        </ConfigurationSection>
       </div>
     ) : (
       <p className="text-sm text-fg-subtle">Select a field.</p>
@@ -2430,12 +2322,33 @@ function LinkTablePickers({
   );
 }
 
+/** The stand-in code a new field's permissions use until the field is created and gets its own. */
+const NEW_FIELD_CODE = '__new-field';
+
+/** A new field starts with the access each permission has to the table's name field. */
+function seedNewAccess(roles: RoleDraft[], table: string): RoleDraft[] {
+  return roles.map((role) => {
+    const own = role.tables[table] ?? {};
+    const base = own.code ?? own.name ?? Object.values(own)[0] ?? HIDDEN;
+    return { ...role, tables: { ...role.tables, [table]: { ...own, [NEW_FIELD_CODE]: structuredClone(base) } } };
+  });
+}
+
+/** One field's access for every permission, to tell whether the form changed it. */
+function accessKey(roles: RoleDraft[], table: string, code: string): string {
+  return JSON.stringify(roles.map((role) => [role.id, role.tables[table]?.[code] ?? null, role.conditions?.[table]?.[code] ?? null]));
+}
+
 /**
- * A custom field's name, type, and linked tables, always open in Database. Update field (or Enter) saves at once
- * with the green flash, and is lit only once something changed; Escape resets. When the field holds values, Update
- * field asks first. Leaving with changes reports them through onPending so the dialog can ask whether to keep them.
+ * The one form for a custom field, to create it or change it: name, type, what the type needs (linked tables, list
+ * values, unique values, formula, query), then Permissions, then the button. Creating, Create field lights up once
+ * the field has what it needs. After that, Update field lights up only when something changed, and saves it all at
+ * once with the green flash; Delete field sits to its right. Enter updates and Escape resets. When the field holds
+ * values, a change that affects them asks first. Leaving with changes reports them through onPending so the dialog
+ * can ask whether to keep them.
  */
 function CustomFieldEditor({
+  mode = 'edit',
   table,
   ownerTable,
   field,
@@ -2443,42 +2356,87 @@ function CustomFieldEditor({
   hasData,
   fixedType,
   onPatch,
+  onCreate,
+  onDelete,
+  onFormula,
   onPending,
   onQueryBuilt,
+  savedQuery,
   linkCount,
   usage,
   projectId = null,
   ownerFields = [],
+  starterFormula,
+  permissions,
+  onAccess,
 }: {
+  mode?: 'create' | 'edit';
   table?: string;
   /** System code of the table the field is on, for a new query field's starting point. */
   ownerTable?: string;
+  /** The field being changed; when creating, a blank one. */
   field: DraftField;
   noun: string;
   hasData: boolean;
   /** Only the name can change, as for a mirror field. */
   fixedType?: string;
-  onPatch: (change: Partial<DraftField>) => void;
+  /** Update field: the whole change, saved at once. */
+  onPatch?: (change: Partial<DraftField>) => void;
+  /** Create field: the new field (the dialog gives it its code), its access, and its query steps. */
+  onCreate?: (field: EffectiveField, access: RoleDraft[], query?: QueryDraft) => void;
+  onDelete?: () => void;
+  onFormula?: (code: string, formula: Expr) => void;
   onPending?: (edit: PendingEdit | null) => void;
-  /** Keeps numbered query steps when the type becomes Query. */
+  /** Keeps numbered query steps once the field is updated. */
   onQueryBuilt?: (draft: QueryDraft) => void;
+  /** The query steps last left on this field, so they show as they were. */
+  savedQuery?: QueryDraft;
   /** Links the field holds to records in a table. */
   linkCount?: (table: string) => number;
   /** How many records hold a List value, for its values in order. */
   usage?: (value: string) => number;
   projectId?: string | null;
-  /** Fields of the table this field is on, so a new query can point at This record. */
+  /** Fields of the table this field is on, for a formula or a query that reads This record. */
   ownerFields?: EffectiveField[];
+  /** Where a new calculated formula starts, when the table has a natural one. */
+  starterFormula?: Expr;
+  /** Who can see and change the field, for each permission. Absent: a note says where it is set. */
+  permissions?: { table: string; tableLabel: string; roles: RoleDraft[]; disabledReason?: string };
+  /** Update field: this field's access, as set in the form. */
+  onAccess?: (roles: RoleDraft[]) => void;
 }) {
+  const creating = mode === 'create';
+  const accessCode = creating ? NEW_FIELD_CODE : field.code;
+  const startAccess = () =>
+    permissions ? (creating ? seedNewAccess(permissions.roles, permissions.table) : structuredClone(permissions.roles)) : [];
+  const startQuery = () =>
+    field.type === 'query' ? (savedQuery ?? (field.query ? draftFromQuery(field.query) : emptyQueryDraft())) : emptyQueryDraft();
   const [label, setLabel] = useState(field.label);
-  const [type, setType] = useState<FieldType>(field.type);
+  const [type, setType] = useState<FieldType | ''>(field.type);
   const [linkTo, setLinkTo] = useState<string[]>(field.linkTo ?? []);
   // A List field's values are edited here with its name and type.
   const [listOptions, setListOptions] = useState<ListValue[]>(field.options ?? []);
   const [listValues, setListValues] = useState<string[]>(field.type === 'list' ? (field.validValues ?? []) : []);
   const [listMoves, setListMoves] = useState<Record<string, string>>(field.statusReplacements ?? {});
   const [listIcons, setListIcons] = useState<boolean | undefined>(field.listIcons);
-  const [queryDraft, setQueryDraft] = useState<QueryDraft>(emptyQueryDraft);
+  const [unique, setUnique] = useState(field.unique);
+  const [queryDraft, setQueryDraft] = useState<QueryDraft>(startQuery);
+  const [queryBase, setQueryBase] = useState(() => JSON.stringify(startQuery()));
+  const formulaBase = type === field.type && field.formula ? field.formula : starterFormula;
+  const [formulaDraft, setFormulaDraft] = useState<{ formula: Expr | null; note: string | null }>({
+    formula: formulaBase ?? null,
+    note: formulaBase ? null : 'Write its formula first.',
+  });
+  // Remounts the formula editor when the form resets, so its chips start over.
+  const [formulaRound, setFormulaRound] = useState(0);
+  // The formula as the editor first reads it back, so opening a field does not count as changing it.
+  const formulaSeen = useRef<string | null>(null);
+  const onFormulaDraft = (draft: { formula: Expr | null; note: string | null }) => {
+    if (formulaSeen.current === null) formulaSeen.current = JSON.stringify(draft.formula);
+    setFormulaDraft(draft);
+  };
+  const [roles, setRoles] = useState<RoleDraft[]>(startAccess);
+  const [rolesBase, setRolesBase] = useState(() => (permissions ? accessKey(startAccess(), permissions.table, accessCode) : ''));
   const [confirming, setConfirming] = useState(false);
   const [flash, setFlash] = useState(0);
   const reset = () => {
@@ -2489,7 +2447,14 @@ function CustomFieldEditor({
     setListValues(field.type === 'list' ? (field.validValues ?? []) : []);
     setListMoves(field.statusReplacements ?? {});
     setListIcons(field.listIcons);
-    setQueryDraft(emptyQueryDraft());
+    setUnique(field.unique);
+    setQueryDraft(startQuery());
+    setQueryBase(JSON.stringify(startQuery()));
+    setFormulaRound((n) => n + 1);
+    formulaSeen.current = null;
+    const access = startAccess();
+    setRoles(access);
+    setRolesBase(permissions ? accessKey(access, permissions.table, accessCode) : '');
     setConfirming(false);
   };
   useEffect(() => {
@@ -2498,7 +2463,7 @@ function CustomFieldEditor({
   const before = field.linkTo ?? [];
   const nameChanged = label.trim() !== field.label;
   const typeChanged = type !== field.type;
-  const tablesChanged = isLinkType(type) && !typeChanged && before.join('|') !== linkTo.join('|');
+  const tablesChanged = !!type && isLinkType(type) && !typeChanged && before.join('|') !== linkTo.join('|');
   const valuesChanged =
     type === 'list' &&
     (typeChanged ||
@@ -2506,54 +2471,88 @@ function CustomFieldEditor({
       JSON.stringify(listOptions) !== JSON.stringify(field.options ?? []) ||
       JSON.stringify(listMoves) !== JSON.stringify(field.statusReplacements ?? {}) ||
       listIcons !== field.listIcons);
-  const buildingQuery = type === 'query' && field.type !== 'query';
-  const ready =
-    !!label.trim() &&
-    (!isLinkType(type) || linkTo.length > 0) &&
-    (type !== 'list' || (listIcons !== undefined && listValues.length > 0)) &&
-    (!buildingQuery || queryDraftReady(queryDraft, projectId));
-  const changed = nameChanged || typeChanged || tablesChanged || valuesChanged;
+  const uniqueChanged = type === 'text' && (unique ?? null) !== (field.unique ?? null);
+  const formulaChanged =
+    type === 'calculated' && (typeChanged || JSON.stringify(formulaDraft.formula) !== (formulaSeen.current ?? JSON.stringify(field.formula ?? null)));
+  const queryChanged = type === 'query' && (typeChanged || JSON.stringify(queryDraft) !== queryBase);
+  const accessChanged = !!permissions && accessKey(roles, permissions.table, accessCode) !== rolesBase;
+  const missing = !label.trim()
+    ? 'Type a name for the field first'
+    : !type
+      ? 'Pick a type for the field first'
+      : isLinkType(type) && linkTo.length === 0
+        ? 'Pick the table this field links to first'
+        : type === 'list' && listIcons === undefined
+          ? 'Choose whether its values have icons first'
+          : type === 'list' && listValues.length === 0
+            ? 'Add at least one value first'
+            : type === 'query' && !queryDraftReady(queryDraft, projectId)
+              ? queryDraftHint(queryDraft, projectId)
+              : type === 'calculated' && formulaDraft.note
+                ? formulaDraft.note.replace(/\.$/, '')
+                : null;
+  const ready = !missing;
+  const changed = nameChanged || typeChanged || tablesChanged || valuesChanged || uniqueChanged || formulaChanged || queryChanged || accessChanged;
   const cancel = () => reset();
-  const commit = () => {
-    onPatch({
+  const built = (): Partial<DraftField> & { type: FieldType } => {
+    const kind = type as FieldType;
+    return {
       label: label.trim(),
-      type,
-      linkTo: isLinkType(type) ? linkTo : undefined,
-      linkToAll: undefined,
-      ...(typeChanged
-        ? {
-            unique: undefined,
-            validValues: undefined,
-            options: undefined,
-            listIcons: undefined,
-            statusReplacements: undefined,
-            formula: type === 'calculated' ? binaryFormula('frameOut', 'subtract', 'frameIn', 'field') : undefined,
-            query: type === 'query' ? (field.type === 'query' ? field.query : queryFromDraft(queryDraft)) : undefined,
-          }
-        : {}),
-      ...(type === 'list'
+      type: kind,
+      linkTo: isLinkType(kind) ? linkTo : undefined,
+      unique: kind === 'text' ? unique : undefined,
+      formula: kind === 'calculated' ? (formulaDraft.formula ?? undefined) : undefined,
+      query: kind === 'query' ? { ...(field.type === 'query' ? field.query : {}), ...queryFromDraft(queryDraft) } : undefined,
+      ...(kind === 'list'
         ? { options: listOptions, validValues: listValues, listIcons, statusReplacements: Object.keys(listMoves).length ? listMoves : undefined }
-        : {}),
+        : { options: undefined, validValues: undefined, listIcons: undefined, statusReplacements: undefined }),
+    };
+  };
+  const commit = () => {
+    if (!ready) return;
+    if (creating) {
+      const next = built();
+      onCreate?.({ ...field, ...next, hidden: false } as EffectiveField, roles, next.type === 'query' ? queryDraft : undefined);
+      return;
+    }
+    onPatch?.({
+      ...built(),
+      linkToAll: undefined,
       ...(hasData && typeChanged ? { valuesReset: 'all' as const } : hasData && tablesChanged ? { valuesReset: field.valuesReset ?? ('links' as const) } : {}),
     });
-    if (buildingQuery) onQueryBuilt?.(queryDraft);
+    if (formulaChanged && formulaDraft.formula) {
+      onFormula?.(field.code, formulaDraft.formula);
+      formulaSeen.current = JSON.stringify(formulaDraft.formula);
+    }
+    if (type === 'query') {
+      onQueryBuilt?.(queryDraft);
+      setQueryBase(JSON.stringify(queryDraft));
+    }
+    if (accessChanged && permissions) {
+      onAccess?.(roles);
+      setRolesBase(accessKey(roles, permissions.table, accessCode));
+    }
     setConfirming(false);
     setFlash((n) => n + 1);
   };
   const keep = () => {
     if (!ready) return;
+    if (creating) return commit();
     if (!changed) return cancel();
-    if (hasData) setConfirming(true);
+    if (hasData && (nameChanged || typeChanged || tablesChanged || valuesChanged)) setConfirming(true);
     else commit();
   };
   const removed = before.filter((code) => !linkTo.includes(code));
+  const typeText = (kind: FieldType | '') => (kind ? fieldTypeText({ type: kind, linkTo }) : 'no type');
   const warning = typeChanged
-    ? `${field.label} has values on records. Changing it from ${fieldTypeText(field)} to ${fieldTypeText({ type, linkTo })} clears those values.`
+    ? `${field.label} has values on records. Changing it from ${fieldTypeText(field)} to ${typeText(type)} clears those values.`
     : tablesChanged && removed.length
       ? `${field.label} has values on records. Links to ${tableList(removed)} are removed; links to ${tableList(linkTo.filter((code) => before.includes(code))) || 'other tables'} stay.`
       : tablesChanged
         ? `${field.label} has values on records. Every link stays, and it will also accept links to ${tableList(linkTo.filter((code) => !before.includes(code)))}.`
-        : `${field.label} has values on records. Renaming it to ${label.trim()} keeps every value.`;
+        : valuesChanged
+          ? `${field.label} has values on records. Changing its values moves or keeps them as set above.`
+          : `${field.label} has values on records. Renaming it to ${label.trim()} keeps every value.`;
   const destructive = typeChanged || removed.length > 0;
   const quoted = (codes: string[]) => {
     const names = codes.map((code) => `'${tableName(code)}'`);
@@ -2604,13 +2603,18 @@ function CustomFieldEditor({
   };
   const changes = [
     nameChanged && `You renamed it from '${field.label}' to '${label.trim()}'.`,
-    typeChanged && `You changed its type from '${fieldTypeText(field)}' to '${fieldTypeText({ type, linkTo })}'.`,
+    typeChanged && `You changed its type from '${fieldTypeText(field)}' to '${typeText(type)}'.`,
     tablesChanged && added.length > 0 && `You added ${quoted(added)} to 'Tables it can link to'.`,
     tablesChanged && removed.length > 0 && `You removed ${quoted(removed)} from 'Tables it can link to'.`,
     ...listChanges(),
+    uniqueChanged && `You changed whether its values must be unique.`,
+    formulaChanged && !typeChanged && `You changed its formula.`,
+    queryChanged && !typeChanged && `You changed what its query reads.`,
+    accessChanged && `You changed who can see and change it.`,
     hasData && (typeChanged || tablesChanged) && warning,
   ].filter((item): item is string => !!item);
   useEffect(() => {
+    if (creating) return;
     onPending?.(changed && ready ? { label: field.label, changes, keep: commit, discard: cancel } : null);
   });
   useEffect(() => () => onPending?.(null), []);
@@ -2625,158 +2629,197 @@ function CustomFieldEditor({
       cancel();
     }
   };
+  const fieldName = label.trim() || (creating ? 'This field' : field.label);
+  const shownField = { ...field, code: accessCode, label: label.trim() || (creating ? 'the new field' : field.label), type: (type || field.type) as FieldType };
+  const primaryTitle = missing
+    ? missing
+    : creating
+      ? `Create ${label.trim()} (Enter)`
+      : !changed
+        ? 'Nothing to update yet. Change the field first.'
+        : `Update ${field.label} with these changes (Enter)`;
+  const lit = ready && (creating || changed);
+  const hasConfig = type === 'text' || type === 'calculated' || type === 'query';
 
   return (
     <div className="flex flex-col gap-3">
-      <FieldHeading table={table} field={field} noun={noun} flash={flash} />
-      <div className="flex flex-col gap-3 rounded-md border border-line p-3" role="group" aria-label={`Configure ${field.label}`} onKeyDown={onKeyDown}>
+      {creating ? <h3 className="text-sm font-semibold">New field</h3> : <FieldHeading table={table} field={field} noun={noun} flash={flash} />}
+      <div className="flex flex-col gap-3 rounded-md border border-line p-3" role="group" aria-label={creating ? 'New field' : `Configure ${field.label}`} onKeyDown={onKeyDown}>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-fg-muted">Name</span>
+          <input
+            className={control}
+            style={height}
+            value={label}
+            placeholder="Field name"
+            aria-label="Field name"
+            autoFocus={creating}
+            title={creating ? 'Type a name for the new field' : 'Type the new field name. Press Enter to update the field, or Escape to reset.'}
+            onChange={(event) => setLabel(event.target.value)}
+          />
+        </label>
+        {!fixedType && (
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-fg-muted">Name</span>
-            <input
+            <span className="text-fg-muted">Type</span>
+            <select
               className={control}
               style={height}
-              value={label}
-              aria-label="Field name"
-              title="Type the new field name. Press Enter to update the field, or Escape to reset."
-              onChange={(event) => setLabel(event.target.value)}
-            />
+              value={type}
+              aria-label="Field type"
+              title={
+                creating
+                  ? type
+                    ? `The kind of value ${fieldName} holds`
+                    : 'Pick the kind of value the field holds'
+                  : hasData
+                    ? `${field.label} has values. Changing its type clears them; you are asked first.`
+                    : `The kind of value ${field.label} holds.`
+              }
+              onChange={(event) => {
+                const next = event.target.value as FieldType;
+                setType(next);
+                if (next === 'query' && field.type !== 'query') setQueryDraft(emptyQueryDraft());
+                if (!isLinkType(next)) setLinkTo([]);
+                else if (next === field.type) setLinkTo(field.linkTo ?? []);
+              }}
+            >
+              {creating && (
+                <option value="" disabled>
+                  Pick a type…
+                </option>
+              )}
+              {!creating && SYSTEM_TYPE_LABELS[field.type] && (
+                <option value={field.type} disabled>
+                  {SYSTEM_TYPE_LABELS[field.type]} (system only)
+                </option>
+              )}
+              {TYPES.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
           </label>
-          {!fixedType && (
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-fg-muted">Type</span>
-              <select
-                className={control}
-                style={height}
-                value={type}
-                aria-label="Field type"
-                title={hasData ? `${field.label} has values. Changing its type clears them; you are asked first.` : `The kind of value ${field.label} holds.`}
-                onChange={(event) => {
-                  const next = event.target.value as FieldType;
-                  setType(next);
-                  if (next === 'query' && field.type !== 'query') setQueryDraft(emptyQueryDraft());
-                  if (!isLinkType(next)) setLinkTo([]);
-                  else if (next === field.type) setLinkTo(field.linkTo ?? []);
-                  }}
-              >
-                {SYSTEM_TYPE_LABELS[field.type] && (
-                  <option value={field.type} disabled>
-                    {SYSTEM_TYPE_LABELS[field.type]} (system only)
-                  </option>
-                )}
-                {TYPES.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <LinkTablePickers
-            type={type}
-            fieldName={label.trim() || field.label}
-            tables={linkTo}
-            linkCount={type === field.type ? linkCount : undefined}
-            onTables={setLinkTo}
+        )}
+        {type && (
+          <LinkTablePickers type={type} fieldName={fieldName} tables={linkTo} linkCount={type === field.type ? linkCount : undefined} onTables={setLinkTo} />
+        )}
+        {type === 'list' && (
+          <ListIconsChoice
+            fieldName={fieldName}
+            value={listIcons}
+            hasValues={listValues.length > 0}
+            onChange={(icons) => {
+              setListIcons(icons);
+              if (!icons) setListOptions(namesOnly);
+            }}
           />
-          {type === 'list' && (
-            <ListIconsChoice
-              fieldName={label.trim() || field.label}
-              value={listIcons}
-              hasValues={listValues.length > 0}
-              onChange={(icons) => {
-                setListIcons(icons);
-                if (!icons) setListOptions(namesOnly);
+        )}
+        {type === 'list' && listIcons !== undefined && (
+          // Enter and Escape belong to the value form here, not to the field's button.
+          <div onKeyDown={(event) => event.stopPropagation()}>
+            <StatusOptions
+              key={String(listIcons)}
+              values={listValues}
+              replacements={listMoves}
+              usage={usage ?? (() => 0)}
+              canManage
+              noun={noun}
+              pool={listOptions}
+              term={LIST_TERM}
+              look={listIcons ? 'icons' : 'names'}
+              minValues={field.type === 'list' ? 1 : 0}
+              onDeleteValue={(code) => setListOptions((all) => all.filter((item) => item.code !== code))}
+              onEditValue={(value) => setListOptions((all) => all.map((item) => (item.code === value.code ? value : item)))}
+              appliedWhen={creating ? 'when you create the field' : 'when you update the field'}
+              onChange={(values, moves) => {
+                setListValues(values);
+                setListMoves(moves);
+              }}
+              onCreateValue={(value, values) => {
+                setListOptions((all) => [...all, value]);
+                setListValues(values);
               }}
             />
-          )}
-          {type === 'list' && listIcons !== undefined && (
-            // Enter and Escape belong to the value form here, not to Update field and Cancel.
-            <div onKeyDown={(event) => event.stopPropagation()}>
-              <StatusOptions
-                key={String(listIcons)}
-                values={listValues}
-                replacements={listMoves}
-                usage={usage ?? (() => 0)}
-                canManage
-                noun={noun}
-                pool={listOptions}
-                term={LIST_TERM}
-                look={listIcons ? 'icons' : 'names'}
-                minValues={field.type === 'list' ? 1 : 0}
-                onDeleteValue={(code) => setListOptions((all) => all.filter((item) => item.code !== code))}
-                onEditValue={(value) => setListOptions((all) => all.map((item) => (item.code === value.code ? value : item)))}
-                appliedWhen="when you update the field"
-                onChange={(values, moves) => {
-                  setListValues(values);
-                  setListMoves(moves);
-                }}
-                onCreateValue={(value, values) => {
-                  setListOptions((all) => [...all, value]);
-                  setListValues(values);
-                }}
-              />
-            </div>
-          )}
-          {buildingQuery && label.trim() && (
-            <QuerySetup ownerTable={ownerTable ?? table ?? ''} projectId={projectId} ownerFields={ownerFields} draft={queryDraft} onChange={setQueryDraft} />
-          )}
-          {confirming ? (
-            <div className={`flex flex-col gap-2 rounded-md border p-3 ${destructive ? 'border-danger' : 'border-line-strong'}`} role="alert">
-              <p className="text-sm">{warning}</p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${destructive ? 'bg-danger hover:opacity-90' : 'bg-accent hover:bg-accent-hover'}`}
-                  style={height}
-                  autoFocus
-                  title={destructive ? 'Make the change and clear the values that no longer fit' : 'Make the change; the values stay'}
-                  onClick={commit}
-                >
-                  {destructive ? 'Change and clear values' : 'Change it'}
-                </button>
-                <button
-                  type="button"
-                  className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
-                  style={height}
-                  title="Go back to editing without changing anything"
-                  onClick={() => setConfirming(false)}
-                >
-                  Go back
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${ready && changed ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
-                style={height}
-                disabled={!ready || !changed}
-                title={
-                  !label.trim()
-                    ? 'Type a name for the field first'
-                  : !ready
-                    ? buildingQuery
-                      ? queryDraftHint(queryDraft, projectId)
-                      : type === 'list'
-                        ? listIcons === undefined
-                          ? 'Choose whether its values have icons first'
-                          : 'Add at least one value first'
-                        : 'Pick the table this field links to first'
-                      : !changed
-                        ? `Nothing to update yet. Change the name${fixedType ? '' : type === 'list' ? ', type, or values' : ', type, or tables'} first.`
-                        : `Update ${field.label} with these changes (Enter)`
-                }
-                onClick={keep}
-              >
-                Update field
-              </button>
-              <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title="Reset without saving (Escape)" onClick={cancel}>
-                Reset
-              </button>
-            </div>
-          )}
+          </div>
+        )}
       </div>
+      {hasConfig && (
+        <ConfigurationSection>
+          {type === 'text' && (
+            <UniqueOptions unique={unique} disabled={false} onChange={(project, global) => setUnique(global ? 'table' : project ? 'project' : undefined)} />
+          )}
+          {type === 'calculated' && (
+            <FormulaEditor
+              key={`${field.code}:${type}:${formulaRound}`}
+              formula={formulaBase}
+              fields={ownerFields}
+              selfCode={field.code}
+              canManage
+              onDraft={onFormulaDraft}
+            />
+          )}
+          {type === 'query' &&
+            (label.trim() ? (
+              <QuerySetup ownerTable={ownerTable ?? table ?? ''} projectId={projectId} ownerFields={ownerFields} draft={queryDraft} onChange={setQueryDraft} />
+            ) : (
+              <p className="text-sm text-fg-muted">Type a name for the field first, then choose what its query reads.</p>
+            ))}
+        </ConfigurationSection>
+      )}
+      {permissions ? (
+        <FieldPermissions
+          field={shownField}
+          table={permissions.table}
+          tableLabel={permissions.tableLabel}
+          roles={roles}
+          disabledReason={permissions.disabledReason}
+          savedWhen={creating ? 'when you create the field' : 'when you update the field'}
+          onChange={(next) => setRoles((all) => all.map((role) => (role.id === next.id ? next : role)))}
+        />
+      ) : (
+        <p className="text-sm text-fg-muted">Who can see and edit {shownField.label} is set on the Permissions page.</p>
+      )}
+      {confirming ? (
+        <div className={`flex flex-col gap-2 rounded-md border p-3 ${destructive ? 'border-danger' : 'border-line-strong'}`} role="alert">
+          <p className="text-sm">{warning}</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${destructive ? 'bg-danger hover:opacity-90' : 'bg-accent hover:bg-accent-hover'}`}
+              style={height}
+              autoFocus
+              title={destructive ? 'Make the change and clear the values that no longer fit' : 'Make the change; the values stay'}
+              onClick={commit}
+            >
+              {destructive ? 'Change and clear values' : 'Change it'}
+            </button>
+            <button
+              type="button"
+              className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
+              style={height}
+              title="Go back to editing without changing anything"
+              onClick={() => setConfirming(false)}
+            >
+              Go back
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-start gap-2">
+          <button
+            type="button"
+            className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${lit ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+            style={height}
+            disabled={!lit}
+            title={primaryTitle}
+            onClick={keep}
+          >
+            {creating ? 'Create field' : 'Update field'}
+          </button>
+          {!creating && onDelete && <DeleteField label={field.label} hasData={hasData} onDelete={onDelete} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -2971,6 +3014,7 @@ function FieldPermissions({
   roles,
   onChange,
   disabledReason,
+  savedWhen,
 }: {
   field: EffectiveField;
   /** System code of the field's table, as the Permissions page keys it ("Shot", "Task"). */
@@ -2979,13 +3023,15 @@ function FieldPermissions({
   roles: RoleDraft[];
   onChange: (next: RoleDraft) => void;
   disabledReason?: string;
+  /** When the settings are saved. Absent: with the dialog. */
+  savedWhen?: string;
 }) {
   return (
     <section className="flex flex-col gap-2" aria-label={`Permissions for ${field.label}`}>
       <h4 className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Permissions</h4>
       <p className="text-xs text-fg-subtle">
-        Who can see and change {field.label} on {tableLabel}, for each project permission. Saved with this dialog; the same settings as the
-        Permissions page.
+        Who can see and change {field.label} on {tableLabel}, for each project permission. Saved {savedWhen ?? 'with this dialog'}; the same
+        settings as the Permissions page.
       </p>
       <div className="overflow-hidden rounded-md border border-line" role="table" aria-label={`${field.label} access by permission`}>
         <MatrixLockHeader permissionName="Permission" />
@@ -3019,7 +3065,7 @@ function DeleteField({ label, hasData, onDelete }: { label: string; hasData: boo
     );
   }
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-danger p-3">
+    <div className="flex basis-full flex-col gap-2 rounded-md border border-danger p-3">
       <p className="text-sm">{label} has values on records. Deleting this field removes those values.</p>
       <div className="flex gap-2">
         <button className="rounded-md bg-danger px-3 text-sm font-medium text-fg-inverse hover:opacity-90" style={height} title={`Delete ${label} and every value in it when you save`} onClick={onDelete}>

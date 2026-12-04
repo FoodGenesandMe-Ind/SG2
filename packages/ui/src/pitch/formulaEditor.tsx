@@ -442,12 +442,18 @@ export function FormulaEditor({
   selfCode,
   canManage,
   onSave,
+  onDraft,
 }: {
   formula?: Expr;
   fields: EffectiveField[];
   selfCode: string;
   canManage: boolean;
-  onSave: (formula: Expr) => void;
+  onSave?: (formula: Expr) => void;
+  /**
+   * Part of a field form: reports the formula as typed (null until it is complete) and why it is not, and the form's
+   * own button saves it. Save formula does not show.
+   */
+  onDraft?: (draft: { formula: Expr | null; note: string | null }) => void;
 }) {
   const [linked, setLinked] = useState<EffectiveField[]>([]);
   const names = new Map<string, string>();
@@ -655,8 +661,18 @@ export function FormulaEditor({
     const moved = Math.min(at + pending.length, preview.length);
     caretRef.current = moved;
     setCaret(moved);
-    onSave(compiled);
+    onSave?.(compiled);
   };
+  const draftNote = hasError
+    ? 'Fix the highlighted piece of the formula.'
+    : unfinishedNote ?? (preview.length === 0 ? 'Write its formula first.' : !compiled ? 'Finish the formula.' : null);
+  const draftFormula = draftNote ? null : compiled;
+  const draftKey = JSON.stringify(draftFormula);
+  useEffect(() => {
+    onDraft?.({ formula: draftFormula, note: draftNote });
+    // Report only when what is typed changes what the form would save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey, draftNote]);
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
@@ -742,6 +758,12 @@ export function FormulaEditor({
           </span>
         )}
       </div>
+      {onDraft ? (
+        <div className="flex items-center gap-2">
+          {hasError && <span className="text-xs text-danger">Fix the highlighted piece before saving.</span>}
+          {!hasError && unfinishedNote && <span className="text-xs text-fg-subtle">{unfinishedNote}</span>}
+        </div>
+      ) : (
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -759,6 +781,7 @@ export function FormulaEditor({
         {changed && !hasError && !unfinishedNote && !compiled && <span className="text-xs text-fg-subtle">Finish the formula to save it.</span>}
         {!canManage && <span className="text-xs text-fg-subtle">Changing a calculated field needs permission to manage the schema.</span>}
       </div>
+      )}
       <div className="flex flex-col gap-2">
         <span className="text-xs text-fg-subtle">Fields</span>
         <div className="flex flex-wrap gap-1">
