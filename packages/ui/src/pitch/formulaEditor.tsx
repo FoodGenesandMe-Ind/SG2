@@ -302,8 +302,34 @@ function compile(chips: Chip[]): Expr | null {
 
   const parseStatement = (stop: Set<Keyword>): Expr | null => {
     if (stopped(stop)) return null;
-    if (keyword('if')) return parseIf(stop);
+    if (keyword('if')) {
+      // IF(condition, then, else) as in Google Sheets; otherwise if … then … else.
+      const nextChip = chips[index + 1];
+      if (nextChip?.kind === 'op' && nextChip.op === '(') {
+        const start = index;
+        const sheets = parseOr(stop);
+        if (sheets && !keyword('then')) return sheets;
+        index = start;
+      }
+      return parseIf(stop);
+    }
     return parseOr(stop);
+  };
+  /** The values inside ( ), split at commas: IF(a, b, c), AND(a, b). */
+  const parseArgs = (): Expr[] | null => {
+    if (!isOp('(')) return null;
+    eat();
+    const args: Expr[] = [];
+    while (!isOp(')')) {
+      const arg = parseStatement(new Set());
+      if (!arg) return null;
+      args.push(arg);
+      if (!isOp(',')) break;
+      eat();
+    }
+    if (!isOp(')')) return null;
+    eat();
+    return args;
   };
 
   const parseIf = (stop: Set<Keyword>): Expr | null => {
@@ -406,20 +432,23 @@ function compile(chips: Chip[]): Expr | null {
     }
     if (token.kind === 'fn') {
       eat();
-      if (!isOp('(')) return null;
-      eat();
-      const args: Expr[] = [];
-      while (!isOp(')')) {
-        const arg = parseStatement(new Set());
-        if (!arg) return null;
-        args.push(arg);
-        if (!isOp(',')) break;
-        eat();
-      }
-      if (!isOp(')')) return null;
-      eat();
+      const args = parseArgs();
+      if (!args) return null;
       const spec = FORMULA_FUNCTIONS[token.name];
       return args.length >= spec.min && args.length <= spec.max ? { call: token.name, args } : null;
+    }
+    if (token.kind === 'keyword' && (token.word === 'if' || token.word === 'and' || token.word === 'or')) {
+      const nextChip = chips[index + 1];
+      if (nextChip?.kind !== 'op' || nextChip.op !== '(') return null;
+      eat();
+      const args = parseArgs();
+      if (!args) return null;
+      if (token.word === 'if') {
+        if (args.length < 2 || args.length > 3) return null;
+        return { cond: { branches: [{ when: args[0]!, then: args[1]! }], ...(args[2] ? { otherwise: args[2] } : {}) } };
+      }
+      if (args.length < 2) return null;
+      return args.slice(1).reduce<Expr>((left, right) => ({ op: token.word as 'and' | 'or', args: [left, right] }), args[0]!);
     }
     if (token.kind === 'duration') {
       eat();
@@ -442,6 +471,65 @@ function compile(chips: Chip[]): Expr | null {
 
   const result = parseStatement(new Set());
   return result && index === chips.length ? result : null;
+}
+
+/** Why chips do not make a formula yet, in words, for the note under the formula. */
+function formulaProblem(chips: Chip[]): string {
+  if (chips.length === 0) return 'Write its formula first.';
+  const opIs = (chip: Chip | undefined, op: Operator) => chip?.kind === 'op' && chip.op === op;
+  let depth = 0;
+  for (const chip of chips) {
+    if (opIs(chip, '(')) depth += 1;
+    if (opIs(chip, ')')) depth -= 1;
+    if (depth < 0) return 'A ) has no ( before it.';
+  }
+  if (depth > 0) return depth === 1 ? 'Close the parenthesis: a ( has no ).' : `Close the parentheses: ${depth} of them have no ).`;
+  const ends = (chip?: Chip) =>
+    !!chip && (chip.kind === 'field' || chip.kind === 'number' || chip.kind === 'text' || chip.kind === 'duration' || opIs(chip, ')'));
+  const begins = (chip?: Chip) =>
+    !!chip &&
+    (chip.kind === 'field' || chip.kind === 'number' || chip.kind === 'text' || chip.kind === 'duration' || chip.kind === 'fn' || opIs(chip, '(') || (chip.kind === 'keyword' && chip.word === 'if'));
+  const words = chips.filter((chip): chip is Extract<Chip, { kind: 'keyword' }> => chip.kind === 'keyword');
+  const ifs = chips.filter((chip, i) => chip.kind === 'keyword' && chip.word === 'if' && !opIs(chips[i + 1], '(')).length;
+  const thens = words.filter((chip) => chip.word === 'then').length;
+  const lastChip = chips[chips.length - 1]!;
+  if (ifs > thens && lastChip.kind !== 'keyword') return 'An if needs then, as in: if cut_in > 1000 then "late" else "early".';
+  for (let i = 0; i < chips.length - 1; i += 1) {
+    if (ends(chips[i]) && begins(chips[i + 1])) return `Put an operator such as + or & between ${chipText(chips[i]!)} and ${chipText(chips[i + 1]!)}.`;
+  }
+  for (let i = 0; i < chips.length; i += 1) {
+    const chip = chips[i]!;
+    if (chip.kind !== 'fn') continue;
+    const name = chip.name.toUpperCase();
+    const spec = FORMULA_FUNCTIONS[chip.name];
+    if (!opIs(chips[i + 1], '(')) return `${name} needs ( right after it. Example: ${spec.usage}`;
+    let level = 0;
+    let commas = 0;
+    let filled = false;
+    for (let j = i + 2; j < chips.length; j += 1) {
+      const inner = chips[j]!;
+      if (opIs(inner, '(')) level += 1;
+      else if (opIs(inner, ')')) {
+        if (level === 0) break;
+        level -= 1;
+      } else if (level === 0 && opIs(inner, ',')) commas += 1;
+      filled = true;
+    }
+    const count = filled ? commas + 1 : 0;
+    if (count < spec.min || count > spec.max) {
+      const takes = spec.min === spec.max ? `${spec.min}` : spec.max >= 30 ? `${spec.min} or more` : spec.max === spec.min + 1 ? `${spec.min} or ${spec.max}` : `${spec.min} to ${spec.max}`;
+      return spec.max === 1
+        ? `${name} takes 1 value; it has ${count}. Example: ${spec.usage}`
+        : `${name} takes ${takes} values, separated by commas; it has ${count}. Example: ${spec.usage}`;
+    }
+  }
+  const last = chips[chips.length - 1]!;
+  if (last.kind === 'op' && last.op !== ')') return `Add something after ${last.op}.`;
+  if (last.kind === 'keyword') return `Add something after ${last.word}.`;
+  if (ifs > thens) return 'An if needs then, as in: if cut_in > 1000 then "late" else "early".';
+  if (thens > ifs) return 'then needs an if before it.';
+  if (words.some((chip) => chip.word === 'else' || chip.word === 'elseif') && ifs === 0) return 'else needs an if … then before it.';
+  return 'Finish the formula.';
 }
 
 function chipText(chip: Chip): string {
@@ -747,7 +835,7 @@ export function FormulaEditor({
         : !changed
           ? 'The formula has no unsaved changes.'
           : !compiled
-            ? 'Finish the formula to save it.'
+            ? formulaProblem(preview)
             : 'Save this formula';
   const wordChip = (chip: Chip) => chip.kind === 'field' || chip.kind === 'keyword' || chip.kind === 'fn';
 
@@ -762,7 +850,7 @@ export function FormulaEditor({
   };
   const draftNote = hasError
     ? 'Fix the highlighted piece of the formula.'
-    : unfinishedNote ?? (preview.length === 0 ? 'Write its formula first.' : !compiled ? 'Finish the formula.' : null);
+    : unfinishedNote ?? (!compiled ? formulaProblem(preview) : null);
   const draftFormula = draftNote ? null : compiled;
   const draftKey = JSON.stringify(draftFormula);
   useEffect(() => {
@@ -857,7 +945,7 @@ export function FormulaEditor({
       {onDraft ? (
         <div className="flex items-center gap-2">
           {hasError && <span className="text-xs text-danger">Fix the highlighted piece before saving.</span>}
-          {!hasError && unfinishedNote && <span className="text-xs text-fg-subtle">{unfinishedNote}</span>}
+          {!hasError && draftNote && preview.length > 0 && <span className="text-xs text-fg-subtle">{draftNote}</span>}
         </div>
       ) : (
       <div className="flex items-center gap-2">
@@ -874,7 +962,7 @@ export function FormulaEditor({
         </button>
         {hasError && <span className="text-xs text-danger">Fix the highlighted piece before saving.</span>}
         {!hasError && unfinishedNote && <span className="text-xs text-fg-subtle">{unfinishedNote}</span>}
-        {changed && !hasError && !unfinishedNote && !compiled && <span className="text-xs text-fg-subtle">Finish the formula to save it.</span>}
+        {changed && !hasError && !unfinishedNote && !compiled && <span className="text-xs text-fg-subtle">{formulaProblem(preview)}</span>}
         {!canManage && <span className="text-xs text-fg-subtle">Changing a calculated field needs permission to manage the schema.</span>}
       </div>
       )}

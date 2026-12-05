@@ -317,6 +317,8 @@ export function ManageFieldsDialog({
   });
   const [ganttSelected, setGanttSelected] = useState<string | undefined>(view === 'gantt' ? initialField : undefined);
   const [creating, setCreating] = useState<FieldsSection | null>(null);
+  // Each Create custom field starts a fresh form, even when one is already open.
+  const [createRound, setCreateRound] = useState(0);
   // Links opened in the field list to show the fields of the record they point to.
   const [openLinks, setOpenLinks] = useState<string[]>([]);
   // Database's field list opens links the same way, to reach fields through them.
@@ -1024,7 +1026,7 @@ export function ManageFieldsDialog({
     const newFieldForm = (
       <CustomFieldEditor
         mode="create"
-        key={`new:${configuringTasks ? 'task' : 'page'}:${section}`}
+        key={`new:${configuringTasks ? 'task' : 'page'}:${section}:${createRound}`}
         table={configuringTasks ? 'Task' : undefined}
         ownerTable={fieldTable()}
         field={{ code: NEW_FIELD_CODE, label: '', type: '' as FieldType, hidden: false } as DraftField}
@@ -1184,7 +1186,11 @@ export function ManageFieldsDialog({
                   : 'Add a field to this table'
                 : 'Managing the schema needs permission'
           }
-          onClick={() => canManage && (section !== 'gantt' || configuringTasks) && setCreating(section === 'gantt' ? 'table' : section)}
+          onClick={() => {
+            if (!canManage || (section === 'gantt' && !configuringTasks)) return;
+            setCreating(section === 'gantt' ? 'table' : section);
+            setCreateRound((n) => n + 1);
+          }}
         >
           <Icon name="plus" /> Create custom field
         </button>
