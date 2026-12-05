@@ -502,11 +502,19 @@ export function FormulaEditor({
   const caretRef = useRef(initial.length);
   caretRef.current = caret;
   const formulaKey = JSON.stringify(formula ?? null);
+  // What was last loaded, so a field list that grows (a field picked through a link) never wipes a formula being written.
+  const loaded = useRef({ source: `${selfCode}|${formulaKey}`, chips: signature(initial) });
 
   useEffect(() => {
+    const source = `${selfCode}|${formulaKey}`;
     const next = formulaToChips(formula, nameOf, known);
     const nextKey = signature(next);
-    setChips((current) => (signature(current) === nextKey ? current : next));
+    const sameSource = loaded.current.source === source;
+    const untouched = loaded.current.chips;
+    loaded.current = { source, chips: nextKey };
+    const current = signature(chips);
+    if (current === nextKey || (sameSource && current !== untouched)) return;
+    setChips(next);
     setCaret((current) => {
       const clamped = Math.min(current, next.length);
       caretRef.current = clamped;
