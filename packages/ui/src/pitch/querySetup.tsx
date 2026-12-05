@@ -446,7 +446,9 @@ export function QuerySetup({
             groupMatch={draft.groupMatch}
             groups={draft.filterGroups}
             thisRecord={{ label: who, fields: ownerFields }}
-            guided={draft.path === 'scratch'}
+            // Guided step-by-step ops only while building blank filters. Saved queries and link-back defaults already
+            // have operators and values; treating them as guided hid "is" behind "Pick how it compares…".
+            guided={draft.path === 'scratch' && !draft.filterGroups.some((group) => group.filters.some((filter) => filter.field && filter.value !== undefined))}
             onChange={(nextGroups) => set({ filterGroups: nextGroups.groups, groupMatch: nextGroups.groupMatch })}
           />
           {filtersReady(draft) && !mentionsThisRecord(draft.filterGroups) && (

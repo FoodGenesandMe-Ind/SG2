@@ -195,7 +195,10 @@ export function FilterGroupsEditor({
               {group.filters.map((filter, filterIndex) => {
                 const field = resolveField(roots, filter.field, projectId);
                 const key = opKey(group.id, filterIndex);
-                const operatorReady = !guided || !!opChosen[key];
+                // Guided create asks for op then value. Filters that already have a value (saved query, link-back
+                // default) keep their operator visible — otherwise Configure shows "Pick how it compares…" forever.
+                const seeded = filter.op === 'is_null' || filter.value !== undefined;
+                const operatorReady = !guided || !!opChosen[key] || seeded;
                 return (
                   <div key={`${group.id}-${filterIndex}`} className="flex flex-wrap items-center gap-2">
                     <HopSelect
@@ -228,7 +231,18 @@ export function FilterGroupsEditor({
                           const op = event.target.value as FilterOp;
                           if (!op) return;
                           setOpChosen((current) => ({ ...current, [key]: true }));
-                          setFilter(groupIndex, filterIndex, { op, value: op === 'is_null' || guided ? undefined : (filter.value ?? defaultFilterValue(field, projectId)) });
+                          // Guided blank filters clear the value until the user picks one. Do not wipe a seeded value
+                          // (saved query or This-record link-back) when the operator changes — that blocked Update field.
+                          const keepValue = !guided || filter.value !== undefined;
+                          setFilter(groupIndex, filterIndex, {
+                            op,
+                            value:
+                              op === 'is_null'
+                                ? undefined
+                                : keepValue
+                                  ? (filter.value ?? defaultFilterValue(field, projectId))
+                                  : undefined,
+                          });
                         }}
                       >
                         {!operatorReady && (
