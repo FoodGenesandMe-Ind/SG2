@@ -355,7 +355,7 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | Configure field (uniqueness, required, defaults) | Manage fields | `schema.fields.configure` |
 | Edit status list (add, edit a value's name, short name, icon, and color, asking first when records hold it; reorder; remove, deleting a value nothing uses; replace-in-use), per project; Status is a system field, only its values change | Manage fields | `schema.status_list.edit` |
 | Edit List field values (choose whether values have icons, all or nothing; edit a value's name, short name, icon, and color, asking first when records hold it; removing a value nothing uses deletes it; add with a long name, optional short name, and, with icons, a required icon and icon color; reorder; remove; replace-in-use), per project | Manage fields | `schema.list_values.edit` |
-| Create / edit calculated field (expression tree): numbers, dates, and text (join with + or &, text functions such as REGEXMATCH, SUBSTITUTE, LEFT) | Manage fields | `schema.fields.formula.set` |
+| Create / edit calculated field (expression tree): numbers, dates, and text (join with + or &, text functions such as REGEXMATCH, SUBSTITUTE, LEFT). Fields are named only by API name; with the formula focused, click a field's API name in the Database field list (links open to any depth) to add it | Manage fields | `schema.fields.formula.set` |
 | Create / edit query field (create is numbered steps: Quick Start from a detail link, or Build from scratch through table, filters, and what it shows; each step has a why and two examples; after add, Database keeps those steps. Cmd+click a summary cell opens or closes every row in that column. A table, filter groups that can walk links and compare to This record, then a summary — record count, status percentage, status breakdown, sum, earliest, and the other column-summary kinds — or one record by a sort, or a list; optional one column per value of a List or Status field; fields and order of the list it opens; open on every row). A column can be sorted. Planned: filter and group a page by a query field; project / company scope | Manage fields | `schema.fields.query.set` |
 | Open a query value to list the linked records behind it | Read records | UI only (no tool; `schema.fields.evaluate` returns the records) |
 | Delete / revive field | Manage fields | `schema.fields.delete` / `revive` |
@@ -675,7 +675,7 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Us
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Traverse links to any depth (table, card, thumbnail, kanban, gantt, page filters, query fields, group, sort, formulas, conditional formatting). A link to many records lists each value | Configure pages + Read related | `pages.view.set_related_fields` |
+| Traverse links to any depth (Configure > Database and Display field lists, table, card, thumbnail, kanban, gantt, page filters, query fields, group, sort, formulas, conditional formatting). A link to many records lists each value | Configure pages + Read related | `pages.view.set_related_fields` |
 | Read inverse relationship lists (two-way links; e.g. Shot.tasks ↔ Task.Link, Shot.assets) | Read | `records.related.list` |
 | Add / remove links (Link and Multiple links fields, to any table with records, e.g. Shot > Bids) | Edit the link field | `records.links.set` |
 | Open a linked record's detail page from a hyperlink (any table; same layout as Shot detail) | Read the linked table | `records.get` |

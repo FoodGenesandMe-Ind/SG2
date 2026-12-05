@@ -11,7 +11,7 @@ import {
   type ListValue,
   type TableView,
 } from '@sgp/mock-data';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useReorder } from './reorder';
 import { FlipList } from './FlipList';
 import { RulesBoard } from './FieldFormats';
@@ -22,7 +22,7 @@ import { VIEW_ICON } from './tablePage';
 import { tableKind } from './tableKind';
 import { isShotView, withViewDisplay } from './viewDisplay';
 import { FieldViewDisplayOptions, type DisplayDefaults, type DisplayDraft } from './DisplayOptions';
-import { fieldSystemName, FormulaEditor } from './formulaEditor';
+import { fieldSystemName, FORMULA_EXAMPLES, formulaEligible, FormulaEditor, formulaName } from './formulaEditor';
 import { isNumberField } from './numberDisplay';
 import { fieldTypeLabel } from './fieldTypeLabel';
 import { hopChildren, hopLink, relatedField } from './relatedFields';
@@ -319,6 +319,14 @@ export function ManageFieldsDialog({
   const [creating, setCreating] = useState<FieldsSection | null>(null);
   // Links opened in the field list to show the fields of the record they point to.
   const [openLinks, setOpenLinks] = useState<string[]>([]);
+  // Database's field list opens links the same way, to reach fields through them.
+  const [dataOpenLinks, setDataOpenLinks] = useState<string[]>([]);
+  // A field reached through a link, open on the right in Database.
+  const [dataHop, setDataHop] = useState<string | null>(null);
+  // While a formula has focus, the Database field list adds fields to it.
+  const [formulaPick, setFormulaPick] = useState<{ add: (field: EffectiveField) => void } | null>(null);
+  useEffect(() => setDataHop(null), [creating, dataSchemaTable]);
+  const onFormulaPick = useCallback((pick: ((field: EffectiveField) => void) | null) => setFormulaPick(pick ? { add: pick } : null), []);
   useLayoutEffect(() => {
     if (displayListUserSized.current) return;
     const list = displayListRef.current;
@@ -420,7 +428,7 @@ export function ManageFieldsDialog({
   const guardLeave = (event: ReactMouseEvent) => {
     if (!pendingEdit.current || replaying.current) return;
     const target = event.target as HTMLElement;
-    if (target.closest('[data-field-detail], [data-leave-ask]')) return;
+    if (target.closest('[data-field-detail], [data-leave-ask], [data-formula-pick]')) return;
     const control = target.closest<HTMLElement>('button, a, input, select, label, [role="option"], [role="tab"], [role="button"]');
     if (!control) return;
     event.preventDefault();
@@ -800,6 +808,7 @@ export function ManageFieldsDialog({
       : [...candidates, ...(pinned ? [pinned.field] : [])].find((item) => item.code === selectedCode);
     const select = (key: string) => {
       setCreating(null);
+      setDataHop(null);
       const code = key.slice(key.indexOf(':') + 1);
       if (configuringTasks) setTaskSelected(code);
       else (section === 'gantt' ? setGanttSelected : setSelected)(code);
@@ -853,28 +862,108 @@ export function ManageFieldsDialog({
       : [...shownFields, ...draftFields.filter((item) => !visible.includes(item.code)).sort((a, b) => a.label.localeCompare(b.label))].filter(
           (item) => !item.related,
         );
+    const formulaSelf = creating === section ? NEW_FIELD_CODE : schemaField?.code;
+    const schemaRow = (item: EffectiveField): ReactNode => {
+      const branch = item.related?.field === '';
+      const opens = branch || !!hopLink(item);
+      const open = opens && dataOpenLinks.includes(item.code);
+      const toggle = () => setDataOpenLinks((all) => (open ? all.filter((code) => code !== item.code) : [...all, item.code]));
+      const label = item.related?.fieldLabel || item.label;
+      const apiName = formulaName(item, schemaFields, projectId);
+      const picking = !!formulaPick;
+      const canPick = picking && !branch && formulaEligible(item) && item.code !== formulaSelf;
+      const isSelected = creating !== section && (item.related ? dataHop === item.code : !dataHop && selectedCode === item.code);
+      const pickTitle = !picking
+        ? undefined
+        : canPick
+          ? `Add ${apiName} to the formula`
+          : branch
+            ? `${label} is a table, not a value. Open it to pick one of its fields.`
+            : item.code === formulaSelf
+              ? 'A formula cannot use its own field.'
+              : `${fieldTypeLabel(item)} fields cannot be used in a formula.`;
+      // While the formula has focus, a press here must not take focus from it.
+      const keepFocus = (event: ReactMouseEvent) => {
+        if (picking) event.preventDefault();
+      };
+      return (
+        <Fragment key={item.code}>
+          <div
+            role="listitem"
+            data-formula-pick={picking ? '' : undefined}
+            className={`flex w-max min-w-full items-center rounded-sm ${isSelected ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${picking && !canPick && !branch ? 'opacity-50' : ''}`}
+            style={height}
+          >
+            <span className="flex w-5 shrink-0 justify-center">
+              {opens && (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-label={`${open ? 'Close' : 'Open'} ${label}`}
+                  title={
+                    open
+                      ? `${label} is open, showing the fields of the record it links to. Click to close it.`
+                      : branch
+                        ? `Click to see the fields of ${label} records.`
+                        : `${label} links to other records. Click to see their fields and reach them through it.`
+                  }
+                  className="flex size-4 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
+                  onMouseDown={keepFocus}
+                  onClick={toggle}
+                >
+                  <Icon name={open ? 'minus' : 'plus'} size={12} />
+                </button>
+              )}
+            </span>
+            <button
+              type="button"
+              className="flex flex-1 items-center gap-1.5 self-stretch pr-2 text-left text-sm whitespace-nowrap"
+              title={pickTitle ?? (branch ? `Click to ${open ? 'close' : 'open'} ${label}` : item.related ? `See where ${label} comes from` : `Configure ${label}`)}
+              onMouseDown={keepFocus}
+              onClick={() => {
+                if (branch) toggle();
+                else if (picking) {
+                  if (canPick) formulaPick.add(item);
+                } else if (item.related) {
+                  setCreating(null);
+                  setDataHop(item.code);
+                } else select(`table:${item.code}`);
+              }}
+            >
+              {item.type === 'calculated' && (
+                <span title="Calculated field: its value comes from a formula" className="flex shrink-0">
+                  <Icon name="square-function" size={12} className="text-fg-subtle" />
+                </span>
+              )}
+              {item.type === 'query' && (
+                <span title="Query field: it sums up linked records" className="flex shrink-0">
+                  <Icon name="sigma" size={12} className="text-fg-subtle" />
+                </span>
+              )}
+              {item.code === 'locked' && (
+                <span title="Locked: shows whether the record is locked" className="flex shrink-0">
+                  <Icon name="lock" size={12} className="text-fg-subtle" />
+                </span>
+              )}
+              {label}
+              <span className="text-xs text-fg-subtle">{branch ? 'Table' : fieldTypeLabel(item)}</span>
+              <span className="ml-auto pl-3">
+                <span className={`font-mono text-xs ${canPick ? 'rounded-sm bg-accent-subtle px-1.5 text-fg' : 'text-fg-subtle'}`}>{apiName}</span>
+              </span>
+            </button>
+          </div>
+          {open && (
+            <div role="group" aria-label={`Fields of ${label}`} className="ml-5 border-l border-line pl-1">
+              {hopChildren(item, projectId).map((child) => schemaRow(child))}
+              {hopChildren(item, projectId).length === 0 && <p className="px-2 py-1 text-xs text-fg-subtle">No fields to show from here.</p>}
+            </div>
+          )}
+        </Fragment>
+      );
+    };
     const schemaFieldList = (
       <div className="h-full overflow-y-auto overscroll-contain p-2" role="list" aria-label="Fields">
-        {schemaListItems.map((item) => (
-          <button
-            key={item.code}
-            role="listitem"
-            className={`flex w-max min-w-full items-center gap-1.5 rounded-sm px-2 text-left text-sm whitespace-nowrap ${selectedCode === item.code && creating !== section ? 'bg-accent-subtle' : 'hover:bg-row-hover'}`}
-            style={height}
-            onClick={() => select(`table:${item.code}`)}
-          >
-            {item.type === 'calculated' && <Icon name="square-function" size={12} className="shrink-0 text-fg-subtle" />}
-            {item.type === 'query' && (
-              <span title="Query field: it sums up linked records" className="flex shrink-0">
-                <Icon name="sigma" size={12} className="text-fg-subtle" />
-              </span>
-            )}
-            {item.code === 'locked' && <Icon name="lock" size={12} className="shrink-0 text-fg-subtle" />}
-            {item.label}
-            <span className="text-xs text-fg-subtle">{fieldTypeLabel(item)}</span>
-            <span className="ml-auto pl-3 font-mono text-xs text-fg-subtle">{fieldSystemName(item)}</span>
-          </button>
-        ))}
+        {schemaListItems.map((item) => schemaRow(item))}
       </div>
     );
     const viewFieldList = (
@@ -935,11 +1024,22 @@ export function ManageFieldsDialog({
         ownerFields={schemaFields}
         starterFormula={starterFormula}
         permissions={permissionsFor()}
+        onFormulaPick={onFormulaPick}
       />
     );
     const editable = !!schemaField && canManage && !schemaField.system && !schemaField.related && schemaField.code !== 'locked';
+    const hopField = kind === 'data' && dataHop ? relatedField(dataHop, schemaFields, projectId) : undefined;
     const configDetail = creating === section ? (
       newFieldForm
+    ) : hopField?.related ? (
+      <div className="flex flex-col gap-3">
+        <FieldHeading field={hopField} noun={configuringTasks ? 'task' : noun} apiName={formulaName(hopField, schemaFields, projectId)} describe={false} />
+        <p className="text-sm text-fg-muted">
+          {hopField.related.fieldLabel} is a field of the {tables.find((item) => item.code === hopField.related!.table)?.label ?? hopField.related.table} table,
+          reached here through {hopField.label.split(' > ').slice(0, -1).join(' > ')}. Configure it on that table. A formula here can use it: click into
+          the formula, then click its API name in the field list.
+        </p>
+      </div>
     ) : schemaField ? (
       <div data-field-detail className="contents">
         {editable ? (
@@ -964,6 +1064,7 @@ export function ManageFieldsDialog({
             }
             onDelete={() => removeField(schemaField.code)}
             onFormula={onFormula}
+            onFormulaPick={onFormulaPick}
             savedQuery={queryDrafts[schemaField.code]}
             starterFormula={starterFormula}
             permissions={permissionsFor()}
@@ -975,7 +1076,7 @@ export function ManageFieldsDialog({
         ) : (
           <>
             <FieldHeading table={configuringTasks ? 'Task' : undefined} field={schemaField} noun={configuringTasks ? 'task' : noun} />
-            <ConfigurationSection>
+            <ConfigurationSection info={schemaField.type === 'calculated' ? FORMULA_EXAMPLES : undefined}>
               <FieldConfig
                 key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
                 heading={false}
@@ -1049,7 +1150,7 @@ export function ManageFieldsDialog({
       </>
     ) : current?.related ? (
       <>
-        <FieldHeading field={current} />
+        <FieldHeading field={current} apiName={formulaName(current, owner, projectId)} />
         {displayDisplay(section, current, zoneId)}
       </>
     ) : (
@@ -2151,7 +2252,25 @@ export function fieldDescription(field: EffectiveField, noun = 'record') {
 }
 
 /** A field's name, system name, type, and System tag, with a sentence on what it holds. */
-function FieldHeading({ table, field, noun, flash = 0, action }: { table?: string; field: EffectiveField; noun?: string; flash?: number; action?: ReactNode }) {
+function FieldHeading({
+  table,
+  field,
+  noun,
+  flash = 0,
+  action,
+  describe = true,
+  apiName,
+}: {
+  table?: string;
+  field: EffectiveField;
+  /** How formulas name the field, when it is reached through links. */
+  apiName?: string;
+  noun?: string;
+  flash?: number;
+  action?: ReactNode;
+  /** The line under the name saying what the field is. */
+  describe?: boolean;
+}) {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
@@ -2166,7 +2285,7 @@ function FieldHeading({ table, field, noun, flash = 0, action }: { table?: strin
           {table ? `${table} > ${field.label}` : field.label}
           {flash > 0 && <span key={flash} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-md" style={{ background: 'var(--sgp-color-success)' }} />}
         </h3>
-        <span className="font-mono text-xs text-fg-subtle">{table ? `${table} > ${fieldSystemName(field)}` : fieldSystemName(field)}</span>
+        <span className="font-mono text-xs text-fg-subtle">{table ? `${table} > ${apiName ?? fieldSystemName(field)}` : (apiName ?? fieldSystemName(field))}</span>
         <span className="text-xs text-fg-subtle">{fieldTypeText(field)}</span>
         {field.system && <span className="rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-subtle">System</span>}
         {field.related && (
@@ -2176,7 +2295,7 @@ function FieldHeading({ table, field, noun, flash = 0, action }: { table?: strin
         )}
         {action && <span className="ml-auto shrink-0">{action}</span>}
       </div>
-      <p className="text-sm text-fg-muted">{fieldDescription(field, noun ?? (table ? table.toLowerCase() : undefined))}</p>
+      {describe && <p className="text-sm text-fg-muted">{fieldDescription(field, noun ?? (table ? table.toLowerCase() : undefined))}</p>}
     </div>
   );
 }
@@ -2369,6 +2488,7 @@ function CustomFieldEditor({
   starterFormula,
   permissions,
   onAccess,
+  onFormulaPick,
 }: {
   mode?: 'create' | 'edit';
   table?: string;
@@ -2386,6 +2506,8 @@ function CustomFieldEditor({
   onCreate?: (field: EffectiveField, access: RoleDraft[], query?: QueryDraft) => void;
   onDelete?: () => void;
   onFormula?: (code: string, formula: Expr) => void;
+  /** While the formula has focus, the field list's API names add fields to it. */
+  onFormulaPick?: (pick: ((field: EffectiveField) => void) | null) => void;
   onPending?: (edit: PendingEdit | null) => void;
   /** Keeps numbered query steps once the field is updated. */
   onQueryBuilt?: (draft: QueryDraft) => void;
@@ -2643,7 +2765,7 @@ function CustomFieldEditor({
 
   return (
     <div className="flex flex-col gap-3">
-      {creating ? <h3 className="text-sm font-semibold">New field</h3> : <FieldHeading table={table} field={field} noun={noun} flash={flash} />}
+      {creating ? <h3 className="text-sm font-semibold">New field</h3> : <FieldHeading table={table} field={field} noun={noun} flash={flash} describe={field.type !== 'calculated'} />}
       <div className="flex flex-col gap-3 rounded-md border border-line p-3" role="group" aria-label={creating ? 'New field' : `Configure ${field.label}`} onKeyDown={onKeyDown}>
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-fg-muted">Name</span>
@@ -2745,7 +2867,7 @@ function CustomFieldEditor({
         )}
       </div>
       {hasConfig && (
-        <ConfigurationSection>
+        <ConfigurationSection info={type === 'calculated' ? FORMULA_EXAMPLES : undefined}>
           {type === 'text' && (
             <UniqueOptions unique={unique} disabled={false} onChange={(project, global) => setUnique(global ? 'table' : project ? 'project' : undefined)} />
           )}
@@ -2757,6 +2879,7 @@ function CustomFieldEditor({
               selfCode={field.code}
               canManage
               onDraft={onFormulaDraft}
+              onPickMode={onFormulaPick}
             />
           )}
           {type === 'query' &&
@@ -2825,10 +2948,17 @@ function CustomFieldEditor({
 }
 
 /** Settings that apply to the field everywhere, in every view and page. */
-function ConfigurationSection({ children }: { children: ReactNode }) {
+function ConfigurationSection({ children, info }: { children: ReactNode; info?: string }) {
   return (
     <section className="flex flex-col gap-3 border-t border-line pt-4" aria-label="Configuration">
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Configuration</h4>
+      <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">
+        Configuration
+        {info && (
+          <span title={info} aria-label={info} role="img" className="flex cursor-help normal-case">
+            <Icon name="info" size={12} />
+          </span>
+        )}
+      </h4>
       {children}
     </section>
   );

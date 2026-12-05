@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { fieldTypeLabel } from './fieldTypeLabel';
 import { FORMULA_FUNCTIONS } from './formulaValue';
 import { HopSelect } from './hopPicker';
-import { relatedField } from './relatedFields';
+import { hopChildren, relatedField } from './relatedFields';
 import { useReorder } from './reorder';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -19,6 +19,40 @@ export function fieldSystemName(field: { code: string; label: string; related?: 
   const base = systemName(field.label);
   return (field.code === 'code' || field.code === 'name') && base !== 'name' && base !== 'code' ? `${base}_name` : base;
 }
+
+/**
+ * The API name of a field as formulas and the field list show it. A field through links joins the API name of each
+ * step, with the table where a link can point at several: link.Shot.sequence.sequence_name.
+ */
+export function formulaName(field: EffectiveField, roots: EffectiveField[], projectId: string | null = null): string {
+  if (!field.related) return fieldSystemName(field);
+  const parts = field.code.split('.');
+  let current = roots.find((item) => item.code === parts[0] && !item.related);
+  if (!current) return fieldSystemName(field);
+  const names = [fieldSystemName(current)];
+  for (let i = 1; i < parts.length; i += 1) {
+    const code = parts.slice(0, i + 1).join('.');
+    const next: EffectiveField | undefined = hopChildren(current, projectId).find((item) => item.code === code);
+    if (!next?.related) return [...names, ...parts.slice(i)].join('.');
+    names.push(next.related.field === '' ? next.related.table : fieldSystemName({ code: next.related.field, label: next.related.fieldLabel }));
+    current = next;
+  }
+  return names.join('.');
+}
+
+/** Whether a formula can use this field's value. */
+export function formulaEligible(field: EffectiveField): boolean {
+  return field.related?.field !== '' && ELIGIBLE.has(field.type);
+}
+
+export const FORMULA_EXAMPLES = [
+  'Examples:',
+  'cut_out - cut_in + 1',
+  'if cut_in > cut_out then cut_in else cut_out',
+  'task_name + " - " + link',
+  'Join text with + or &, as in Google Sheets. Text goes in double quotes.',
+  'Click into the formula, then click API names in the field list to add them. Open a link there to reach fields through it.',
+].join('\n');
 
 type Operator = '(' | ')' | '+' | '-' | '*' | '/' | '&' | ',' | '>' | '<' | '=' | '!=' | '>=' | '<=';
 type Keyword = 'if' | 'then' | 'and' | 'or' | 'else' | 'elseif';
@@ -150,8 +184,10 @@ function isKeywordWord(token: string): token is Keyword {
   return (KEYWORDS as string[]).includes(token);
 }
 
+type Named = { code: string; name: string };
+
 /** Turn a typed run into chips, leaving a word that might still be growing in `rest`. */
-function consume(input: string, names: Map<string, string>): { chips: Chip[]; rest: string } {
+function consume(input: string, names: Map<string, Named>, hop: (token: string) => Named | undefined = () => undefined): { chips: Chip[]; rest: string } {
   const chips: Chip[] = [];
   let word = '';
   const words = [...KEYWORDS, ...FUNCTIONS, 'weeks', 'days'];
@@ -167,14 +203,15 @@ function consume(input: string, names: Map<string, string>): { chips: Chip[]; re
       return;
     }
     const token = word.toLowerCase();
-    if (!forced && (isPrefix(token) || /^-?\d*\.?\d*$/.test(word))) return;
+    if (!forced && (isPrefix(token) || /^-?\d*\.?\d*$/.test(word) || token.includes('.'))) return;
     if ((token === 'weeks' || token === 'days') && chips[chips.length - 1]?.kind === 'number') {
       const amount = chips.pop();
       if (amount?.kind === 'number') chips.push(durationChip(amount.value, token));
       word = '';
       return;
     }
-    if (names.has(token)) chips.push(fieldChip(names.get(token)!, token));
+    const named = names.get(token) ?? (token.includes('.') ? hop(token) : undefined);
+    if (named) chips.push(fieldChip(named.code, named.name));
     else if (isFunctionName(token)) chips.push(fnChip(token));
     else if (isKeywordWord(token)) chips.push(keywordChip(token));
     else chips.push(errorChip(word));
@@ -229,10 +266,10 @@ function consume(input: string, names: Map<string, string>): { chips: Chip[]; re
     if (/[A-Za-z_]/.test(ch) && /^-?\d+(\.\d+)?$/.test(word)) flush(true);
     word += ch;
     const token = word.toLowerCase();
-    const closed = !/[A-Za-z0-9_]/.test(input[i + 1] ?? '');
+    const closed = !/[A-Za-z0-9_.]/.test(input[i + 1] ?? '');
     if (closed && !longerThan(token) && (isKeywordWord(token) || isFunctionName(token) || names.has(token) || token === 'weeks' || token === 'days')) flush(true);
   }
-  if (word && !word.startsWith('"') && !/^-?\d*\.?\d*$/.test(word) && !isPrefix(word.toLowerCase())) flush(true);
+  if (word && !word.startsWith('"') && !/^-?\d*\.?\d*$/.test(word) && !word.includes('.') && !isPrefix(word.toLowerCase())) flush(true);
   return { chips, rest: word };
 }
 
@@ -443,6 +480,7 @@ export function FormulaEditor({
   canManage,
   onSave,
   onDraft,
+  onPickMode,
 }: {
   formula?: Expr;
   fields: EffectiveField[];
@@ -454,9 +492,14 @@ export function FormulaEditor({
    * own button saves it. Save formula does not show.
    */
   onDraft?: (draft: { formula: Expr | null; note: string | null }) => void;
+  /**
+   * While the formula has focus, the field list beside it turns its API names into pills that add the field here.
+   * Called with the adder on focus and with null on Escape or when focus leaves.
+   */
+  onPickMode?: (pick: ((field: EffectiveField) => void) | null) => void;
 }) {
   const [linked, setLinked] = useState<EffectiveField[]>([]);
-  const names = new Map<string, string>();
+  const names = new Map<string, { code: string; name: string }>();
   const linkedKnown = [
     ...linked,
     ...fieldCodes(formula).flatMap((code) => {
@@ -467,13 +510,27 @@ export function FormulaEditor({
   ];
   for (const field of [...fields, ...linkedKnown]) {
     if (field.code === selfCode || !ELIGIBLE.has(field.type)) continue;
-    const name = fieldSystemName(field);
-    if (!names.has(name)) names.set(name, field.code);
+    const name = formulaName(field, fields);
+    if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), { code: field.code, name });
   }
+  // A field through links, typed by its API name: each step's API name, and the table where a link has several.
+  const typedHop = (token: string): Named | undefined => {
+    const parts = token.split('.');
+    let current = fields.find((item) => !item.related && fieldSystemName(item).toLowerCase() === parts[0]);
+    for (const part of parts.slice(1)) {
+      if (!current) return undefined;
+      current = hopChildren(current, null).find((child) => {
+        const step = child.related!.field === '' ? child.related!.table : fieldSystemName({ code: child.related!.field, label: child.related!.fieldLabel });
+        return step.toLowerCase() === part;
+      });
+    }
+    if (!current?.related || !formulaEligible(current) || current.code === selfCode) return undefined;
+    return { code: current.code, name: formulaName(current, fields) };
+  };
   const knownFields = [...fields, ...linkedKnown];
   const nameOf = (code: string) => {
     const field = knownFields.find((item) => item.code === code);
-    return field ? fieldSystemName(field) : code;
+    return field ? formulaName(field, fields) : code;
   };
   const known = new Set(knownFields.map((item) => item.code));
   const knownKey = knownFields.map((item) => item.code).join('|');
@@ -540,13 +597,13 @@ export function FormulaEditor({
 
   const add = (next: Chip[]) => {
     const open = buffer.startsWith('"') ? `${buffer}"` : buffer;
-    const pending = open ? consume(`${open} `, names).chips : [];
+    const pending = open ? consume(`${open} `, names, typedHop).chips : [];
     insertChips([...pending, ...next]);
     setBuffer('');
   };
 
   const onType = (value: string) => {
-    const { chips: made, rest } = consume(value, names);
+    const { chips: made, rest } = consume(value, names, typedHop);
     if (made.length) insertChips(made);
     setBuffer(rest);
   };
@@ -567,7 +624,32 @@ export function FormulaEditor({
     setCaret(clamped);
     setSelected(null);
     requestAnimationFrame(() => inputRef.current?.focus());
+    startPicking();
   };
+
+  const [picking, setPicking] = useState(false);
+  const pickRef = useRef<(field: EffectiveField) => void>(() => {});
+  pickRef.current = (field) => {
+    if (!canManage || !formulaEligible(field) || field.code === selfCode) return;
+    if (field.related) setLinked((current) => (current.some((item) => item.code === field.code) ? current : [...current, field]));
+    add([fieldChip(field.code, formulaName(field, fields))]);
+  };
+  const pickMode = useRef(onPickMode);
+  pickMode.current = onPickMode;
+  const pickingRef = useRef(false);
+  pickingRef.current = picking;
+  const startPicking = () => {
+    if (!pickMode.current || !canManage || pickingRef.current) return;
+    pickingRef.current = true;
+    setPicking(true);
+    pickMode.current((field) => pickRef.current(field));
+  };
+  const stopPicking = () => {
+    pickingRef.current = false;
+    setPicking(false);
+    pickMode.current?.(null);
+  };
+  useEffect(() => () => pickMode.current?.(null), []);
 
   const moveLine = (direction: -1 | 1) => {
     const slots = [...(rowRef.current?.querySelectorAll<HTMLElement>('[data-caret]') ?? [])];
@@ -598,6 +680,13 @@ export function FormulaEditor({
     const input = event.currentTarget;
     const cursor = input.selectionStart ?? 0;
     const selecting = input.selectionStart !== input.selectionEnd;
+    if (event.key === 'Escape' && picking) {
+      event.preventDefault();
+      event.stopPropagation();
+      stopPicking();
+      input.blur();
+      return;
+    }
     if (event.key === 'ArrowLeft') {
       event.preventDefault();
       if (at > 0) placeCaret(at - 1);
@@ -634,10 +723,10 @@ export function FormulaEditor({
     }
   };
 
-  const typed = buffer ? consume(buffer, names) : { chips: [] as Chip[], rest: '' };
+  const typed = buffer ? consume(buffer, names, typedHop) : { chips: [] as Chip[], rest: '' };
   const restToken = typed.rest.toLowerCase();
-  const restReady = typed.rest.length > 0 && (names.has(restToken) || isKeywordWord(restToken) || isFunctionName(restToken) || /^-?\d+(\.\d+)?$/.test(typed.rest));
-  const pending = restReady ? [...typed.chips, ...consume(`${typed.rest} `, names).chips] : typed.chips;
+  const restReady = typed.rest.length > 0 && (names.has(restToken) || (restToken.includes('.') && !!typedHop(restToken)) || isKeywordWord(restToken) || isFunctionName(restToken) || /^-?\d+(\.\d+)?$/.test(typed.rest));
+  const pending = restReady ? [...typed.chips, ...consume(`${typed.rest} `, names, typedHop).chips] : typed.chips;
   const preview = pending.length ? [...chips.slice(0, at), ...pending, ...chips.slice(at)] : chips;
   const compiled = compile(preview);
   const changed = signature(preview) !== savedKey;
@@ -648,7 +737,7 @@ export function FormulaEditor({
     ? null
     : typed.rest.startsWith('"')
       ? 'Close the text with a double quote.'
-      : `Finish typing “${typed.rest}”, or pick it from the lists below.`;
+      : `Finish typing “${typed.rest}”, or pick it from the field list or the buttons below.`;
   const saveTitle = !canManage
     ? 'Changing a calculated field needs permission to manage the schema.'
     : hasError
@@ -684,16 +773,6 @@ export function FormulaEditor({
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
-      <p className="text-xs text-fg-subtle">
-        Example: <span className="font-mono text-fg-muted">cut_in - cut_out + 1</span>
-      </p>
-      <p className="text-xs text-fg-subtle">
-        Example: <span className="font-mono text-fg-muted">if cut_in &gt; cut_out then cut_in else cut_out</span>
-      </p>
-      <p className="text-xs text-fg-subtle">
-        Example: <span className="font-mono text-fg-muted">task_name + " - " + link</span>, or join with{' '}
-        <span className="font-mono text-fg-muted">&amp;</span> as in Google Sheets. Text goes in double quotes.
-      </p>
       <div
         ref={(node) => {
           rowRef.current = node;
@@ -761,7 +840,16 @@ export function FormulaEditor({
               style={chips.length === 0 && buffer.length === 0 ? { width: '9rem' } : { width: `${Math.max(1.5, buffer.length + 0.5)}rem` }}
               onChange={(event) => onType(event.target.value)}
               onKeyDown={onInputKeyDown}
-              onMouseDown={(event) => event.stopPropagation()}
+              onMouseDown={(event) => {
+                event.stopPropagation();
+                startPicking();
+              }}
+              onFocus={startPicking}
+              onBlur={() => {
+                window.setTimeout(() => {
+                  if (document.activeElement !== inputRef.current) stopPicking();
+                }, 150);
+              }}
             />
           </span>
         )}
@@ -790,10 +878,15 @@ export function FormulaEditor({
         {!canManage && <span className="text-xs text-fg-subtle">Changing a calculated field needs permission to manage the schema.</span>}
       </div>
       )}
+      {picking && (
+        <p className="text-xs text-fg-subtle">Click an API name in the field list to add it. Press Escape or Tab when done.</p>
+      )}
       <div className="flex flex-col gap-2">
+        {!onPickMode && (
+          <>
         <span className="text-xs text-fg-subtle">Fields</span>
         <div className="flex flex-wrap gap-1">
-          {[...names.entries()].map(([name, code]) => (
+          {[...names.values()].map(({ name, code }) => (
             <button
               key={code}
               type="button"
@@ -818,9 +911,11 @@ export function FormulaEditor({
             const hop = relatedField(code, fields, null) ?? fields.find((item) => item.code === code);
             if (!hop || !ELIGIBLE.has(hop.type)) return;
             setLinked((current) => (current.some((item) => item.code === hop.code) ? current : [...current, hop]));
-            add([fieldChip(hop.code, fieldSystemName(hop))]);
+            add([fieldChip(hop.code, formulaName(hop, fields))]);
           }}
         />
+          </>
+        )}
         <span className="text-xs text-fg-subtle">Operators</span>
         <div className="flex flex-wrap gap-1">
           {[...MATH, ...COMPARE].map((op) => (
@@ -828,6 +923,7 @@ export function FormulaEditor({
               key={op}
               type="button"
               disabled={!canManage}
+              onMouseDown={(event) => event.preventDefault()}
               className="min-w-7 rounded-sm border border-line-strong px-1.5 font-mono text-xs hover:bg-row-hover disabled:opacity-40"
               style={height}
               onClick={() => add([opChip(op)])}
@@ -843,6 +939,7 @@ export function FormulaEditor({
               key={name}
               type="button"
               disabled={!canManage}
+              onMouseDown={(event) => event.preventDefault()}
               title={`${FORMULA_FUNCTIONS[name].about} Example: ${FORMULA_FUNCTIONS[name].usage}`}
               className="rounded-sm bg-accent-subtle px-1.5 font-mono text-xs text-fg hover:bg-row-hover disabled:opacity-40"
               style={height}
@@ -859,6 +956,7 @@ export function FormulaEditor({
               key={word}
               type="button"
               disabled={!canManage}
+              onMouseDown={(event) => event.preventDefault()}
               className="rounded-sm bg-accent-subtle px-1.5 font-mono text-xs text-fg hover:bg-row-hover disabled:opacity-40"
               style={height}
               onClick={() => add([keywordChip(word)])}
