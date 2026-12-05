@@ -3046,6 +3046,9 @@ function FieldConfig({
           }}
         />
       )}
+      {ownerTable === 'Task' && field.code === 'status' && (
+        <p className="text-sm text-fg-muted">The color of each status's icon is also the color of the task's bar on the gantt.</p>
+      )}
       {(field.type === 'status' || (field.type === 'list' && !valuesInEditor)) && (
         <StatusOptions
           values={field.validValues ?? []}

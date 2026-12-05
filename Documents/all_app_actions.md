@@ -427,7 +427,7 @@ Hard rule: Finance tables never appear in Production nav/API scope.
 | Inline-edit a task's value in the columns beside the chart (double-click; same editor, green flash, and lock and permission rules as table cells) | Field Edit + unlocked | `records.update_field` |
 | Create / edit / clear dependencies | Edit dependency fields | `gantt.dependencies.set` |
 | Set dependency offsets | Edit | `gantt.dependencies.set_offset` |
-| Set bar labels (left/right/none) | Configure / personal | `gantt.bar_labels.set` |
+| Set bar labels (left/right/none), saved with the page | Configure / personal | `gantt.bar_labels.set` |
 | Group / sort tasks on gantt | Configure / personal | `gantt.group.set` / `gantt.sort.set` |
 
 Dates never move automatically from dependency edits; violations stay visible.

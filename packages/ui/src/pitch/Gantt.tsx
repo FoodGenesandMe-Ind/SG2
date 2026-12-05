@@ -137,6 +137,9 @@ export interface GanttLayout {
   shown?: string[];
   /** Order of the tasks, set by clicking a column header. Read by the task gantt. */
   sort?: GroupLevel[];
+  /** What each bar shows on its left and right, picked by right-clicking the chart. */
+  barLeft?: string;
+  barRight?: string;
 }
 
 const MIN_PANE = 120;
@@ -282,8 +285,11 @@ export function Gantt({
   const firstRowRef = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState(0);
   const [rowPx, setRowPx] = useState(28);
-  const [leftLabel, setLeftLabel] = useState('');
-  const [rightLabel, setRightLabel] = useState('');
+  // Part of the layout, so a page that saves its gantt layout keeps them.
+  const leftLabel = paneLayout.barLeft ?? '';
+  const rightLabel = paneLayout.barRight ?? '';
+  const setLeftLabel = (key: string) => setPaneLayout({ ...paneLayout, barLeft: key || undefined });
+  const setRightLabel = (key: string) => setPaneLayout({ ...paneLayout, barRight: key || undefined });
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const resolution = resolutionFor(zoom);

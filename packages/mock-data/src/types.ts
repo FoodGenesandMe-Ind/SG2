@@ -728,6 +728,8 @@ export interface GanttSettings {
   shownColumns?: string[];
   /** Order of the tasks, set by clicking a column header. */
   sort?: GroupLevel[];
+  /** Task fields written beside each bar, picked by right-clicking the chart. Absent: nothing. */
+  barLabels?: { left?: string; right?: string };
   /**
    * Grouping of the tasks this gantt shows, for a page whose own table is not Task.
    * Absent means the gantt is still grouped by the linked record.

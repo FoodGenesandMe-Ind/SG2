@@ -161,6 +161,8 @@ export function layoutFromPage(page: TablePage, overrides: Partial<PageLayout> =
       pane: page.ganttSettings?.paneWidth,
       shown: page.ganttSettings?.shownColumns,
       sort: page.ganttSettings?.sort,
+      barLeft: page.ganttSettings?.barLabels?.left,
+      barRight: page.ganttSettings?.barLabels?.right,
     },
     formats: page.conditionalFormats ?? [],
     grouping: groupingFromQuery(page.query),
@@ -233,6 +235,7 @@ export function pageWithLayout(page: TablePage, layout: PageLayout, changes: Par
       paneWidth: layout.gantt.pane,
       shownColumns: layout.gantt.shown,
       sort: layout.gantt.sort,
+      barLabels: layout.gantt.barLeft || layout.gantt.barRight ? { left: layout.gantt.barLeft, right: layout.gantt.barRight } : undefined,
       taskGrouping: layout.taskGrouping,
     },
     wrapFields: layout.wrap ?? {},
@@ -274,6 +277,7 @@ export function layoutChanges(saved: PageLayout, draft: PageLayout, labelOf: (co
   if (saved.gantt.pane !== draft.gantt.pane) changes.push('Gantt divider');
   if ((saved.gantt.shown ?? []).join() !== (draft.gantt.shown ?? []).join()) changes.push('Gantt task columns');
   if (JSON.stringify(saved.gantt.sort ?? []) !== JSON.stringify(draft.gantt.sort ?? [])) changes.push('Gantt sort');
+  if ((saved.gantt.barLeft ?? '') !== (draft.gantt.barLeft ?? '') || (saved.gantt.barRight ?? '') !== (draft.gantt.barRight ?? '')) changes.push('Gantt bar labels');
   if (!sameWrap(saved.wrap, draft.wrap)) changes.push('Wrap text');
   if ((saved.enabledViews ?? []).join() !== (draft.enabledViews ?? []).join()) changes.push('Views enabled');
   if ((saved.cardThumb ?? true) !== (draft.cardThumb ?? true)) changes.push('Card thumbnail');
