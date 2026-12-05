@@ -28,7 +28,8 @@ import { EditableCell, RecordCell, RecordNameLink, useInlineEdit } from './Table
 import { useRecordNav } from './recordNav';
 import { ChoicePill } from './StatusPill';
 import { ProjectFieldsContext } from './projectFields';
-import { formatDate } from './tablePage';
+import { cellText, formatDate } from './tablePage';
+import { calculateField } from './formulaValue';
 
 export const TASKS_PAGE_ID = 'pg-lmp-tasks';
 
@@ -173,9 +174,11 @@ export function taskBucket(task: Task, field: string, statusDisplay: StatusDispl
     const label = personName(task.assigneeId);
     return { key: task.assigneeId || 'none', label, detail: '', sort: label };
   }
-  const raw = task[field as keyof Task];
+  const all = fields ?? resolveTableConfig('Task', task.projectId)?.fields;
+  const def = all?.find((item) => item.code === field);
+  // A calculated field has no stored value; its formula gives it one.
+  const raw = def?.type === 'calculated' ? calculateField(def, task as unknown as Record<string, unknown>, all) : task[field as keyof Task];
   if (raw == null || raw === '') return { key: 'none', label: 'None', detail: '', sort: '\uffff' };
-  const def = (fields ?? resolveTableConfig('Task', task.projectId)?.fields)?.find((item) => item.code === field);
   if (def?.type === 'list' || def?.type === 'status') {
     const order = choiceOptions(def).findIndex((value) => value.code === String(raw));
     return { key: String(raw), label: choiceLabel(def, String(raw), statusDisplay === 'long' ? 'long' : 'short'), detail: '', sort: order < 0 ? 999 : order };
@@ -195,6 +198,8 @@ const GANTT_LABEL: Record<string, string> = { assigneeId: 'Assigned' };
 
 /** Any Task field as plain text, for a gantt column. */
 function taskFieldText(task: Task, code: string, statusDisplay: StatusDisplay, fields: EffectiveField[]): string {
+  const def = fields.find((field) => field.code === code);
+  if (def?.type === 'calculated') return cellText(def, task as unknown as AnyRecord, statusDisplay, fields);
   const raw = task[code as keyof Task];
   if (code === 'bidDays' || code === 'loggedDays') return typeof raw === 'number' ? `${raw}d` : '';
   if (code === 'parentTaskId') return tasks.find((item) => item.id === task.parentTaskId)?.name ?? '';

@@ -1,7 +1,8 @@
 import { choiceOf, type EffectiveField, type Expr, type FormulaFn } from '@sgp/mock-data';
 import { formatDate } from './dates';
 import { personName } from './people';
-import { findRecord, recordName } from './records';
+import { findRecord, recordName, type AnyRecord } from './records';
+import { readHop, relatedField } from './relatedFields';
 /** A formula result: a number, an ISO date, a text, or a yes/no from a comparison. */
 export type FormulaResult = number | string | boolean | null;
 
@@ -252,6 +253,15 @@ export function evaluateExpr(
       const next = new Set(stack);
       next.add(field.code);
       return evaluateExpr(field.formula, record, fields, next);
+    }
+    if (!field && expr.field.includes('.')) {
+      // A field read through links, such as link.shots.sequence: follow them from this record.
+      const hop = relatedField(expr.field, fields, (record.projectId as string | null | undefined) ?? null);
+      if (!hop) return null;
+      const raw = readHop(record as AnyRecord, hop);
+      if (!Array.isArray(raw)) return fieldValue(hop, raw);
+      const parts = raw.map((item) => fieldValue(hop, item)).filter((item) => item != null && item !== '');
+      return parts.length ? parts.map(asText).join(', ') : null;
     }
     return fieldValue(field, record[expr.field]);
   }
