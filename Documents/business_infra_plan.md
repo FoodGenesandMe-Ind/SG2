@@ -108,35 +108,42 @@ Follow [roadmap.md](../roadmap.md) Phase 0–1 and the Permissions / Configure w
 
 ## 5. Legal entity — type, where, and whether to incorporate
 
-**Directional default for a product that may take investment or sell enterprise:** a **Delaware C-Corporation**, with remote employees via US employment + Employer of Record (EOR) abroad as needed.
+**Decided path (Nephi, roadmap gate G1):** stay private by default. Entity steps follow product gates, not a fundraising calendar.
 
-That is a default, not a decree. Choose deliberately.
+| Stage | Entity | People |
+| --- | --- | --- |
+| Through **successful private beta** | **Schedule C** sole proprietorship (simple books) | **Contractors** only (retainers, proper agreements—§9.3) |
+| **After** that gate | **Nevada C-Corporation** | **Employees** (W-2 / multi-state payroll as needed) |
+| **Only if** we take outside funding | Counsel redomiciles / converts to **Delaware C-Corp** | Same team; financing hygiene |
 
-### 5.1 Options
+Funding is **not** in the plan today. Goal: **stay private forever**. Delaware is a contingency when (if ever) investor paperwork demands it—not the default end state.
+
+### 5.1 Why this sequence
+
+| Choice | Rationale | Watch-outs |
+| --- | --- | --- |
+| Schedule C + contractors through beta | Lowest overhead while product and SLA load are still proving out; matches contractor-backed support (§9.3) | **Personal liability** until C-Corp; keep contractor agreements, NDAs, and IP assignment tight; don’t misclassify people who should be employees |
+| Nevada C-Corp after beta | Real company shield before W-2 hires; NV is a deliberate home for a **stay-private** corp (not “DE because startups do”) | Qualify as foreign corp where employees live; **employment law follows the worker**, not the charter state; get a CPA + employment counsel at conversion |
+| Delaware only if funded | Standard ask from most US funds / option-plan tooling | Conversion cost; only pay it when money is actually on the table |
+
+### 5.2 Options (still useful if the path changes)
 
 | Form | Fits when | Pros | Cons / red flags |
 | --- | --- | --- | --- |
-| **Sole prop / disregarded LLC (founder only)** | Phase A–B, no co-founders, no raise | Cheap, simple | Hard to add equity later; personal liability; looks immature to enterprises |
-| **LLC (multi-member)** | Bootstrap, few owners, profit distributions | Flexible economics; pass-through tax | VC funds often refuse LLCs; converting later has cost; operating agreement must be tight |
-| **Delaware C-Corp** | Planning for investors, options, acquisition | Standard for startups; option plans well understood; enterprise familiarity | Double taxation if distributing profits as dividends; more formal governance |
-| **C-Corp in home state** | Strong local preference, no VC path | Sometimes simpler locally | Investors and acquirers usually still prefer DE |
-| **Public Benefit Corp (PBC) / B Corp certification** | Mission lock (service, fair pricing) matters as much as exit | Signals values; can align with culture story | Some investors shy away; certification overhead; **mission must match bylaws, not marketing** |
-| **Hold off incorporating** | Truly pre-product | Saves fees | **Red flag** once friends’ production data, paid contractors, or brand reputation exist—liability without a shield |
+| **Schedule C / sole prop** | Through private beta (our plan) | Cheap, simple | Personal liability; awkward for equity grants |
+| **LLC (multi-member)** | Bootstrap, few owners, profit distributions | Flexible economics; pass-through tax | VC funds often refuse LLCs; converting later has cost |
+| **Nevada C-Corp** | Post-beta hires; stay-private default (our plan) | Liability shield; corp hygiene without DE theater | Less “default startup” tooling than DE; still need foreign qualification where people work |
+| **Delaware C-Corp** | Taking institutional funding / heavy option plans | Investor and option-plan standard | Double tax on dividends; formal governance; **only if we raise** |
+| **Public Benefit Corp (PBC) / B Corp** | Mission lock as bylaws, not marketing | Signals values | Overhead; some investors shy away |
 
-### 5.2 Where (if US)
+### 5.3 Sequence (locked)
 
-- **Delaware:** standard for C-Corp + option plans + future financing.
-- **Founder’s state (e.g. if Nephi is in CA/WA/…):** still often form DE corp + qualify as foreign corp where people work; **payroll tax and employment law follow where employees live**, not where the corp is chartered.
-- **Non-US:** only with cross-border counsel; tax residency of founders matters a lot.
+1. **Now → successful private beta:** Schedule C; contractors with written IP/confidentiality/security terms; separate books from personal spending.
+2. **After private beta succeeds:** form **Nevada C-Corp**; move into employee hiring (see §9); insurance (GL, cyber, workers’ comp) as counsel advises.
+3. **If and only if** we accept outside funding: hire a firm to move to **Delaware C-Corp** and clean cap table / option plan.
+4. PBC / mission lock: revisit only if we want it in bylaws—not as branding.
 
-### 5.3 Recommended sequence (directional)
-
-1. Phase A: simple books; don’t pretend a napkin LLC is a hiring platform.
-2. Before first **paid** contractor or friend stipend: LLC or C-Corp + proper contracts.
-3. Before **option grants** or **outside investment**: Delaware C-Corp + 83(b) education + equity plan.
-4. Revisit PBC **only** if the board will defend mission under pressure—not as branding.
-
-**Get a startup-savvy corporate lawyer and a CPA once.** Template websites are not a substitute when equity and employment enter the chat.
+**CPA + employment counsel at the Nevada step; corporate counsel again only if funding is real.** Template websites are not a substitute when W-2s or equity enter the chat.
 
 ---
 
@@ -196,9 +203,9 @@ Shipping private beta **without** a restore drill and a named human for Sev-1 is
 
 ### 8.1 Default posture
 
-**Default: don’t raise until the pain is obvious**—hiring velocity, infra cost, or go-to-market—not because fundraising is the plot of the movie.
+**Default: stay private.** No raise is in the plan. Build on revenue and thin-margin adoption ([Business_model.md](Business_model.md)). Revisit funding only if Nephi later sets an explicit “X” (hiring velocity, infra cost, or category window)—not because fundraising is the plot of the movie. Investors who need classic SaaS seat-expansion narratives will fight the pricing thesis; that is another reason to prefer independence.
 
-Align with thin-margin adoption ([Business_model.md](Business_model.md)): investors who need classic SaaS seat-expansion narratives may fight the pricing thesis. Screen for that.
+If a raise ever happens, expect counsel to move the company to **Delaware C-Corp** (§5); until then **Nevada C-Corp** (post-beta) is enough.
 
 ### 8.2 Scenarios
 
@@ -619,9 +626,10 @@ Use as a living checklist alongside product roadmap.
 
 ## 14. Open questions (need Nephi decisions)
 
-1. Legal home / founder tax residency assumptions?  
+1. ~~Legal home / entity path?~~ **Decided (G1):** Schedule C + contractors through successful private beta → Nevada C-Corp + employees → Delaware C-Corp only if funded; goal stay private (§5).  
 2. Co-founder(s) in mind, or intentional solo founder through beta?  
-3. Hard commitment: bootstrap vs “raise if X”? What is X?  
+3. ~~Bootstrap vs raise?~~ **Decided lean:** stay private / revenue-funded; no raise in the plan; Delaware path only if that changes. Remaining: what concrete “X” would ever reopen a raise discussion?  
+ 
 4. Which progressive pay alternative (§11.3) should we model first with real salary numbers?  
 5. PBC / mission lock: meaningful, or culture-doc only?  
 6. First hire: engineer or specialist? (This plan suggests engineer then specialist; service brand might argue the reverse once dogfood starts.)  
@@ -635,11 +643,11 @@ Use as a living checklist alongside product roadmap.
 | Topic | Recommendation |
 | --- | --- |
 | Journey | A build → B friend show → C harden infra → D private beta → E public; don’t skip restore drills or support design |
-| Entity | Simple now; **Delaware C-Corp before options/investment**; counsel-guided |
+| Entity | **Schedule C + contractors through private beta → Nevada C-Corp + employees → DE only if funded**; stay private by default (§5) |
 | Office | None; remote-first with core overlap hours |
-| First hires | Platform engineer → specialist/service → systems designer → infra → ops |
+| First hires | Platform engineer → specialist/service → systems designer → infra → ops (W-2 after Nevada C-Corp) |
 | Early SLA support | **Yes via specialist contractors on retainer** through beta (§9.3)—company still owns the SLA; convert when load is steady |
-| Investment | Optional; raise only against clear constraint; protect pricing thesis |
+| Investment | **Not in the plan**; stay private; raise only if a later Nephi decision reopens it |
 | Culture | Short pillars + real support apprenticeship + docs that match behavior; **weekly documented 1:1s with lightning 360 and “where you stand”** (§10.5) |
 | Benefits | Generous, country-real, minimums on “unlimited” leave |
 | Profit share | Yes, as a **written cash plan** on defined profit; reconcile carefully with any equity story |

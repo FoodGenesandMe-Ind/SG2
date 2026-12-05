@@ -16,10 +16,10 @@ Resolve or **consciously defer** these before treating the next roadmap stretch 
 
 | # | Question | Owner | Lean / note |
 | --- | --- | --- | --- |
-| G1 | Legal entity home / founder tax residency; when to incorporate | [business_infra_plan.md](Documents/business_infra_plan.md) §14 | DE C-Corp before options/investment; simple entity before first paid contractor |
+| G1 | Legal entity path | [business_infra_plan.md](Documents/business_infra_plan.md) §5 | **Decided:** Schedule C + contractors through successful private beta → **Nevada C-Corp** + employees after that gate → **Delaware C-Corp only if** we take funding (goal: stay private; DE is a funding contingency, not the plan) |
 | G2 | Brand / company legal name (SGPipeline vs something else) | business_infra + Business_model | Needed for contracts and trademark |
 | G3 | Co-founder(s) vs intentional solo through beta | business_infra §14 | Paper equity before private-beta success |
-| G4 | Bootstrap vs “raise if X”—what is X? | business_infra §8, §14 | Default: don’t raise until hiring/infra pain is obvious |
+| G4 | Would we ever raise—and what “X” reopens that? | business_infra §8, §14 | **Lean decided:** stay private; no raise in the plan. Optional later: define the only X that would reopen it |
 | G5 | Exact free-tier quotas (storage, bandwidth, agent) | [Business_model.md](Documents/Business_model.md), metering | Needed for signup UX; can ship soft caps first |
 | G6 | First strategic hire order: engineer then specialist, or reverse once dogfood starts? | business_infra §9 | Plan default: engineer → specialist |
 
