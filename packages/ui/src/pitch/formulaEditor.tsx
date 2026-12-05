@@ -13,11 +13,15 @@ export function systemName(label: string): string {
   return label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'field';
 }
 
-/** A field's system name. A record's own name field is named for its table, as in shot_name and task_name. */
+/** A field's system name. A record's own name field is labeled "Shot name" / "Task name", so the API name is shot_name / task_name. */
 export function fieldSystemName(field: { code: string; label: string; related?: { linkLabel: string; field: string; fieldLabel: string } }): string {
   if (field.related) return field.label.split(' > ').map((part) => systemName(part)).join('.');
   const base = systemName(field.label);
-  return (field.code === 'code' || field.code === 'name') && base !== 'name' && base !== 'code' ? `${base}_name` : base;
+  // Legacy: bare table labels on code/name ("Shot") become shot_name. Labels that already end in " name" stay as-is.
+  if ((field.code === 'code' || field.code === 'name') && base !== 'name' && base !== 'code' && !base.endsWith('_name')) {
+    return `${base}_name`;
+  }
+  return base;
 }
 
 /**

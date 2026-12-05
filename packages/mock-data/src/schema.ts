@@ -75,8 +75,8 @@ const catalog: TableDef[] = [
     system: true,
     icon: 'clapperboard',
     fields: [
-      { code: 'code', label: 'Code', type: 'text', system: true },
-      { code: 'name', label: 'Project', type: 'text', system: true },
+      { code: 'code', label: 'Project code', type: 'text', system: true },
+      { code: 'name', label: 'Project name', type: 'text', system: true },
       { code: 'source', label: 'Started from', type: 'entity', linkTo: ['Template', 'Project'], system: true },
       { code: 'archivedAt', label: 'Archived', type: 'date', system: true },
       { code: 'logline', label: 'Logline', type: 'text' },
@@ -91,7 +91,7 @@ const catalog: TableDef[] = [
     system: true,
     icon: 'users',
     fields: [
-      { code: 'name', label: 'Name', type: 'text', system: true },
+      { code: 'name', label: 'Person name', type: 'text', system: true },
       { code: 'email', label: 'Email', type: 'text', system: true },
       { code: 'permissionSetIds', label: 'Permission sets', type: 'multi-entity', linkTo: ['PermissionSet'], system: true },
       { code: 'dayRate', label: 'Day rate', type: 'currency' },
@@ -105,7 +105,7 @@ const catalog: TableDef[] = [
     linkable: false,
     icon: 'shield',
     fields: [
-      { code: 'name', label: 'Permission set', type: 'text', system: true },
+      { code: 'name', label: 'Permission set name', type: 'text', system: true },
       { code: 'starter', label: 'Starter set', type: 'checkbox', system: true },
       { code: 'canApprove', label: 'Can approve', type: 'checkbox', system: true },
       { code: 'seesFinancials', label: 'Sees financials', type: 'checkbox', system: true },
@@ -121,7 +121,7 @@ const catalog: TableDef[] = [
     system: true,
     icon: 'layout-template',
     fields: [
-      { code: 'name', label: 'Template', type: 'text', system: true },
+      { code: 'name', label: 'Template name', type: 'text', system: true },
       { code: 'description', label: 'Description', type: 'text', system: true },
       { code: 'projectId', label: 'Template project', type: 'entity', linkTo: ['Project'], system: true },
       { code: 'currentVersion', label: 'Version', type: 'number', system: true },
@@ -136,7 +136,7 @@ const catalog: TableDef[] = [
     icon: 'activity',
     nameField: 'description',
     fields: [
-      { code: 'id', label: 'Event', type: 'number', system: true },
+      { code: 'id', label: 'Event id', type: 'number', system: true },
       { code: 'at', label: 'When', type: 'date', system: true },
       { code: 'userId', label: 'Who', type: 'user', system: true },
       { code: 'kind', label: 'Kind', type: 'list', system: true, options: eventKindOptions, validValues: codesOf(eventKindOptions), listIcons: true },
@@ -146,7 +146,7 @@ const catalog: TableDef[] = [
       { code: 'field', label: 'Field', type: 'text', system: true },
       { code: 'oldValue', label: 'Old value', type: 'text', system: true },
       { code: 'newValue', label: 'New value', type: 'text', system: true },
-      { code: 'description', label: 'Description', type: 'text', system: true },
+      { code: 'description', label: 'Event name', type: 'text', system: true },
     ],
   },
   {
@@ -157,8 +157,8 @@ const catalog: TableDef[] = [
     linkable: false,
     icon: 'layout-list',
     fields: [
-      { code: 'code', label: 'Code', type: 'text', system: true },
-      { code: 'name', label: 'Table', type: 'text', system: true },
+      { code: 'code', label: 'Table code', type: 'text', system: true },
+      { code: 'name', label: 'Table name', type: 'text', system: true },
       { code: 'level', label: 'Level', type: 'list', options: levelOptions, validValues: codesOf(levelOptions), listIcons: true },
       { code: 'system', label: 'System', type: 'checkbox', system: true },
     ],
@@ -173,7 +173,7 @@ const catalog: TableDef[] = [
     displayClass: 'threaded',
     nameField: 'title',
     fields: [
-      { code: 'title', label: 'Issue', type: 'text' },
+      { code: 'title', label: 'Issue name', type: 'text' },
       { code: 'status', label: 'Status', type: 'status', validValues: ['open', 'ip', 'closed'] },
       { code: 'reporterId', label: 'Reported by', type: 'user' },
       { code: 'projectId', label: 'Project', type: 'entity', linkTo: ['Project'] },
@@ -191,8 +191,8 @@ const catalog: TableDef[] = [
     detailTabs: [{ label: 'Shots', via: ['Shot.sequenceId'] }],
     fields: [
       { ...projectLink },
-      { code: 'code', label: 'Sequence', type: 'text', system: true },
-      { code: 'name', label: 'Name', type: 'text' },
+      { code: 'code', label: 'Sequence name', type: 'text', system: true },
+      { code: 'name', label: 'Full name', type: 'text' },
       { code: 'description', label: 'Description', type: 'text' },
     ],
   },
@@ -212,7 +212,7 @@ const catalog: TableDef[] = [
     fields: [
       { ...projectLink },
       { code: 'image', label: 'Thumbnail', type: 'media', system: true },
-      { code: 'code', label: 'Shot', type: 'text', system: true, unique: 'project' },
+      { code: 'code', label: 'Shot name', type: 'text', system: true, unique: 'project' },
       { code: 'sequenceId', label: 'Sequence', type: 'entity', linkTo: ['Sequence'], system: true },
       {
         code: 'status',
@@ -322,8 +322,8 @@ const catalog: TableDef[] = [
     ],
     fields: [
       { code: 'projectId', label: 'Project', type: 'entity', linkTo: ['Project'], system: true },
-      { code: 'code', label: 'Asset', type: 'text', system: true },
-      { code: 'name', label: 'Name', type: 'text', system: true },
+      { code: 'code', label: 'Asset code', type: 'text', system: true },
+      { code: 'name', label: 'Asset name', type: 'text', system: true },
       { code: 'type', label: 'Type', type: 'list', options: assetTypeOptions, validValues: codesOf(assetTypeOptions), listIcons: true },
       { code: 'status', label: 'Status', type: 'status', system: true, validValues: workflowStatuses },
       { code: 'description', label: 'Description', type: 'text', system: true },
@@ -345,7 +345,7 @@ const catalog: TableDef[] = [
     ],
     fields: [
       { ...projectLink },
-      { code: 'name', label: 'Task', type: 'text', system: true },
+      { code: 'name', label: 'Task name', type: 'text', system: true },
       { code: 'parentTaskId', label: 'Parent task', type: 'entity', linkTo: ['Task'], system: true },
       { code: 'entityId', label: 'Link', type: 'entity', linkTo: ['Shot', 'Asset', 'Sequence'], system: true },
       { code: 'stage', label: 'Stage', type: 'list', options: stageOptions, validValues: codesOf(stageOptions), listIcons: true },
@@ -375,7 +375,7 @@ const catalog: TableDef[] = [
     detailTabs: [{ label: 'Notes', via: ['Note.versionId'], topLevelOnly: 'parentNoteId' }],
     fields: [
       { ...projectLink },
-      { code: 'code', label: 'Version', type: 'text', system: true },
+      { code: 'code', label: 'Version name', type: 'text', system: true },
       { code: 'taskId', label: 'Task', type: 'entity', linkTo: ['Task'], system: true },
       { code: 'createdById', label: 'Artist', type: 'user', system: true },
       { code: 'status', label: 'Status', type: 'status', system: true, validValues: workflowStatuses },
@@ -399,7 +399,7 @@ const catalog: TableDef[] = [
       { code: 'status', label: 'Status', type: 'status', system: true, validValues: ['open', 'closed'] },
       { code: 'authorId', label: 'Author', type: 'user', system: true },
       { code: 'toId', label: 'To', type: 'user', system: true },
-      { code: 'body', label: 'Note', type: 'text', system: true },
+      { code: 'body', label: 'Note name', type: 'text', system: true },
       { code: 'frame', label: 'Frame', type: 'number', system: true },
       { code: 'createdAt', label: 'Created', type: 'date', system: true },
     ],
@@ -413,7 +413,7 @@ const catalog: TableDef[] = [
     icon: 'receipt',
     fields: [
       { ...projectLink },
-      { code: 'name', label: 'Bid', type: 'text' },
+      { code: 'name', label: 'Bid name', type: 'text' },
       { code: 'markup', label: 'Markup', type: 'percent' },
       {
         code: 'totalBid',
@@ -447,7 +447,7 @@ const catalog: TableDef[] = [
     icon: 'disc',
     fields: [
       { ...projectLink },
-      { code: 'name', label: 'Reel', type: 'text' },
+      { code: 'name', label: 'Reel name', type: 'text' },
       { code: 'status', label: 'Status', type: 'status', validValues: ['rev', 'apr'] },
       { code: 'shotIds', label: 'Shots', type: 'multi-entity', linkTo: ['Shot'] },
     ],

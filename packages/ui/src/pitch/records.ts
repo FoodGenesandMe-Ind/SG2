@@ -52,6 +52,16 @@ export function nameKey(table: string) {
   return table === 'SubBid' ? 'category' : (tables.find((item) => item.code === table)?.nameField ?? 'name');
 }
 
+/** UI label for the field that holds a record's name ("Shot name", "Task name"), never the bare table word alone. */
+export function recordNameLabel(table: string) {
+  const def = tables.find((item) => item.code === table);
+  const key = nameKey(table);
+  const field = def?.fields.find((item) => item.code === key);
+  if (field?.label) return field.label;
+  const singular = (def?.label ?? table).replace(/s$/i, '');
+  return `${singular} name`;
+}
+
 export function recordName(table: string, record: AnyRecord): string {
   if (table === 'SubBid') {
     const bid = bids.find((item) => item.id === record.bidId);

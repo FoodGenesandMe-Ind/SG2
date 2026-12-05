@@ -24,7 +24,7 @@ import { PersonChip, personName } from './people';
 import { RecordPage, type RecordSpec } from './RecordPage';
 import { activitySpec, assetSpec, noteSpec, taskSpec, versionSpec } from './recordSpecs';
 import { useRecordNav, type RecordNav } from './recordNav';
-import { findRecord, idsOfValue, nameKey, recordById, recordName, recordsOf, tableIcon, tableLabel, type AnyRecord } from './records';
+import { findRecord, idsOfValue, nameKey, recordById, recordName, recordNameLabel, recordsOf, tableIcon, tableLabel, type AnyRecord } from './records';
 import { DetailTabs, HeaderButton } from './detailParts';
 import { MultiLinkCell } from './TableGrid';
 import { linkedNameList, viewsFor } from './tablePage';
@@ -140,7 +140,7 @@ export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: 
     defaultView: 'table',
     onOpen,
     columns: [
-      { key: '__name', label: label.replace(/s$/, ''), width: 'minmax(12rem, 1.4fr)', render: name, sortValue: (row) => recordName(table, row) },
+      { key: '__name', label: recordNameLabel(table), width: 'minmax(12rem, 1.4fr)', render: name, sortValue: (row) => recordName(table, row) },
       ...rest.map((field) => ({
         key: field.code,
         label: field.label,
