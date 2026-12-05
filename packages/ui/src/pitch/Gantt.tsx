@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { GroupLevel } from '@sgp/mock-data';
 import { AddFieldsButton, SortArrow, trackWidth, useColumnLayout } from './columns';
 import { Icon } from './Icon';
+import { useMenuFrame } from './menuFrame';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
 
 const DAY_MS = 86_400_000;
@@ -191,7 +193,9 @@ function LabelMenu({
   onRight: (key: string) => void;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  // Portaled to the body: the gantt scroll pane uses a transform, which would make fixed
+  // positioning relative to that pane and put the menu far from the click.
+  const { ref, frame } = useMenuFrame(x, y);
   useEffect(() => {
     const close = (event: MouseEvent | KeyboardEvent) => {
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
@@ -204,7 +208,7 @@ function LabelMenu({
       window.removeEventListener('mousedown', close);
       window.removeEventListener('keydown', close);
     };
-  }, [onClose]);
+  }, [onClose, ref]);
   const item = 'flex w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-row-hover';
   const section = (title: string, value: string, onChange: (key: string) => void) => (
     <>
@@ -224,19 +228,26 @@ function LabelMenu({
       ))}
     </>
   );
-  return (
+  return createPortal(
     <div
       ref={ref}
       role="menu"
       aria-label="Gantt display"
       className="fixed z-50 flex w-56 flex-col rounded-md border border-line-strong bg-surface-raised p-1 text-fg"
-      style={{ left: x, top: y, boxShadow: 'var(--sgp-shadow-overlay)' }}
+      style={{
+        left: frame.left,
+        top: frame.top,
+        maxHeight: frame.maxHeight,
+        overflowY: frame.maxHeight ? 'auto' : undefined,
+        boxShadow: 'var(--sgp-shadow-overlay)',
+      }}
     >
       <span className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Bar labels</span>
       {section('Left of bars', left, onLeft)}
       <div className="my-1 border-t border-line" />
       {section('Right of bars', right, onRight)}
-    </div>
+    </div>,
+    document.body,
   );
 }
 
