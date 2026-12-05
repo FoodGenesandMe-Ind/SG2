@@ -350,6 +350,26 @@ export function setFieldAccess(role: RoleDraft, tableCode: string, fieldCode: st
   return next;
 }
 
+/**
+ * Set or clear a field's row condition for one permission. When set, that permission column is turned on if it was off.
+ * `null` clears the condition and leaves access as it is.
+ */
+export function setFieldCondition(
+  role: RoleDraft,
+  tableCode: string,
+  fieldCode: string,
+  condition: FieldCondition | null,
+): RoleDraft {
+  if (!condition) return clearFieldCondition(role, tableCode, fieldCode);
+  let next = role;
+  const access = accessOf(role, tableCode, fieldCode);
+  if (!accessHas(access, condition.column)) {
+    next = setFieldAccess(role, tableCode, fieldCode, condition.column);
+  }
+  const tableConds = { ...(next.conditions?.[tableCode] ?? {}), [fieldCode]: condition };
+  return { ...next, conditions: { ...next.conditions, [tableCode]: tableConds } };
+}
+
 export function setConfigAccess(role: RoleDraft, itemId: string, column: AccessColumn): RoleDraft {
   const current = role.config[itemId] ?? HIDDEN;
   return { ...role, config: { ...role.config, [itemId]: toggleAccess(current, column) } };

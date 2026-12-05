@@ -45,17 +45,35 @@ export function formulaEligible(field: EffectiveField): boolean {
   return field.related?.field !== '' && ELIGIBLE.has(field.type);
 }
 
-export const FORMULA_EXAMPLES = [
-  'Examples:',
-  'cut_out - cut_in + 1',
-  'if cut_in > cut_out then cut_in else cut_out',
-  'task_name + " - " + link',
-  'Join text with + or &, as in Google Sheets. Text goes in double quotes.',
-  'Click into the formula, then click API names in the field list to add them. Open a link there to reach fields through it.',
-].join('\n');
-
 type Operator = '(' | ')' | '+' | '-' | '*' | '/' | '&' | ',' | '>' | '<' | '=' | '!=' | '>=' | '<=';
 type Keyword = 'if' | 'then' | 'and' | 'or' | 'else' | 'elseif';
+
+/** A short example for the tooltip on each operator, text function, or logic word. */
+const OPERATOR_EXAMPLE: Record<Operator, string> = {
+  '(': 'Group a piece: (cut_out - cut_in) + 1',
+  ')': 'Close a group: (cut_out - cut_in) + 1',
+  '+': 'Add or join: cut_out - cut_in + 1, or task_name + " - " + link',
+  '-': 'Subtract: cut_out - cut_in',
+  '*': 'Multiply: bid * 2',
+  '/': 'Divide: bid / 2',
+  '&': 'Join text: task_name & " - " & link',
+  ',': 'Separate values in a function: LEFT(task_name, 3)',
+  '>': 'Greater than: if cut_in > 1000 then "late" else "early"',
+  '<': 'Less than: if due < start then "wrong" else "ok"',
+  '=': 'Equal: if status = "Final" then 1 else 0',
+  '!=': 'Not equal: if status != "Final" then 1 else 0',
+  '>=': 'At least: if cut_in >= 1001 then "ok" else "early"',
+  '<=': 'At most: if due <= start then "wrong" else "ok"',
+};
+
+const KEYWORD_EXAMPLE: Record<Keyword, string> = {
+  if: 'if cut_in > 1000 then "late" else "early"',
+  then: 'if cut_in > 1000 then "late" else "early"',
+  and: 'if due > start and bid > 1 then 1 else 0',
+  or: 'if status = "Final" or status = "Approved" then 1 else 0',
+  else: 'if cut_in > 1000 then "late" else "early"',
+  elseif: 'if a then 1 elseif b then 2 else 3',
+};
 
 type Chip =
   | { id: string; kind: 'field'; code: string; name: string }
@@ -1011,6 +1029,7 @@ export function FormulaEditor({
               key={op}
               type="button"
               disabled={!canManage}
+              title={OPERATOR_EXAMPLE[op]}
               onMouseDown={(event) => event.preventDefault()}
               className="min-w-7 rounded-sm border border-line-strong px-1.5 font-mono text-xs hover:bg-row-hover disabled:opacity-40"
               style={height}
@@ -1044,6 +1063,7 @@ export function FormulaEditor({
               key={word}
               type="button"
               disabled={!canManage}
+              title={KEYWORD_EXAMPLE[word]}
               onMouseDown={(event) => event.preventDefault()}
               className="rounded-sm bg-accent-subtle px-1.5 font-mono text-xs text-fg hover:bg-row-hover disabled:opacity-40"
               style={height}

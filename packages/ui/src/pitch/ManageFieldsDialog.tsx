@@ -22,7 +22,7 @@ import { VIEW_ICON } from './tablePage';
 import { tableKind } from './tableKind';
 import { isShotView, withViewDisplay } from './viewDisplay';
 import { FieldViewDisplayOptions, type DisplayDefaults, type DisplayDraft } from './DisplayOptions';
-import { fieldSystemName, FORMULA_EXAMPLES, formulaEligible, FormulaEditor, formulaName } from './formulaEditor';
+import { fieldSystemName, formulaEligible, FormulaEditor, formulaName } from './formulaEditor';
 import { isNumberField } from './numberDisplay';
 import { fieldTypeLabel } from './fieldTypeLabel';
 import { hopChildren, hopLink, relatedField } from './relatedFields';
@@ -33,7 +33,18 @@ import { Icon } from './Icon';
 import { PaneResizeHandle, useThreePaneSplits } from './paneResize';
 import type { WrapByPlace, WrapPlace } from './wrap';
 import { AccessRow, MatrixLockHeader } from './accessMatrix';
-import { HIDDEN, accessOf, conditionOf, setFieldAccess, type RoleDraft } from './roles';
+import {
+  ACCESS_COLUMNS,
+  HIDDEN,
+  accessHas,
+  accessOf,
+  conditionOf,
+  setFieldAccess,
+  setFieldCondition,
+  type AccessColumn,
+  type FieldCondition,
+  type RoleDraft,
+} from './roles';
 import { useProjectRoles } from './roleStore';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -63,11 +74,6 @@ const LINK_TARGETS = tables
   .sort((a, b) => a.label.localeCompare(b.label));
 
 const tableName = (code: string) => tables.find((table) => table.code === code)?.label ?? code;
-
-function binaryFormula(left: string, op: 'add' | 'subtract' | 'multiply' | 'divide', right: string, rightKind: 'field' | 'number' | 'weeks'): Expr {
-  const rhs: Expr = rightKind === 'field' ? { field: right } : rightKind === 'weeks' ? { duration: { weeks: Number(right) || 0 } } : { value: Number(right) || 0 };
-  return { op, args: [{ field: left }, rhs] };
-}
 
 /** A field being edited. Status replacements ride along until the change is saved; they are not part of the schema. */
 export type DraftField = EffectiveField & {
@@ -518,11 +524,6 @@ export function ManageFieldsDialog({
   const displayOn = (item: FieldsSection) => views?.enabledViews.includes(item) && !(item === 'gantt' && ganttUnavailable);
   /** The table whose fields the open pane edits: Task when Data has Task selected, else the page's table. */
   const fieldTable = () => (dataSchemaTable === 'Task' && topTab === 'data' ? 'Task' : views?.queryTable);
-  /** Whether the table being edited has Cut in and Cut out, the starting formula of a new calculated field. */
-  const hasCutRange = () => {
-    const own = fieldTable() === 'Task' ? draftTaskFields : draftFields;
-    return own.some((field) => field.code === 'frameIn') && own.some((field) => field.code === 'frameOut');
-  };
   /** A field's access as set in its form, for every permission; saved at once with the field, like the field itself. */
   const applyAccess = (table: string, code: string, local: RoleDraft[], from = code) => {
     const apply = (roles: RoleDraft[]) =>
@@ -1022,7 +1023,6 @@ export function ManageFieldsDialog({
         disabledReason: canManage ? undefined : 'Changing who can see and edit fields needs permission to manage the schema',
       };
     };
-    const starterFormula = hasCutRange() ? binaryFormula('frameOut', 'subtract', 'frameIn', 'field') : undefined;
     const newFieldForm = (
       <CustomFieldEditor
         mode="create"
@@ -1035,7 +1035,6 @@ export function ManageFieldsDialog({
         onCreate={createField}
         projectId={projectId}
         ownerFields={schemaFields}
-        starterFormula={starterFormula}
         permissions={permissionsFor()}
         onFormulaPick={onFormulaPick}
       />
@@ -1079,7 +1078,6 @@ export function ManageFieldsDialog({
             onFormula={onFormula}
             onFormulaPick={onFormulaPick}
             savedQuery={queryDrafts[schemaField.code]}
-            starterFormula={starterFormula}
             permissions={permissionsFor()}
             onAccess={(local) => {
               const table = permissionsFor()?.table;
@@ -1089,7 +1087,7 @@ export function ManageFieldsDialog({
         ) : (
           <>
             <FieldHeading table={configuringTasks ? 'Task' : undefined} field={schemaField} noun={configuringTasks ? 'task' : noun} />
-            <ConfigurationSection info={schemaField.type === 'calculated' ? FORMULA_EXAMPLES : undefined}>
+            <ConfigurationSection>
               <FieldConfig
                 key={`${configuringTasks ? 'task' : 'page'}:${schemaField.code}`}
                 heading={false}
@@ -2502,7 +2500,6 @@ function CustomFieldEditor({
   usage,
   projectId = null,
   ownerFields = [],
-  starterFormula,
   permissions,
   onAccess,
   onFormulaPick,
@@ -2537,8 +2534,6 @@ function CustomFieldEditor({
   projectId?: string | null;
   /** Fields of the table this field is on, for a formula or a query that reads This record. */
   ownerFields?: EffectiveField[];
-  /** Where a new calculated formula starts, when the table has a natural one. */
-  starterFormula?: Expr;
   /** Who can see and change the field, for each permission. Absent: a note says where it is set. */
   permissions?: { table: string; tableLabel: string; roles: RoleDraft[]; disabledReason?: string };
   /** Update field: this field's access, as set in the form. */
@@ -2561,7 +2556,7 @@ function CustomFieldEditor({
   const [unique, setUnique] = useState(field.unique);
   const [queryDraft, setQueryDraft] = useState<QueryDraft>(startQuery);
   const [queryBase, setQueryBase] = useState(() => JSON.stringify(startQuery()));
-  const formulaBase = type === field.type && field.formula ? field.formula : starterFormula;
+  const formulaBase = type === field.type ? field.formula : undefined;
   const [formulaDraft, setFormulaDraft] = useState<{ formula: Expr | null; note: string | null }>({
     formula: formulaBase ?? null,
     note: formulaBase ? null : 'Write its formula first.',
@@ -2884,7 +2879,7 @@ function CustomFieldEditor({
         )}
       </div>
       {hasConfig && (
-        <ConfigurationSection info={type === 'calculated' ? FORMULA_EXAMPLES : undefined}>
+        <ConfigurationSection>
           {type === 'text' && (
             <UniqueOptions unique={unique} disabled={false} onChange={(project, global) => setUnique(global ? 'table' : project ? 'project' : undefined)} />
           )}
@@ -2910,6 +2905,7 @@ function CustomFieldEditor({
       {permissions ? (
         <FieldPermissions
           field={shownField}
+          fields={ownerFields}
           table={permissions.table}
           tableLabel={permissions.tableLabel}
           roles={roles}
@@ -2965,17 +2961,10 @@ function CustomFieldEditor({
 }
 
 /** Settings that apply to the field everywhere, in every view and page. */
-function ConfigurationSection({ children, info }: { children: ReactNode; info?: string }) {
+function ConfigurationSection({ children }: { children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3 border-t border-line pt-4" aria-label="Configuration">
-      <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">
-        Configuration
-        {info && (
-          <span title={info} aria-label={info} role="img" className="flex cursor-help normal-case">
-            <Icon name="info" size={12} />
-          </span>
-        )}
-      </h4>
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Configuration</h4>
       {children}
     </section>
   );
@@ -3101,7 +3090,7 @@ function FieldConfig({
         <p className="text-sm text-fg-muted">Nothing else to configure for this type of field.</p>
       )}
       {permissions && field.code !== 'locked' ? (
-        <FieldPermissions field={field} {...permissions} />
+        <FieldPermissions field={field} fields={fields} {...permissions} />
       ) : (
         <p className="text-sm text-fg-muted">Who can see and edit {field.label} is set in Page &gt; Configure &gt; Database, or on the Permissions page.</p>
       )}
@@ -3156,9 +3145,147 @@ function ProjectLinkTables({ field, canManage, onChange }: { field: EffectiveFie
   );
 }
 
+/** Fields a permission condition can test: people and checkboxes, matching how conditions are checked on records. */
+function conditionFields(fields: EffectiveField[]): EffectiveField[] {
+  return fields.filter((item) => !item.related && (item.type === 'user' || item.type === 'checkbox'));
+}
+
+function conditionWhen(field: EffectiveField, flag: 'true' | 'false' = 'true'): string {
+  if (field.type === 'user') return `'${field.label}' is the current user`;
+  return `'${field.label}' is ${flag}`;
+}
+
+function conditionSummary(column: AccessColumn, when: string): string {
+  const label = ACCESS_COLUMNS.find((item) => item.column === column)?.label ?? column;
+  return `${label} only when ${when}`;
+}
+
+/** Draft a condition for one permission: which access column, which field, and when. */
+function FieldConditionEditor({
+  fieldName,
+  fields,
+  access,
+  condition,
+  onKeep,
+  onClear,
+  onCancel,
+}: {
+  fieldName: string;
+  fields: EffectiveField[];
+  access: ReturnType<typeof accessOf>;
+  condition?: FieldCondition;
+  onKeep: (condition: FieldCondition) => void;
+  onClear?: () => void;
+  onCancel: () => void;
+}) {
+  const candidates = conditionFields(fields);
+  const columnChoices = ACCESS_COLUMNS.filter((item) => item.column !== 'hidden');
+  const startColumn =
+    (condition && columnChoices.some((item) => item.column === condition.column) ? condition.column : undefined) ??
+    (columnChoices.find((item) => accessHas(access, item.column))?.column ?? 'edit');
+  const startField =
+    candidates.find((item) => condition?.when.includes(`'${item.label}'`)) ?? candidates.find((item) => item.type === 'user') ?? candidates[0];
+  const startFlag: 'true' | 'false' = condition?.when.endsWith(" is false") ? 'false' : 'true';
+  const [column, setColumn] = useState<AccessColumn>(startColumn);
+  const [fieldCode, setFieldCode] = useState(startField?.code ?? '');
+  const [flag, setFlag] = useState<'true' | 'false'>(startFlag);
+  const picked = candidates.find((item) => item.code === fieldCode) ?? startField;
+  const when = picked ? conditionWhen(picked, picked.type === 'checkbox' ? flag : 'true') : '';
+  const ready = !!picked && !!when;
+  const control =
+    'rounded-md border border-line-strong bg-surface px-2 text-sm text-fg outline-none focus-visible:border-accent';
+  if (candidates.length === 0) {
+    return (
+      <div className="flex flex-col gap-2 border-t border-line bg-surface-sunken px-3 py-2" data-leave-ask>
+        <p className="text-sm text-fg-muted">
+          This table has no person or checkbox field to base a condition on. Add one, then come back.
+        </p>
+        <button type="button" className="self-start text-xs text-accent hover:underline" onClick={onCancel}>
+          Close
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2 border-t border-line bg-surface-sunken px-3 py-2" data-leave-ask role="group" aria-label={`Condition for ${fieldName}`}>
+      <p className="text-xs text-fg-subtle">
+        Limit this permission so it applies only when a field on the record meets a rule. The same conditions the Permissions page
+        uses.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-28 flex-col gap-1 text-xs text-fg-muted">
+          Applies to
+          <select className={control} style={height} value={column} aria-label="Permission the condition applies to" onChange={(event) => setColumn(event.target.value as AccessColumn)}>
+            {columnChoices.map((item) => (
+              <option key={item.column} value={item.column}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-w-36 flex-1 flex-col gap-1 text-xs text-fg-muted">
+          When
+          <select
+            className={control}
+            style={height}
+            value={fieldCode}
+            aria-label="Field the condition tests"
+            onChange={(event) => setFieldCode(event.target.value)}
+          >
+            {candidates.map((item) => (
+              <option key={item.code} value={item.code}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {picked?.type === 'checkbox' ? (
+          <label className="flex min-w-24 flex-col gap-1 text-xs text-fg-muted">
+            Is
+            <select className={control} style={height} value={flag} aria-label="Checkbox value" onChange={(event) => setFlag(event.target.value as 'true' | 'false')}>
+              <option value="true">true</option>
+              <option value="false">false</option>
+            </select>
+          </label>
+        ) : (
+          <span className="pb-1.5 text-sm text-fg-muted">is the current user</span>
+        )}
+      </div>
+      {ready && <p className="font-mono text-xs text-fg-subtle">{conditionSummary(column, when)}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+          style={height}
+          disabled={!ready}
+          title={ready ? `Keep this condition for ${fieldName}` : 'Pick a field for the condition first'}
+          onClick={() => ready && onKeep({ column, when, summary: conditionSummary(column, when) })}
+        >
+          Keep condition
+        </button>
+        {condition && onClear && (
+          <button
+            type="button"
+            className="rounded-md border border-line-strong px-3 text-sm text-danger hover:bg-row-hover"
+            style={height}
+            title={`Remove the condition. ${fieldName} keeps its access ticks.`}
+            onClick={onClear}
+          >
+            Clear condition
+          </button>
+        )}
+        <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title="Leave the condition as it was" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Who can see and change one field, by project permission: the same matrix as the Permissions page, one row per permission. */
 function FieldPermissions({
   field,
+  fields = [],
   table,
   tableLabel,
   roles,
@@ -3167,6 +3294,8 @@ function FieldPermissions({
   savedWhen,
 }: {
   field: EffectiveField;
+  /** Fields of the table, for building a condition. */
+  fields?: EffectiveField[];
   /** System code of the field's table, as the Permissions page keys it ("Shot", "Task"). */
   table: string;
   tableLabel: string;
@@ -3176,25 +3305,74 @@ function FieldPermissions({
   /** When the settings are saved. Absent: with the dialog. */
   savedWhen?: string;
 }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const fieldName = field.label || 'this field';
   return (
-    <section className="flex flex-col gap-2" aria-label={`Permissions for ${field.label}`}>
+    <section className="flex flex-col gap-2" aria-label={`Permissions for ${fieldName}`}>
       <h4 className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Permissions</h4>
       <p className="text-xs text-fg-subtle">
-        Who can see and change {field.label} on {tableLabel}, for each project permission. Saved {savedWhen ?? 'with this dialog'}; the same
-        settings as the Permissions page.
+        Who can see and change {fieldName} on {tableLabel}, for each project permission. Add a condition to limit a
+        permission to records that meet a rule. Saved {savedWhen ?? 'with this dialog'}; the same settings as the Permissions
+        page.
       </p>
-      <div className="overflow-hidden rounded-md border border-line" role="table" aria-label={`${field.label} access by permission`}>
+      <div className="overflow-hidden rounded-md border border-line" role="table" aria-label={`${fieldName} access by permission`}>
         <MatrixLockHeader permissionName="Permission" />
-        {roles.map((role) => (
-          <AccessRow
-            key={role.id}
-            rowLabel={role.name}
-            access={accessOf(role, table, field.code)}
-            condition={conditionOf(role, table, field.code)}
-            disabledReason={disabledReason}
-            onToggle={(column) => onChange(setFieldAccess(role, table, field.code, column))}
-          />
-        ))}
+        {roles.map((role) => {
+          const access = accessOf(role, table, field.code);
+          const condition = conditionOf(role, table, field.code);
+          const open = editing === role.id;
+          const linkLabel = condition ? 'Add / change condition' : 'Add condition';
+          return (
+            <div key={role.id} className="border-b border-line last:border-b-0">
+              <div className="flex items-center gap-1 pr-2">
+                <div className="min-w-0 flex-1">
+                  <AccessRow
+                    rowLabel={role.name}
+                    access={access}
+                    condition={condition}
+                    disabledReason={disabledReason}
+                    onToggle={(column) => onChange(setFieldAccess(role, table, field.code, column))}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className={`shrink-0 text-xs whitespace-nowrap ${disabledReason ? 'cursor-default text-fg-subtle opacity-60' : 'text-accent hover:underline'}`}
+                  disabled={!!disabledReason}
+                  title={
+                    disabledReason ??
+                    (condition
+                      ? `${condition.summary}. Click to change or clear it.`
+                      : `Limit ${role.name}'s access to ${fieldName} with a condition`)
+                  }
+                  onClick={() => setEditing(open ? null : role.id)}
+                >
+                  {linkLabel}
+                </button>
+              </div>
+              {open && !disabledReason && (
+                <FieldConditionEditor
+                  fieldName={fieldName}
+                  fields={fields}
+                  access={access}
+                  condition={condition}
+                  onKeep={(next) => {
+                    onChange(setFieldCondition(role, table, field.code, next));
+                    setEditing(null);
+                  }}
+                  onClear={
+                    condition
+                      ? () => {
+                          onChange(setFieldCondition(role, table, field.code, null));
+                          setEditing(null);
+                        }
+                      : undefined
+                  }
+                  onCancel={() => setEditing(null)}
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
