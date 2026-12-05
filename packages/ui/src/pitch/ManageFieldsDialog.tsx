@@ -574,23 +574,34 @@ export function ManageFieldsDialog({
     setCreating(null);
   };
 
+  /** Deleting a field saves at once, like Create field and Update field; the dialog's other unsaved changes stay pending. */
   const removeField = (code: string) => {
+    const without = (codes: string[]) => codes.filter((item) => item !== code);
     if (dataSchemaTable === 'Task' && topTab === 'data') {
       setDraftTaskFields((all) => all.filter((item) => item.code !== code));
+      persistTaskFields(savedTaskFields.filter((item) => item.code !== code));
       setTaskSelected((current) => (current === code ? undefined : current));
+      setView((current) => ({ ganttShown: without(current.ganttShown) }));
+      if (saved.views) persistFields(saved.fields, saved.shown, { ...saved.views, ganttShown: without(saved.views.ganttShown) });
       return;
     }
+    const places = (current: ViewFields): Partial<ViewFields> => ({
+      cardHeader: without(current.cardHeader),
+      cardBody: without(current.cardBody),
+      thumbInside: without(current.thumbInside),
+      thumbBelow: without(current.thumbBelow),
+      kanbanHeader: without(current.kanbanHeader),
+      kanbanBody: without(current.kanbanBody),
+    });
     setDraftFields((all) => all.filter((item) => item.code !== code));
-    setVisible((current) => current.filter((item) => item !== code));
+    setVisible(without);
     setSelected((current) => (current === code ? undefined : current));
-    setView((current) => ({
-      cardHeader: current.cardHeader.filter((item) => item !== code),
-      cardBody: current.cardBody.filter((item) => item !== code),
-      thumbInside: current.thumbInside.filter((item) => item !== code),
-      thumbBelow: current.thumbBelow.filter((item) => item !== code),
-      kanbanHeader: current.kanbanHeader.filter((item) => item !== code),
-      kanbanBody: current.kanbanBody.filter((item) => item !== code),
-    }));
+    setView(places);
+    persistFields(
+      saved.fields.filter((item) => item.code !== code),
+      without(saved.shown),
+      saved.views ? { ...saved.views, ...places(saved.views) } : saved.views,
+    );
   };
   type PlaceKey = 'cardHeader' | 'cardBody' | 'thumbInside' | 'thumbBelow' | 'kanbanHeader' | 'kanbanBody';
   /**
@@ -3198,7 +3209,7 @@ function DeleteField({ label, hasData, onDelete }: { label: string; hasData: boo
     <div className="flex basis-full flex-col gap-2 rounded-md border border-danger p-3">
       <p className="text-sm">{label} has values on records. Deleting this field removes those values.</p>
       <div className="flex gap-2">
-        <button className="rounded-md bg-danger px-3 text-sm font-medium text-fg-inverse hover:opacity-90" style={height} title={`Delete ${label} and every value in it when you save`} onClick={onDelete}>
+        <button className="rounded-md bg-danger px-3 text-sm font-medium text-fg-inverse hover:opacity-90" style={height} title={`Delete ${label} and every value in it now. This cannot be undone.`} onClick={onDelete}>
           Delete and drop the data
         </button>
         <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title={`Keep ${label} and its values`} onClick={() => setConfirming(false)}>
