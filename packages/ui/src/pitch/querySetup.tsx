@@ -10,9 +10,10 @@ import {
 } from '@sgp/mock-data';
 import { useState, type ReactNode } from 'react';
 import { FilterGroupsEditor, filterComplete } from './filterEditor';
+import { mentionsThisRecord } from './filterMatch';
 import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
-import { fieldsFor, queryableTableCodes, queryFromTab, summaryKinds, thisRecordLabel } from './queryEngine';
+import { fieldsFor, linkBack, queryableTableCodes, queryFromTab, summaryKinds, thisRecordLabel } from './queryEngine';
 import { relatedField } from './relatedFields';
 import { isChoiceField } from './StatusPill';
 
@@ -78,7 +79,7 @@ export function queryDraftHint(draft: QueryDraft | null, projectId: string | nul
   if (draft.result === 'one_record') {
     if (!draft.sortField) return 'Pick the field that decides which record is first.';
     if (!draft.sortDirection) return 'Pick ascending or descending.';
-    if (!draft.showField) return 'Pick which field of that record to show.';
+    // Absent showField means the record's name — that is a complete choice.
   }
   return '';
 }
@@ -412,16 +413,20 @@ export function QuerySetup({
             value={draft.table}
             aria-label="Records from"
             title={draft.table ? `This field reads ${resolveTableConfig(draft.table, projectId)?.label ?? draft.table}.` : 'Pick the table this field reads records from.'}
-            onChange={(event) =>
+            onChange={(event) => {
+              const nextTable = event.target.value;
+              const back = nextTable ? linkBack(ownerTable, nextTable, projectId) : null;
               onChange(
                 clearShow({
                   path: 'scratch',
-                  table: event.target.value,
-                  filterGroups: event.target.value ? [blankGroup()] : [],
+                  table: nextTable,
+                  filterGroups: nextTable
+                    ? [{ id: `fg-new-${Date.now()}`, match: 'all', filters: back ? [back] : [{ field: '', op: 'is' }] }]
+                    : [],
                   groupMatch: 'all',
                 }),
-              )
-            }
+              );
+            }}
           >
             <option value="">Pick a table…</option>
             {queryableTableCodes().map((code) => (
@@ -444,6 +449,11 @@ export function QuerySetup({
             guided={draft.path === 'scratch'}
             onChange={(nextGroups) => set({ filterGroups: nextGroups.groups, groupMatch: nextGroups.groupMatch })}
           />
+          {filtersReady(draft) && !mentionsThisRecord(draft.filterGroups) && (
+            <p className="mt-2 text-sm text-fg-muted" role="status">
+              This shows the same result on every row. Add a filter for This {who} so each row reads its own records.
+            </p>
+          )}
         </Step>
       )}
 
@@ -573,11 +583,15 @@ export function QuerySetup({
             fields={linked}
             projectId={projectId}
             value={draft.showField ?? ''}
-            placeholder="Pick a field…"
+            placeholder="Name (default)"
             ariaLabel="Field of the one record"
             className={`${control} w-full`}
-            title={draft.showField ? 'The field of that record the cell shows.' : 'Pick which field of that record the cell shows.'}
-            onChange={(code) => set({ showField: code })}
+            title={
+              draft.showField
+                ? 'The field of that record the cell shows. Clear to show the record name.'
+                : 'Optional. Leave as Name to show the record name, or pick another field.'
+            }
+            onChange={(code) => set({ showField: code || undefined })}
           />
         </Step>
       )}

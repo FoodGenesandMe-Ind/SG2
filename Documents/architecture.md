@@ -189,7 +189,7 @@ A metadata catalog describes each company's world:
 
 ### 4.2.1 Table types
 
-Every table has a type, set by traits that can differ per template and project (see Expectations_Fundamentals.md, item 15). The type decides which designs, views, and groupings apply.
+Every table has a type, set by traits that can differ per template and project (see [Expectations_Fundamentals.md](Expectations_Fundamentals.md), item 15). The type decides which designs, views, and groupings apply.
 
 | Type                              | Traits                                            | Examples                                 | What it unlocks                                                         |
 | --------------------------------- | ------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------- |

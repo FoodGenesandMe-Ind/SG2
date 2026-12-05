@@ -171,7 +171,7 @@ export interface DetailTabDef {
 }
 
 /**
- * Table types (see Expectations_Fundamentals.md, item 15). Tasks is its own type; other tables can carry tasks.
+ * Table types (see Documents/Expectations_Fundamentals.md, item 15). Tasks is its own type; other tables can carry tasks.
  */
 export interface TableTraits {
   /** The Tasks table itself: its gantt shows these records, with dependencies and to-do lists. */
