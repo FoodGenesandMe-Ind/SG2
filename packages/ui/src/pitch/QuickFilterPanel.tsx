@@ -123,7 +123,7 @@ function SectionBlock({
   pillStyle: PillStyle;
   onChange: (next: QuickFilterState) => void;
 }) {
-  const code = section.field.code;
+  const code = section.field.api_name;
   if (section.kind === 'search') {
     const value = state.searches[code] ?? '';
     return (
@@ -305,7 +305,7 @@ export function QuickFilterPanel({
           <>
             {[...primary, ...visibleExtra].map((section) => (
               <SectionBlock
-                key={section.field.code}
+                key={section.field.api_name}
                 section={section}
                 state={state}
                 pillStyle={pillStyle}

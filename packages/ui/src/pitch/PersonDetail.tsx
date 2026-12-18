@@ -1,5 +1,6 @@
 import {
   events,
+  noteAddressesPerson,
   notes,
   people,
   projects,
@@ -18,15 +19,12 @@ import { Avatar } from './people';
 import { RecordPage, type RecordSpec } from './RecordPage';
 import { activitySpec, noteSpec, taskSpec } from './recordSpecs';
 import {
-  COMPANY_ASSIGNMENTS,
-  COMPANY_ROLES,
-  MEMBERSHIPS,
-  PROJECT_ROLES,
   projectName,
   type CompanyAssignment,
   type Membership,
   type RoleDraft,
 } from './roles';
+import { getCompanyAssignments, getCompanyRoles, getMemberships, getProjectRoles, getSessionProjects } from './roleStore';
 import { formatDate, viewsFor } from './tablePage';
 import { DetailTabs, HeaderButton } from './detailParts';
 
@@ -46,12 +44,12 @@ export interface PersonViewContext {
   /**
    * Ordered peers to cycle; wrap when more than one.
    * For a project permission this is every assignment row under that permission
-   * (same order as Users by project), so the same person can appear more than once.
+   * (same order as People by project), so the same person can appear more than once.
    */
   peerIds: string[];
   /** Index into peerIds for the open slot (needed when the same person appears twice). */
   peerIndex: number;
-  tab: 'project' | 'company' | 'users';
+  tab: 'project' | 'company' | 'people' | 'apiUsers';
   permissionId?: string;
   permissionName?: string;
 }
@@ -77,19 +75,19 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function userData(personId: string) {
-  const personTasks = tasks.filter((task) => task.assigneeId === personId);
+  const personTasks = tasks.filter((task) => task.assigned_to === personId);
   const taskIds = new Set(personTasks.map((task) => task.id));
-  const personNotes = notes.filter((note) => note.authorId === personId || note.toId === personId);
-  const threads = personNotes.filter((note) => !note.parentNoteId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const activity = events.filter((event) => event.userId === personId).sort((a, b) => b.id - a.id);
+  const personNotes = notes.filter((note) => note.author === personId || noteAddressesPerson(note, personId));
+  const threads = personNotes.filter((note) => !note.reply_to).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const activity = events.filter((event) => event.who === personId).sort((a, b) => b.id - a.id);
   const timecards: TimecardRow[] = personTasks
-    .filter((task) => task.loggedDays > 0)
+    .filter((task) => task.logged_days > 0)
     .map((task) => ({
       id: `tc-${task.id}`,
-      date: task.dueDate,
-      projectId: task.projectId,
+      date: task.due_date,
+      projectId: task.project,
       taskName: task.name,
-      hours: Math.round(task.loggedDays * 8 * 10) / 10,
+      hours: Math.round(task.logged_days * 8 * 10) / 10,
       status: task.status === 'apr' ? 'approved' : task.status === 'ip' ? 'submitted' : 'draft',
     }));
   return { personTasks, threads, activity, timecards, taskIds };
@@ -148,12 +146,12 @@ function timecardSpec(rows: TimecardRow[]): RecordSpec<TimecardRow> {
     },
     group: {
       fields: [
-        { code: 'projectId', label: 'Project' },
-        { code: 'status', label: 'Status' },
-        { code: 'date', label: 'Date' },
+        { api_name: 'project', label: 'Project' },
+        { api_name: 'status', label: 'Status' },
+        { api_name: 'date', label: 'Date' },
       ],
       value: (row, field) => {
-        if (field === 'projectId') {
+        if (field === 'project') {
           const name = projectName(row.projectId);
           return { key: row.projectId, label: name, detail: '', sort: name };
         }
@@ -173,23 +171,24 @@ export function resolveUserPermissions(
     companyRoles?: RoleDraft[];
   },
 ): { companyPermission: string; projectPermissions: UserProjectPermission[] } {
-  const memberships = opts?.memberships ?? MEMBERSHIPS;
-  const companyAssignments = opts?.companyAssignments ?? COMPANY_ASSIGNMENTS;
-  const projectRoles = opts?.projectRoles ?? PROJECT_ROLES;
-  const companyRoles = opts?.companyRoles ?? COMPANY_ROLES;
+  const memberships = opts?.memberships ?? getMemberships();
+  const companyAssignments = opts?.companyAssignments ?? getCompanyAssignments();
+  const projectRoles = opts?.projectRoles ?? getProjectRoles();
+  const companyRoles = opts?.companyRoles ?? getCompanyRoles();
   const companyRoleId = companyAssignments.find((item) => item.personId === personId)?.roleId;
   const companyPermission = companyRoles.find((role) => role.id === companyRoleId)?.name ?? 'Default';
   const projectPermissions = memberships
     .filter((item) => item.personId === personId)
     .map((item) => ({
       projectId: item.projectId,
-      projectName: projects.find((project) => project.id === item.projectId)?.name ?? item.projectId,
+      projectName:
+        [...projects, ...getSessionProjects()].find((project) => project.id === item.projectId)?.name ?? item.projectId,
       permissionName: projectRoles.find((role) => role.id === item.roleId)?.name ?? item.roleId,
     }));
   return { companyPermission, projectPermissions };
 }
 
-export function UserDetail({
+export function PersonDetail({
   personId,
   breadcrumbs,
   peerIds,
@@ -202,6 +201,8 @@ export function UserDetail({
   companyAssignments,
   projectRoles,
   companyRoles,
+  /** Home is the current person's page from the left nav (no peer cycling). */
+  home = false,
 }: {
   personId: string;
   breadcrumbs: UserBreadcrumb[];
@@ -209,14 +210,15 @@ export function UserDetail({
   peerIds: string[];
   /** Which slot in peerIds is open (same person may appear more than once). */
   peerIndex: number;
-  onBack: () => void;
-  onNavigate: (personId: string, peerIndex: number) => void;
+  onBack?: () => void;
+  onNavigate?: (personId: string, peerIndex: number) => void;
   direction?: Direction;
   statusDisplay?: StatusDisplay;
   memberships?: Membership[];
   companyAssignments?: CompanyAssignment[];
   projectRoles?: RoleDraft[];
   companyRoles?: RoleDraft[];
+  home?: boolean;
 }) {
   const person = people.find((item) => item.id === personId);
   const data = userData(personId);
@@ -226,41 +228,59 @@ export function UserDetail({
     projectRoles,
     companyRoles,
   });
-  const [tab, setTab] = useState<UserTab>('activity');
+  const [tab, setTab] = useState<UserTab>(home ? 'notes' : 'activity');
   const [groupings, setGroupings] = useState<Partial<Record<UserTab, GroupLevel[]>>>({});
   const groupingFor = (id: UserTab) => groupings[id] ?? [];
   const setGroupingFor = (id: UserTab) => (levels: GroupLevel[]) => setGroupings((all) => ({ ...all, [id]: levels }));
   const peers = peerIds.length ? peerIds : [personId];
   const peerCount = peers.length;
   const peerIndex = Math.min(Math.max(0, peerIndexProp), Math.max(0, peerCount - 1));
-  const canCycle = peerCount > 1;
+  const canCycle = !home && peerCount > 1;
   const cycle = (delta: number) => {
-    if (!canCycle) return;
+    if (!canCycle || !onNavigate) return;
     const next = (peerIndex + delta + peerCount) % peerCount;
     onNavigate(peers[next]!, next);
   };
   const ctx = { direction, statusDisplay, fieldsOf: useContext(ProjectFieldsContext) };
 
-  const tabs: Array<{ id: UserTab; label: string; count?: number }> = [
-    { id: 'activity', label: 'Activity', count: data.activity.length },
-    { id: 'tasks', label: 'Tasks', count: data.personTasks.filter((task) => !task.parentTaskId).length },
-    { id: 'notes', label: 'Notes', count: data.threads.length },
-    { id: 'timecards', label: 'Timecards', count: data.timecards.length },
-  ];
+  const tabs: Array<{ id: UserTab; label: string; count?: number }> = home
+    ? [
+        { id: 'notes', label: 'Notes', count: data.threads.length },
+        { id: 'tasks', label: 'Tasks', count: data.personTasks.filter((task) => !task.parent_task).length },
+        { id: 'timecards', label: 'Timecards', count: data.timecards.length },
+        { id: 'activity', label: 'Activity', count: data.activity.length },
+      ]
+    : [
+        { id: 'activity', label: 'Activity', count: data.activity.length },
+        { id: 'tasks', label: 'Tasks', count: data.personTasks.filter((task) => !task.parent_task).length },
+        { id: 'notes', label: 'Notes', count: data.threads.length },
+        { id: 'timecards', label: 'Timecards', count: data.timecards.length },
+      ];
 
   if (!person) {
     return (
       <div className="flex flex-1 flex-col gap-3 p-4">
-        <p className="text-sm text-fg-muted">User not found.</p>
-        <button type="button" className="text-sm text-accent hover:underline" title="Back to Permissions" onClick={onBack}>
-          Back to Permissions
-        </button>
+        <p className="text-sm text-fg-muted">{home ? 'Home is unavailable.' : 'User not found.'}</p>
+        {onBack && (
+          <button
+            type="button"
+            className="text-sm text-accent hover:underline"
+            title={home ? 'Go back' : 'Back to Permissions'}
+            onClick={onBack}
+          >
+            {home ? 'Go back' : 'Back to Permissions'}
+          </button>
+        )}
       </div>
     );
   }
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface" role="region" aria-label={`${person.name} detail`}>
+    <div
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
+      role="region"
+      aria-label={home ? 'Home' : `${person.name} detail`}
+    >
       <div className="flex shrink-0 flex-col gap-3 border-b border-line px-4 pt-3">
         <Breadcrumbs crumbs={breadcrumbs} />
 
@@ -270,41 +290,47 @@ export function UserDetail({
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40"
-                aria-label="Previous user in this selection"
-                title={
-                  canCycle
-                    ? `Previous user in this selection (${peerIndex + 1} of ${peerCount}). Continues from the end.`
-                    : 'Previous user is unavailable: this selection has only one user.'
-                }
-                disabled={!canCycle}
-                onClick={() => cycle(-1)}
-              >
-                <Icon name="chevron-left" />
-              </button>
+              {!home && (
+                <button
+                  type="button"
+                  className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40"
+                  aria-label="Previous user in this selection"
+                  title={
+                    canCycle
+                      ? `Previous user in this selection (${peerIndex + 1} of ${peerCount}). Continues from the end.`
+                      : 'Previous user is unavailable: this selection has only one user.'
+                  }
+                  disabled={!canCycle}
+                  onClick={() => cycle(-1)}
+                >
+                  <Icon name="chevron-left" />
+                </button>
+              )}
               <h1 className="text-2xl font-semibold">{person.name}</h1>
-              <button
-                type="button"
-                className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40"
-                aria-label="Next user in this selection"
-                title={
-                  canCycle
-                    ? `Next user in this selection (${peerIndex + 1} of ${peerCount}). Continues from the start.`
-                    : 'Next user is unavailable: this selection has only one user.'
-                }
-                disabled={!canCycle}
-                onClick={() => cycle(1)}
-              >
-                <Icon name="chevron-right" />
-              </button>
-              <span
-                className="text-sm text-fg-muted tabular-nums"
-                title={`${peerIndex + 1} of ${peerCount} in this selection`}
-              >
-                {peerIndex + 1} of {peerCount}
-              </span>
+              {!home && (
+                <>
+                  <button
+                    type="button"
+                    className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40"
+                    aria-label="Next user in this selection"
+                    title={
+                      canCycle
+                        ? `Next user in this selection (${peerIndex + 1} of ${peerCount}). Continues from the start.`
+                        : 'Next user is unavailable: this selection has only one user.'
+                    }
+                    disabled={!canCycle}
+                    onClick={() => cycle(1)}
+                  >
+                    <Icon name="chevron-right" />
+                  </button>
+                  <span
+                    className="text-sm text-fg-muted tabular-nums"
+                    title={`${peerIndex + 1} of ${peerCount} in this selection`}
+                  >
+                    {peerIndex + 1} of {peerCount}
+                  </span>
+                </>
+              )}
               <span className="ml-auto flex items-center gap-2">
                 <HeaderButton icon="mail">Email</HeaderButton>
                 <HeaderButton icon="bell">Follow</HeaderButton>
@@ -313,8 +339,8 @@ export function UserDetail({
             <div className="text-sm text-fg-muted">{person.email}</div>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 lg:grid-cols-4">
               <Field label="Day rate">
-                {person.dayRate != null ? (
-                  <span className="font-mono text-sm tabular-nums">${person.dayRate}</span>
+                {person.day_rate != null ? (
+                  <span className="font-mono text-sm tabular-nums">${person.day_rate}</span>
                 ) : (
                   <span className="text-fg-subtle">—</span>
                 )}

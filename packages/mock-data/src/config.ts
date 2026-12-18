@@ -1,8 +1,8 @@
-import { changeDecisions, fieldConfigLayers, permissionSets, statusValues, templates } from './company';
+import { changeDecisions, fieldConfigLayers, permissions, statusValues, templates } from './company';
 import { folders, pages, tablePlacements } from './pages';
 import { people } from './people';
 import { projects } from './project';
-import { tables } from './schema';
+import { tableHasProject, tables } from './schema';
 import type {
   ChangeDecision,
   FieldConfigLayer,
@@ -14,20 +14,25 @@ import type {
   PageQuery,
   PageScope,
   Project,
+  ProjectSource,
   TableDef,
   TableTraits,
   Template,
 } from './types';
 
 // ---------------------------------------------------------------------------
-// Layered configuration: field definition -> source configuration at creation
-// -> the project's own changes -> accepted incoming changes
-// (the permission layer is applied on top by the server and can only restrict)
+// Company field and table configuration. Position 7: schema lives at Company.
+// Template and project layers remain for the template-branch mock; they do not
+// change the resolved table or field. Display (pages, views, columns) is
+// per project. The permission layer is applied on top by the server and can
+// only restrict.
 // ---------------------------------------------------------------------------
 
 export interface EffectiveField extends FieldDef {
   hidden: boolean;
-  /** Link fields a layer narrowed: every table the field can link to, of which `linkTo` is this project's choice. */
+  /** Status fields: the statuses Company shows, in order. `validValues` is what the project shows. */
+  companyValues?: string[];
+  /** Link fields that can point at more than one table: every table the field may link to. `linkTo` is the Company choice. */
   linkToAll?: string[];
   /**
    * A field reached through one or more links (Sequence > Project > Name). Read-only on this page.
@@ -53,77 +58,59 @@ export interface EffectiveTable extends Omit<TableDef, 'fields' | 'traits'> {
   fields: EffectiveField[];
 }
 
-function byVersion(a: FieldConfigLayer, b: FieldConfigLayer) {
-  return (a.version ?? 1) - (b.version ?? 1);
-}
-
-function templateLayers(templateId: string, upToVersion: number): FieldConfigLayer[] {
-  return fieldConfigLayers
-    .filter((l) => l.layer === 'template' && l.targetId === templateId && (l.version ?? 1) <= upToVersion)
-    .sort(byVersion);
+/** The API name a shipped field keeps, taken from the label it shipped with. */
+export function apiNameFromLabel(field: { api_name: string; label: string }): string {
+  const base = field.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'field';
+  if ((field.api_name === 'code' || field.api_name === 'name') && base !== 'name' && base !== 'code' && !base.endsWith('_name')) {
+    return `${base}_name`;
+  }
+  return base;
 }
 
 function localLayers(projectId: string): FieldConfigLayer[] {
-  return fieldConfigLayers.filter((l) => l.layer === 'project' && l.targetId === projectId);
+  return fieldConfigLayers.filter((l) => l.layer === 'project' && l.target === projectId);
 }
 
-function decisionFor(projectId: string, layerId: string): ChangeDecision | undefined {
-  return changeDecisions.find((d) => d.projectId === projectId && d.layerId === layerId);
+function decisionFor(projectId: string, layer: string): ChangeDecision | undefined {
+  return changeDecisions.find((d) => d.project === projectId && d.layer === layer);
 }
 
-function layersFor(projectId: string | null): FieldConfigLayer[] {
-  const project = projectId ? projects.find((p) => p.id === projectId) : undefined;
-  if (!project) return [];
-  if (project.isTemplate) {
-    const template = templates.find((t) => t.projectId === project.id);
-    return template ? templateLayers(template.id, template.currentVersion) : [];
-  }
-  if (!project.source) return localLayers(project.id);
-
-  const base =
-    project.source.kind === 'template'
-      ? templateLayers(project.source.sourceId, project.source.version)
-      : layersFor(project.source.sourceId);
-  const accepted = fieldConfigLayers
-    .filter((l) => l.layer === 'template' && decisionFor(project.id, l.id)?.decision === 'accepted')
-    .sort(byVersion);
-  return [...base, ...localLayers(project.id), ...accepted];
+/**
+ * A Status field as one project sees it: `companyValues` holds Company's statuses in order, and `validValues` the ones
+ * the project shows, in its order (Company's, unless the project set its own).
+ */
+export function withProjectValues<T extends FieldDef & { companyValues?: string[] }>(field: T, projectId: string | null): T {
+  if (field.type !== 'status') return field;
+  const company = field.companyValues ?? field.validValues ?? [];
+  const project = projectId ? field.projectValues?.[projectId] : undefined;
+  return { ...field, companyValues: company, validValues: project ?? company };
 }
 
+const tableConfigCache = new Map<string, EffectiveTable>();
+
+/**
+ * Field and table configuration is Company-owned. `projectId` changes only what a project shows: the statuses a Status
+ * field shows, and their order, when the project set its own.
+ */
 export function resolveTableConfig(tableCode: string, projectId: string | null): EffectiveTable | undefined {
-  const table = tables.find((t) => t.code === tableCode);
+  const cacheKey = `${tableCode}:${projectId ?? ''}`;
+  const cached = tableConfigCache.get(cacheKey);
+  if (cached) return cached;
+  const table = tables.find((t) => t.api_name === tableCode);
   if (!table) return undefined;
-  const layers = layersFor(projectId).filter((l) => l.table === tableCode);
-
-  let label = table.label;
-  let hidden = false;
-  let traits: TableTraits = { ...table.traits };
-  for (const layer of layers.filter((l) => !l.field)) {
-    if (layer.label) label = layer.label;
-    if (layer.hidden !== undefined) hidden = layer.hidden;
-    if (layer.traits) traits = { ...traits, ...layer.traits };
-  }
 
   const fields = table.fields.map((field): EffectiveField => {
-    const effective: EffectiveField = { ...field, hidden: false };
-    // Status and List values are the project's own copy, so editing one never reaches another project.
+    const effective: EffectiveField = { ...field, hidden: false, api_name: field.api_name || apiNameFromLabel(field) };
     if (field.type === 'status' || field.type === 'list') {
       effective.options = (field.options ?? (field.type === 'status' ? statusValues : [])).map((value) => ({ ...value }));
     }
-    for (const layer of layers.filter((l) => l.field === field.code)) {
-      if (layer.options) effective.options = layer.options.map((value) => ({ ...value }));
-      if (layer.label) effective.label = layer.label;
-      if (layer.hidden !== undefined) effective.hidden = layer.hidden;
-      if (layer.validValues) effective.validValues = layer.validValues;
-      if (layer.linkTo && field.linkTo) {
-        effective.linkToAll = field.linkTo;
-        effective.linkTo = field.linkTo.filter((code) => layer.linkTo!.includes(code));
-      }
-    }
-    return effective;
+    if (field.linkTo && field.linkTo.length > 1) effective.linkToAll = [...field.linkTo];
+    return withProjectValues(effective, projectId);
   });
 
-  return { ...table, label, hidden, traits, fields };
+  const resolved = { ...table, hidden: false, traits: { ...table.traits }, fields };
+  tableConfigCache.set(cacheKey, resolved);
+  return resolved;
 }
 
 // ---------------------------------------------------------------------------
@@ -146,10 +133,37 @@ export interface LocalChange {
 
 export interface BranchStatus {
   template: Template;
-  source: NonNullable<Project['source']>;
+  source: ProjectSource;
   latestTemplateVersion: number;
   incoming: IncomingChange[];
   localChanges: LocalChange[];
+}
+
+/**
+ * Walk `started_from` links to recover the template lineage.
+ * The stored field is a Template or Project id, like every other link.
+ */
+export function projectLineage(project: Pick<Project, 'started_from' | 'started_from_version'>): ProjectSource | undefined {
+  const sourceId = project.started_from;
+  if (!sourceId) return undefined;
+  const template = templates.find((item) => item.id === sourceId);
+  if (template) {
+    return {
+      kind: 'template',
+      sourceId,
+      version: project.started_from_version ?? template.current_version,
+      templateId: template.id,
+    };
+  }
+  const sourceProject = projects.find((item) => item.id === sourceId);
+  if (!sourceProject) return undefined;
+  const parent = projectLineage(sourceProject);
+  return {
+    kind: 'project',
+    sourceId,
+    version: project.started_from_version ?? parent?.version ?? 1,
+    templateId: parent?.templateId ?? sourceProject.started_from ?? sourceProject.id,
+  };
 }
 
 function sameSetting(a: FieldConfigLayer, b: FieldConfigLayer): boolean {
@@ -163,20 +177,20 @@ function sameSetting(a: FieldConfigLayer, b: FieldConfigLayer): boolean {
 
 export function branchStatus(projectId: string): BranchStatus | undefined {
   const project = projects.find((p) => p.id === projectId);
-  const source = project?.source;
+  const source = project && projectLineage(project);
   const template = source && templates.find((t) => t.id === source.templateId);
   if (!project || !source || !template) return undefined;
 
   const baseVersion = source.kind === 'template' ? source.version : 0;
   const templateChanges = fieldConfigLayers.filter(
-    (l) => l.layer === 'template' && l.targetId === template.id && (l.version ?? 1) > baseVersion,
+    (l) => l.layer === 'template' && l.target === template.id && (l.version ?? 1) > baseVersion,
   );
   const local = localLayers(project.id);
 
   return {
     template,
     source,
-    latestTemplateVersion: template.currentVersion,
+    latestTemplateVersion: template.current_version,
     incoming: templateChanges.map((layer) => ({
       layer,
       status: decisionFor(project.id, layer.id)?.decision ?? 'queued',
@@ -194,7 +208,7 @@ export interface Proposal {
 /** The template's "Proposed from projects" view: local changes in every branch of this template. */
 export function proposalsForTemplate(templateId: string): Proposal[] {
   return projects
-    .filter((p) => !p.isTemplate && p.source?.templateId === templateId)
+    .filter((p) => !p.is_template && projectLineage(p)?.templateId === templateId)
     .flatMap((project) => localLayers(project.id).map((layer) => ({ project, layer })));
 }
 
@@ -227,9 +241,9 @@ export function flattenFilters(query: Pick<PageQuery, 'filters' | 'filterGroups'
 }
 
 export function resolveQueryScope(query: PageQuery): PageScope {
-  const table = tables.find((t) => t.code === query.table);
-  if (!table || table.scope === 'company') return COMPANY;
-  const projectFilter = flattenFilters(query).find((f) => f.field === 'projectId');
+  const table = tables.find((t) => t.api_name === query.table);
+  if (!table || !tableHasProject(table)) return COMPANY;
+  const projectFilter = flattenFilters(query).find((f) => f.field === 'project');
   if (projectFilter?.op === 'is_null') return COMPANY;
   if (projectFilter?.op === 'is' && typeof projectFilter.value === 'string') {
     return { level: 'project', projectId: projectFilter.value };
@@ -268,7 +282,7 @@ export interface NavLevel {
   folders: NavFolder[];
   /** Shared pages at the level root. */
   pages: Page[];
-  /** System folder: the viewer's personal pages at this level. */
+  /** System folder: the viewer's personal pages. Filled on the Company level only. */
   personal: Page[];
   /** System folder, Company level only. */
   multiProject?: Page[];
@@ -277,29 +291,56 @@ export interface NavLevel {
 export interface NavTree {
   company: NavLevel;
   projects: NavLevel[];
+  /** Archived projects, listed in the Archived folder under Projects. */
+  archived: NavLevel[];
+  /**
+   * Template projects the viewer is on, listed in the Templates folder under Projects. Their records stay out of
+   * Company pages and dashboards.
+   */
+  templates: NavLevel[];
+}
+
+export interface NavTreeOptions {
+  /** Project ids the viewer has a project permission on. When omitted, visibility falls back to Project.member_ids. */
+  projectIds?: string[];
+  /** Projects created during this session. */
+  extraProjects?: Project[];
+  /** Project ids archived in this session, in addition to Project.archived_at. */
+  archivedProjectIds?: string[];
+  /** Project ids in Recycle bin. They leave the live Projects list and Archived. */
+  deletedProjectIds?: string[];
 }
 
 /** Pages saved during this session (not yet in the mock data) are passed as extraPages. */
-export function buildNavTree(viewerId: string, extraPages: Page[] = []): NavTree {
-  const visibleProjects = projects.filter((p) => !p.isTemplate && !p.archivedAt && p.memberIds.includes(viewerId));
+export function buildNavTree(viewerId: string, extraPages: Page[] = [], options: NavTreeOptions = {}): NavTree {
+  const archivedIds = new Set(options.archivedProjectIds ?? []);
+  const deletedIds = new Set(options.deletedProjectIds ?? []);
+  const allProjects = [...projects, ...(options.extraProjects ?? [])]
+    .filter((p) => !deletedIds.has(p.id))
+    .map((p) => (archivedIds.has(p.id) ? { ...p, archived_at: p.archived_at ?? 'archived' } : p));
+  const isMember = (p: Project) => (options.projectIds ? options.projectIds.includes(p.id) : p.member_ids.includes(viewerId));
+  const canSee = (p: Project) => !p.is_template && isMember(p);
+  const visibleProjects = allProjects.filter((p) => canSee(p) && !p.archived_at);
+  const archivedProjects = allProjects.filter((p) => canSee(p) && !!p.archived_at);
+  const templateProjects = allProjects.filter((p) => p.is_template && isMember(p));
 
   const levelFor = (scope: PageScope, label: string): NavLevel => {
     const projectId = scope.level === 'project' ? scope.projectId : null;
     const levelTables = tables
-      .filter((t) => t.scope === scope.level)
-      .map((t) => resolveTableConfig(t.code, projectId)!)
+      .filter((t) => (scope.level === 'company' ? true : tableHasProject(t)))
+      .map((t) => resolveTableConfig(t.api_name, projectId)!)
       .filter((t) => !t.hidden);
     const placementFor = (code: string) =>
       tablePlacements.find((p) => p.table === code && sameScope(p.scope, scope));
     return {
       scope,
       label,
-      tables: levelTables.filter((t) => !placementFor(t.code)),
+      tables: levelTables.filter((t) => !placementFor(t.api_name)),
       folders: folders
         .filter((f) => sameScope(f.scope, scope))
         .map((folder) => ({
           folder,
-          tables: levelTables.filter((t) => placementFor(t.code)?.folderId === folder.id),
+          tables: levelTables.filter((t) => placementFor(t.api_name)?.folderId === folder.id),
           pages: [],
         })),
       pages: [],
@@ -309,7 +350,9 @@ export function buildNavTree(viewerId: string, extraPages: Page[] = []): NavTree
 
   const company: NavLevel = { ...levelFor(COMPANY, 'Company'), multiProject: [] };
   const projectLevels = visibleProjects.map((p) => levelFor({ level: 'project', projectId: p.id }, p.name));
-  const levels = [company, ...projectLevels];
+  const archivedLevels = archivedProjects.map((p) => levelFor({ level: 'project', projectId: p.id }, p.name));
+  const templateLevels = templateProjects.map((p) => levelFor({ level: 'project', projectId: p.id }, p.name));
+  const levels = [company, ...projectLevels, ...archivedLevels, ...templateLevels];
 
   for (const page of [...pages, ...extraPages]) {
     if (!page.shared && page.ownerId !== viewerId) continue;
@@ -318,16 +361,18 @@ export function buildNavTree(viewerId: string, extraPages: Page[] = []): NavTree
     if (!level) continue;
 
     if (!page.shared) {
-      level.personal.push(page);
-    } else if (scope.level === 'company' && scope.multiProject) {
-      company.multiProject!.push(page);
+      // One My Pages folder lives in the Company space, even when the page queries one project.
+      company.personal.push(page);
+    } else if (scope.level === 'company' && scope.multiProject && !page.folderId) {
+      const companyPages = company.folders.find((folder) => folder.folder.id === 'f-company-pages');
+      (companyPages ? companyPages.pages : company.pages).push(page);
     } else {
       const folder = level.folders.find((f) => f.folder.id === page.folderId);
       (folder ? folder.pages : level.pages).push(page);
     }
   }
 
-  return { company, projects: projectLevels };
+  return { company, projects: projectLevels, archived: archivedLevels, templates: templateLevels };
 }
 
 // ---------------------------------------------------------------------------
@@ -336,23 +381,23 @@ export function buildNavTree(viewerId: string, extraPages: Page[] = []): NavTree
 
 export interface EffectivePermissions {
   setNames: string[];
-  canApprove: boolean;
-  seesFinancials: boolean;
-  managesSchema: boolean;
-  createsSharedPages: boolean;
-  readOnly: boolean;
+  can_approve: boolean;
+  sees_financials: boolean;
+  manages_schema: boolean;
+  creates_shared_pages: boolean;
+  read_only: boolean;
 }
 
-/** A person's permission sets combined: any set that grants a capability grants it; read-only only if every set is. */
+/** A person's company permission. Project permissions govern project records separately. */
 export function permissionsFor(personId: string): EffectivePermissions {
-  const ids = people.find((p) => p.id === personId)?.permissionSetIds ?? [];
-  const sets = permissionSets.filter((s) => ids.includes(s.id));
+  const id = people.find((p) => p.id === personId)?.company_permission;
+  const sets = permissions.filter((s) => s.id === id);
   return {
     setNames: sets.map((s) => s.name),
-    canApprove: sets.some((s) => s.canApprove),
-    seesFinancials: sets.some((s) => s.seesFinancials),
-    managesSchema: sets.some((s) => s.managesSchema),
-    createsSharedPages: sets.some((s) => s.createsSharedPages),
-    readOnly: sets.length > 0 && sets.every((s) => s.readOnly),
+    can_approve: sets.some((s) => s.can_approve),
+    sees_financials: sets.some((s) => s.sees_financials),
+    manages_schema: sets.some((s) => s.manages_schema),
+    creates_shared_pages: sets.some((s) => s.creates_shared_pages),
+    read_only: sets.length > 0 && sets.every((s) => s.read_only),
   };
 }

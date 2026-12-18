@@ -20,7 +20,7 @@ export function fitCount(names: string[], room: number, measure: (text: string) 
 }
 
 /** Linked names on one line: as many as the space allows, then "+N" for the rest. Widening the column shows more. */
-export function FitList({ names, className = '' }: { names: string[]; className?: string }) {
+export function FitList({ names, className = '', title }: { names: string[]; className?: string; title?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [count, setCount] = useState(names.length);
   const key = names.join('\n');
@@ -45,7 +45,7 @@ export function FitList({ names, className = '' }: { names: string[]; className?
 
   const rest = names.length - count;
   return (
-    <span ref={ref} className={`min-w-0 truncate ${className}`} title={names.join(', ')}>
+    <span ref={ref} className={`min-w-0 truncate ${className}`} title={title ?? names.join(', ')}>
       {names.slice(0, count).join(', ')}
       {rest > 0 && <span className="text-fg-subtle"> +{rest}</span>}
     </span>

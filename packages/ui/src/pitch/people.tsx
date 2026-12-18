@@ -1,4 +1,6 @@
 import { people } from '@sgp/mock-data';
+import { useContext } from 'react';
+import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 
 export function personName(id: string) {
   return people.find((p) => p.id === id)?.name ?? id;
@@ -33,4 +35,17 @@ export function PersonChip({ personId }: { personId: string }) {
       <span className="truncate">{personName(personId)}</span>
     </span>
   );
+}
+
+/** A person link. A person the viewer cannot read shows as restricted, with no name. */
+export function PersonLink({ personId }: { personId: string }) {
+  const linkRead = useContext(LinkReadContext);
+  if (linkRead && !linkRead('Person', personId)) {
+    return (
+      <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+        {RESTRICTED_LINK}
+      </span>
+    );
+  }
+  return <PersonChip personId={personId} />;
 }

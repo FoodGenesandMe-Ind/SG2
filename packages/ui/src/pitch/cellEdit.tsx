@@ -5,24 +5,29 @@ import { formatDate, parseDateText } from './dates';
 import { DatePicker } from './DatePicker';
 import { numberEditText, parseNumberText } from './numberDisplay';
 import { linkableRecords, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
+import { reverseIdsOf, reverseReadOnly } from './reverseLinks';
 
-const EDITABLE = new Set(['text', 'number', 'date', 'status', 'list']);
+const EDITABLE = new Set(['text', 'number', 'date', 'status', 'list', 'icon']);
 /** Tables the platform keeps for itself; nothing links to their records from a cell. */
-const NOT_LINKABLE = new Set(tables.filter((table) => table.linkable === false).map((table) => table.code));
+const NOT_LINKABLE = new Set(tables.filter((table) => table.linkable === false).map((table) => table.api_name));
 
-export function fieldEditable(field: EffectiveField) {
-  if (field.related || field.reverseOf || field.code === 'projectId') return false;
-  if (field.type === 'entity' || field.type === 'multi-entity') {
-    return (field.linkTo ?? []).some((table) => !NOT_LINKABLE.has(table) && recordsOf(table).length > 0);
+export function fieldEditable(field: EffectiveField, table?: string) {
+  if (field.related || field.api_name === 'project') return false;
+  if (field.reverseOf && reverseReadOnly(field)) return false;
+  // Event history is written by the platform; nobody edits those system fields in cells.
+  if (table === 'Event' && field.system) return false;
+  if (field.type === 'link' || field.type === 'multi_link') {
+    return (field.linkTo ?? []).some((code) => !NOT_LINKABLE.has(code) && recordsOf(code).length > 0);
   }
+  if (field.type === 'checkbox') return true;
   return EDITABLE.has(field.type);
 }
 
 /** Pick-list fields edit in a dropdown: one value, or several shown as chips. */
-export function choiceKind(field: EffectiveField): 'single' | 'multi' | null {
-  if (!fieldEditable(field)) return null;
-  if (field.type === 'multi-entity') return 'multi';
-  if (field.type === 'status' || field.type === 'list' || field.type === 'entity') return 'single';
+export function choiceKind(field: EffectiveField, table?: string): 'single' | 'multi' | null {
+  if (!fieldEditable(field, table)) return null;
+  if (field.type === 'multi_link') return 'multi';
+  if (field.type === 'status' || field.type === 'list' || field.type === 'link' || field.type === 'checkbox') return 'single';
   return null;
 }
 
@@ -31,10 +36,16 @@ export function choiceOptions(field: EffectiveField, shot: AnyRecord): ChoiceOpt
   if (field.type === 'status' || field.type === 'list') {
     return fieldChoices(field).map((value) => ({ id: value.code, label: value.label, keywords: `${value.code} ${value.shortLabel ?? ""}` }));
   }
+  if (field.type === 'checkbox') {
+    return [
+      { id: 'true', label: 'Yes', keywords: 'yes true on' },
+      { id: 'false', label: 'No', keywords: 'no false off' },
+    ];
+  }
   const tables = field.linkTo ?? [];
   const options: ChoiceOption[] = [];
   for (const table of tables.filter((code) => !NOT_LINKABLE.has(code))) {
-    for (const record of linkableRecords(table, shot.projectId ?? null)) {
+    for (const record of linkableRecords(table, shot.project ?? null)) {
       const label = recordName(table, record);
       // A second name (a sequence's title beside its code) helps pick it; with several tables, which table it is.
       const name = typeof record.name === 'string' && record.name !== label ? record.name : undefined;
@@ -46,14 +57,16 @@ export function choiceOptions(field: EffectiveField, shot: AnyRecord): ChoiceOpt
 
 /** The ids a pick-list cell holds now. */
 export function choiceValue(field: EffectiveField, shot: AnyRecord): string[] {
-  const raw = shot[field.code];
+  if (field.reverseOf) return reverseIdsOf(shot, field);
+  if (field.type === 'checkbox') return [shot[field.api_name] ? 'true' : 'false'];
+  const raw = shot[field.api_name];
   if (Array.isArray(raw)) return raw.map(String);
   return raw == null || raw === '' ? [] : [String(raw)];
 }
 
 /** What the editor shows. Dates are the stored ISO day, statuses the long name. */
 export function fieldEditText(field: EffectiveField, shot: AnyRecord): string {
-  const raw = shot[field.code];
+  const raw = shot[field.api_name];
   if (field.type === 'date') return typeof raw === 'string' ? formatDate(raw.slice(0, 10)) : '';
   if (field.type === 'status' || field.type === 'list') {
     const code = String(raw ?? '');
@@ -79,18 +92,29 @@ export function commitField(
   shot: AnyRecord,
   shots: AnyRecord[],
   lock: 'open' | 'locked' | 'system',
-): { ok: true; changed: boolean; patch: Partial<AnyRecord> } | { ok: false } {
-  if (!fieldEditable(field)) return { ok: false };
-  if (field.type === 'entity' || field.type === 'multi-entity') {
+  table?: string,
+): { ok: true; changed: boolean; patch: Partial<AnyRecord>; reverse?: { record: AnyRecord; field: EffectiveField; ids: string[] } } | { ok: false } {
+  if (!fieldEditable(field, table)) return { ok: false };
+  if (field.type === 'checkbox') {
+    const ids = (Array.isArray(input) ? input : [input]).filter(Boolean);
+    if (ids.length !== 1 || (ids[0] !== 'true' && ids[0] !== 'false')) return { ok: false };
+    const stored = ids[0] === 'true';
+    const changed = !!shot[field.api_name] !== stored;
+    if (!changed) return { ok: true, changed: false, patch: {} };
+    if (lock !== 'open') return { ok: false };
+    return { ok: true, changed: true, patch: { [field.api_name]: stored } as Partial<AnyRecord> };
+  }
+  if (field.type === 'link' || field.type === 'multi_link') {
     const allowed = new Set(choiceOptions(field, shot).map((option) => option.id));
     const ids = (Array.isArray(input) ? input : [input]).filter(Boolean);
     if (ids.some((id) => !allowed.has(id))) return { ok: false };
-    if (field.type === 'entity' && ids.length !== 1) return { ok: false };
-    const stored = field.type === 'entity' ? ids[0]! : ids;
-    const changed = JSON.stringify(choiceValue(field, shot)) !== JSON.stringify(field.type === 'entity' ? [stored] : stored);
+    if (field.type === 'link' && ids.length !== 1) return { ok: false };
+    const stored = field.type === 'link' ? ids[0]! : ids;
+    const changed = JSON.stringify(choiceValue(field, shot)) !== JSON.stringify(field.type === 'link' ? [stored] : stored);
     if (!changed) return { ok: true, changed: false, patch: {} };
     if (lock !== 'open') return { ok: false };
-    return { ok: true, changed: true, patch: { [field.code]: stored } as Partial<AnyRecord> };
+    if (field.reverseOf) return { ok: true, changed: true, patch: {}, reverse: { record: shot, field, ids: Array.isArray(stored) ? stored : [stored] } };
+    return { ok: true, changed: true, patch: { [field.api_name]: stored } as Partial<AnyRecord> };
   }
   const text = Array.isArray(input) ? (input[0] ?? '') : input;
   const trimmed = text.trim();
@@ -107,19 +131,22 @@ export function commitField(
     const code = matchChoice(field, trimmed);
     if (!code) return { ok: false };
     stored = code;
+  } else if (field.type === 'icon') {
+    if (!trimmed) return { ok: false };
+    stored = trimmed;
   } else if (field.type === 'text') {
     if (field.unique && trimmed === '') return { ok: false };
-    if (field.unique && shots.some((item) => item.id !== shot.id && String(item[field.code] ?? '').toLowerCase() === trimmed.toLowerCase())) {
+    if (field.unique && shots.some((item) => item.id !== shot.id && String(item[field.api_name] ?? '').toLowerCase() === trimmed.toLowerCase())) {
       return { ok: false };
     }
     stored = trimmed;
   } else {
     return { ok: false };
   }
-  const changed = String(shot[field.code] ?? '') !== String(stored ?? '');
+  const changed = String(shot[field.api_name] ?? '') !== String(stored ?? '');
   if (!changed) return { ok: true, changed: false, patch: {} };
   if (lock !== 'open') return { ok: false };
-  return { ok: true, changed: true, patch: { [field.code]: stored } as Partial<AnyRecord> };
+  return { ok: true, changed: true, patch: { [field.api_name]: stored } as Partial<AnyRecord> };
 }
 
 /** The text box for one cell. Enter, Tab, and blur save. Escape cancels. */

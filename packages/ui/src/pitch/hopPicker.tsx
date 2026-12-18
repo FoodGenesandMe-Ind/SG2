@@ -45,7 +45,7 @@ export function HopSelect({
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const roots = fields.filter((field) => !field.related);
-  const selected = roots.find((field) => field.code === value) ?? relatedField(value, roots, projectId);
+  const selected = roots.find((field) => field.api_name === value) ?? relatedField(value, roots, projectId);
   const label = selected?.label ?? (value || placeholder);
 
   const place = () => {
@@ -97,12 +97,12 @@ export function HopSelect({
     items.map((field) => {
       const branch = field.related?.field === '';
       const canOpen = branch || !!hopLink(field);
-      const isOpen = opened.includes(field.code);
+      const isOpen = opened.includes(field.api_name);
       const choosable = !branch && (leaf ? leaf(field) : true);
       const name = depth === 0 ? field.label : (field.related?.fieldLabel ?? field.label);
       const typeName = branch ? '' : fieldTypeLabel(field);
       return (
-        <div key={field.code}>
+        <div key={field.api_name}>
           <div className="flex w-max items-center gap-0.5 pr-2 whitespace-nowrap" style={{ paddingLeft: `${depth * 12}px` }}>
             {canOpen ? (
               <button
@@ -111,7 +111,7 @@ export function HopSelect({
                 aria-expanded={isOpen}
                 aria-label={`${isOpen ? 'Close' : 'Open'} ${field.label}`}
                 title={isOpen ? `${field.label} is open. Click to close it.` : `${field.label} links to other records. Click to see their fields.`}
-                onClick={() => setOpened((current) => (isOpen ? current.filter((code) => code !== field.code) : [...current, field.code]))}
+                onClick={() => setOpened((current) => (isOpen ? current.filter((code) => code !== field.api_name) : [...current, field.api_name]))}
               >
                 <Icon name={isOpen ? 'minus' : 'plus'} size={12} />
               </button>
@@ -120,12 +120,12 @@ export function HopSelect({
             )}
             <button
               type="button"
-              className={`flex items-center gap-2 rounded-sm px-1 text-left text-sm whitespace-nowrap ${value === field.code ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${choosable ? '' : 'text-fg-muted'}`}
+              className={`flex items-center gap-2 rounded-sm px-1 text-left text-sm whitespace-nowrap ${value === field.api_name ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${choosable ? '' : 'text-fg-muted'}`}
               style={rowHeight}
               disabled={!choosable}
               title={choosable ? `Use ${field.label}${typeName ? `, a ${typeName} field` : ''}` : `${field.label} opens into its fields.`}
               onClick={() => {
-                onChange(field.code);
+                onChange(field.api_name);
                 setOpen(false);
               }}
             >
@@ -156,6 +156,8 @@ export function HopSelect({
         createPortal(
           <div
             ref={menu}
+            // Drawn on the page, outside the dialog's panes; Configure must not read a pick here as leaving the open field.
+            data-hop-menu=""
             className="fixed z-[70] max-h-72 w-max max-w-[calc(100vw-1rem)] overflow-auto rounded-md border border-line-strong bg-surface-raised p-1 shadow-[var(--sgp-shadow-overlay)]"
             style={{ top: frame.top, left: frame.left, minWidth: frame.minWidth }}
             role="listbox"

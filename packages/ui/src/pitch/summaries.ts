@@ -33,9 +33,9 @@ export function summaryOptions(field: EffectiveField, fields: EffectiveField[]):
     { kind: 'record_count', label: 'Record count', short: 'Records', title: 'How many records there are, whether or not they have a value.' },
     { kind: 'count', label: 'Filled', short: 'Filled', title: `How many records have a ${label}.` },
     { kind: 'empty', label: 'Empty', short: 'Empty', title: `How many records have no ${label}. Handy for spotting missing data.` },
-    { kind: 'unique', label: 'Unique values', short: 'Unique', title: field.type === 'multi-entity' ? `How many different records are linked, each counted once.` : `How many different values of ${label} there are.` },
+    { kind: 'unique', label: 'Unique values', short: 'Unique', title: field.type === 'multi_link' ? `How many different records are linked, each counted once.` : `How many different values of ${label} there are.` },
   ];
-  if (field.type === 'multi-entity') {
+  if (field.type === 'multi_link') {
     counts.push({ kind: 'sum', label: 'Total links', short: 'Links', title: `Every link in ${label}, added up across the records.` });
   }
   const groups: SummaryOptionGroup[] = [{ label: 'Off', options: [NONE] }];
@@ -152,7 +152,7 @@ export interface SummaryResult {
 const plural = (n: number, noun: string) => `${n.toLocaleString('en-US')} ${n === 1 ? noun.replace(/s$/, '') : noun}`;
 
 function rawOf(row: AnyRecord, field: EffectiveField, fields: EffectiveField[]) {
-  return field.type === 'calculated' ? calculateField(field, row as unknown as Record<string, unknown>, fields) : row[field.code];
+  return field.type === 'calculated' ? calculateField(field, row as unknown as Record<string, unknown>, fields) : row[field.api_name];
 }
 
 const isEmpty = (raw: unknown) => raw == null || raw === '' || raw === false || (Array.isArray(raw) && raw.length === 0);
@@ -188,15 +188,15 @@ export function computeSummary(
   if (kind === 'unique') {
     const seen = new Set<string>();
     rows.forEach((row) => {
-      if (field.type === 'multi-entity') linkIdsOf(row, field).forEach((id) => seen.add(id));
+      if (field.type === 'multi_link') linkIdsOf(row, field).forEach((id) => seen.add(id));
       else {
         const text = cellText(field, row, 'long', fields);
         if (text) seen.add(text);
       }
     });
-    return result(seen.size.toLocaleString('en-US'), `${seen.size.toLocaleString('en-US')} different ${field.type === 'multi-entity' ? 'linked records' : 'values'} of ${label} across ${plural(total, noun)}.`);
+    return result(seen.size.toLocaleString('en-US'), `${seen.size.toLocaleString('en-US')} different ${field.type === 'multi_link' ? 'linked records' : 'values'} of ${label} across ${plural(total, noun)}.`);
   }
-  if (kind === 'sum' && field.type === 'multi-entity') {
+  if (kind === 'sum' && field.type === 'multi_link') {
     const links = rows.reduce((sum, row) => sum + linkIdsOf(row, field).length, 0);
     return result(links.toLocaleString('en-US'), `${plural(links, 'links')} in ${label} across ${plural(total, noun)}.`);
   }
@@ -302,11 +302,11 @@ export function summaryShowsIn(page: TablePageModel, code: string, place: Summar
 
 /** Summaries for a set of rows in one place: the page's columns in order, then any other field this view summarizes. */
 export function summariesFor(page: TablePageModel, rows: AnyRecord[], place: SummaryPlace, noun = page.kind.label.toLowerCase()): SummaryResult[] {
-  const codes = [...page.columns.map((column) => column.code), ...Object.keys(page.summaries ?? {})].filter((code, index, all) => all.indexOf(code) === index);
+  const codes = [...page.columns.map((column) => column.api_name), ...Object.keys(page.summaries ?? {})].filter((code, index, all) => all.indexOf(code) === index);
   return codes.flatMap((code) => {
     if (!summaryShowsIn(page, code, place)) return [];
     const setting = summarySettingOf(page, code);
-    const field = page.fieldByCode(code) ?? page.fields.find((item) => item.code === code);
+    const field = page.fieldByCode(code) ?? page.fields.find((item) => item.api_name === code);
     if (!setting || !field) return [];
     const summary = computeSummary(field, setting, rows, page.fields, noun);
     return summary ? [summary] : [];

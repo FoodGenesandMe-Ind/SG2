@@ -112,7 +112,7 @@ export const clampKanbanColumns = (n: number) => Math.min(KANBAN_COLUMNS.max, Ma
 export function SearchField({ label }: { label: string }) {
   return (
     <label
-      className="flex w-56 items-center gap-2 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg-subtle focus-within:border-accent"
+      className="flex w-56 min-w-0 max-w-full items-center gap-2 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg-subtle focus-within:border-accent"
       style={rowHeight}
     >
       <Icon name="search" className="shrink-0" />
@@ -126,12 +126,23 @@ export function SearchField({ label }: { label: string }) {
 }
 
 /** The "+ Shot" style primary button used at the top right of every page. */
-export function AddButton({ label, onClick }: { label: string; onClick?: () => void }) {
+export function AddButton({
+  label,
+  onClick,
+  disabledReason,
+}: {
+  label: string;
+  onClick?: () => void;
+  disabledReason?: string;
+}) {
   return (
     <button
-      onClick={onClick}
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-2.5 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
+      type="button"
+      onClick={disabledReason ? undefined : onClick}
+      disabled={!!disabledReason}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-2.5 text-sm font-medium text-fg-inverse hover:bg-accent-hover disabled:cursor-default disabled:opacity-50"
       style={rowHeight}
+      title={disabledReason ?? `Create a ${label}`}
     >
       <Icon name="plus" /> {label}
     </button>

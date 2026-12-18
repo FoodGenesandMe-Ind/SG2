@@ -3,6 +3,7 @@ import {
   choiceOptions,
   notes,
   tasks as allTasks,
+  teams,
   versions,
   type Asset,
   type Note,
@@ -16,13 +17,17 @@ import { placeholderThumb } from './color';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { FrameGrab, formatDateTime, NoteCard } from './notes';
-import { Avatar, PersonChip, personName } from './people';
+import { Avatar, PersonLink, personName } from './people';
 import type { RecordSpec } from './RecordPage';
 import { ChoicePill } from './StatusPill';
 import { useRecordNav } from './recordNav';
 import { savedFields, statusFieldIn, type ChoiceFieldDef, type FieldsOf } from './projectFields';
 import { formatDate, viewsFor } from './tablePage';
-import { entityCode, taskBucket, TasksGantt, TodoSummary } from './TasksPage';
+import { linkName, taskBucket, TasksGantt, TodoSummary } from './TasksPage';
+
+function addressLabel(id: string) {
+  return teams.find((team) => team.id === id)?.name ?? personName(id);
+}
 
 const PROJECT_ID = 'prj01';
 
@@ -45,14 +50,14 @@ function statusBucket(field: ChoiceFieldDef, code: string): GroupBucket {
   return { key: code || 'none', label: choiceLabel(field, code) || 'None', detail: '', sort: order < 0 ? 999 : order };
 }
 
-const pill = (ctx: Ctx, table: string, record: { status: string; projectId: string | null }) => (
-  <ChoicePill field={statusOf(ctx, table, record.projectId)} code={record.status} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />
+const pill = (ctx: Ctx, table: string, record: { status: string; project: string | null }) => (
+  <ChoicePill field={statusOf(ctx, table, record.project)} code={record.status} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />
 );
 
 function dependencyText(task: Task) {
-  return (task.dependencies ?? [])
+  return (task.depends_on ?? [])
     .map((d) => {
-      const pred = allTasks.find((t) => t.id === d.predecessorId);
+      const pred = allTasks.find((t) => t.id === d.predecessor);
       return `${pred?.name ?? '?'} ${d.type}`;
     })
     .join(', ');
@@ -60,7 +65,7 @@ function dependencyText(task: Task) {
 
 /** Top-level tasks, each followed by its sub-tasks. */
 export function orderedTasks(list: Task[]) {
-  return list.filter((t) => !t.parentTaskId).flatMap((t) => [t, ...list.filter((s) => s.parentTaskId === t.id)]);
+  return list.filter((t) => !t.parent_task).flatMap((t) => [t, ...list.filter((s) => s.parent_task === t.id)]);
 }
 
 /** A task's name, as a link to its detail page wherever links lead somewhere. */
@@ -86,8 +91,8 @@ function TaskNameLink({ task }: { task: Task }) {
 export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = {}): RecordSpec<Task> {
   const rows = orderedTasks(list);
   const name = (t: Task) => (
-    <span className={`flex min-w-0 items-center gap-1.5 ${t.parentTaskId ? 'pl-4 text-fg-muted' : ''}`}>
-      {t.parentTaskId && <Icon name="corner-down-right" size={12} className="shrink-0 text-fg-subtle" />}
+    <span className={`flex min-w-0 items-center gap-1.5 ${t.parent_task ? 'pl-4 text-fg-muted' : ''}`}>
+      {t.parent_task && <Icon name="corner-down-right" size={12} className="shrink-0 text-fg-subtle" />}
       <TaskNameLink task={t} />
     </span>
   );
@@ -103,21 +108,21 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
     columns: [
       { key: 'name', label: 'Task', width: 'minmax(12rem, 1.4fr)', render: name },
       ...(opts.showLink
-        ? [{ key: 'link', label: 'Link', width: '7rem', render: (t: Task) => <span className="font-medium text-accent">{entityCode(t)}</span>, sortValue: (t: Task) => entityCode(t) }]
+        ? [{ key: 'link', label: 'Link', width: '7rem', render: (t: Task) => <span className="font-medium text-accent">{linkName(t)}</span>, sortValue: (t: Task) => linkName(t) }]
         : []),
-      { key: 'assignee', label: 'Assigned to', width: '10rem', render: (t) => <PersonChip personId={t.assigneeId} />, sortValue: (t) => personName(t.assigneeId) },
+      { key: 'assignee', label: 'Assigned to', width: '10rem', render: (t) => <PersonLink personId={t.assigned_to} />, sortValue: (t) => personName(t.assigned_to) },
       { key: 'status', label: 'Status', width: ctx.statusDisplay === 'long' ? '8.5rem' : '5rem', render: (t) => pill(ctx, 'Task', t) },
-      { key: 'start', label: 'Start', width: '7rem', render: (t) => formatDate(t.startDate), sortValue: (t) => t.startDate },
-      { key: 'due', label: 'Due', width: '7rem', render: (t) => formatDate(t.dueDate), sortValue: (t) => t.dueDate },
+      { key: 'start', label: 'Start', width: '7rem', render: (t) => formatDate(t.start_date), sortValue: (t) => t.start_date },
+      { key: 'due', label: 'Due', width: '7rem', render: (t) => formatDate(t.due_date), sortValue: (t) => t.due_date },
       { key: 'deps', label: 'Depends on', width: '7rem', render: (t) => <span className="text-xs text-fg-muted">{dependencyText(t) || '-'}</span>, sortValue: (t) => dependencyText(t) },
       {
         key: 'bid',
         label: 'Bid',
         width: '5rem',
         align: 'end',
-        render: (t) => <span className="font-mono text-xs tabular-nums">{t.bidDays}d</span>,
-        sortValue: (t) => t.bidDays,
-        sum: (t) => (t.parentTaskId ? 0 : t.bidDays),
+        render: (t) => <span className="font-mono text-xs tabular-nums">{t.bid_days}d</span>,
+        sortValue: (t) => t.bid_days,
+        sum: (t) => (t.parent_task ? 0 : t.bid_days),
         sumFormat: (n) => `${n}d`,
       },
       {
@@ -125,47 +130,47 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
         label: 'Time logged',
         width: '6rem',
         align: 'end',
-        render: (t) => <span className="font-mono text-xs tabular-nums">{t.loggedDays}d</span>,
-        sortValue: (t) => t.loggedDays,
-        sum: (t) => (t.parentTaskId ? 0 : t.loggedDays),
+        render: (t) => <span className="font-mono text-xs tabular-nums">{t.logged_days}d</span>,
+        sortValue: (t) => t.logged_days,
+        sum: (t) => (t.parent_task ? 0 : t.logged_days),
         sumFormat: (n) => `${n}d`,
       },
       { key: 'todos', label: 'To do', width: '8rem', render: (t) => <TodoSummary task={t} />, sortValue: (t) => t.todos.filter((todo) => !todo.done).length },
     ],
     card: {
       columns: 3,
-      media: (t) => entityCode(t),
+      media: (t) => linkName(t),
       title: (t) => (
         <span className="flex min-w-0 items-center gap-1.5">
-          {t.parentTaskId && <Icon name="corner-down-right" size={12} className="shrink-0 text-fg-subtle" />}
-          <span className="text-accent">{entityCode(t)}</span> <span className="truncate">{t.name}</span>
+          {t.parent_task && <Icon name="corner-down-right" size={12} className="shrink-0 text-fg-subtle" />}
+          <span className="text-accent">{linkName(t)}</span> <span className="truncate">{t.name}</span>
         </span>
       ),
       status: (t) => pill(ctx, 'Task', t),
       fields: [
-        { label: 'Assigned to', render: (t) => <PersonChip personId={t.assigneeId} /> },
-        { label: 'Start', render: (t) => formatDate(t.startDate) },
-        { label: 'Due', render: (t) => formatDate(t.dueDate) },
+        { label: 'Assigned to', render: (t) => <PersonLink personId={t.assigned_to} /> },
+        { label: 'Start', render: (t) => formatDate(t.start_date) },
+        { label: 'Due', render: (t) => formatDate(t.due_date) },
         { label: 'Depends on', render: (t) => dependencyText(t) || '-' },
         { label: 'To do', render: (t) => <TodoSummary task={t} /> },
       ],
     },
     thumb: {
-      media: (t) => entityCode(t),
+      media: (t) => linkName(t),
       caption: (t) => (
         <>
           <span className="truncate">
-            <span className="text-accent">{entityCode(t)}</span> {t.name}
+            <span className="text-accent">{linkName(t)}</span> {t.name}
           </span>
           <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, 'Task', t)}</span>
         </>
       ),
-      badge: (t) => `${t.bidDays}d`,
+      badge: (t) => `${t.bid_days}d`,
     },
     group: {
-      statusField: statusOf(ctx, 'Task', list[0]?.projectId ?? null),
-      fields: taskGroupFields('Link', PROJECT_ID).filter((field) => opts.showLink || field.code !== 'entityId'),
-      value: (task, field) => taskBucket(task, field, ctx.statusDisplay, (ctx.fieldsOf ?? savedFields)('Task', task.projectId)),
+      statusField: statusOf(ctx, 'Task', list[0]?.project ?? null),
+      fields: taskGroupFields('Link', PROJECT_ID).filter((field) => opts.showLink || field.api_name !== 'link'),
+      value: (task, field) => taskBucket(task, field, ctx.statusDisplay, (ctx.fieldsOf ?? savedFields)('Task', task.project)),
     },
     gantt: {
       zoom: 19,
@@ -178,7 +183,7 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
           levels={grouping}
           onColumnContextMenu={
             onColumnContextMenu
-              ? (event, column) => onColumnContextMenu(event, { key: column.code, label: column.label })
+              ? (event, column) => onColumnContextMenu(event, { key: column.api_name, label: column.label })
               : undefined
           }
         />
@@ -188,7 +193,7 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
 }
 
 export function versionSpec(list: Version[], ctx: Ctx): RecordSpec<Version> {
-  const taskName = (v: Version) => allTasks.find((t) => t.id === v.taskId)?.name ?? '';
+  const taskName = (v: Version) => allTasks.find((t) => t.id === v.task)?.name ?? '';
   return {
     icon: 'square-play',
     noun: 'version',
@@ -199,48 +204,48 @@ export function versionSpec(list: Version[], ctx: Ctx): RecordSpec<Version> {
     defaultView: 'thumb',
     addLabel: 'Version',
     columns: [
-      { key: 'code', label: 'Version', width: 'minmax(13rem, 1fr)', render: (v) => <span className="font-mono text-xs text-accent">{v.code}</span> },
+      { key: 'name', label: 'Version', width: 'minmax(13rem, 1fr)', render: (v) => <span className="font-mono text-xs text-accent">{v.name}</span> },
       { key: 'task', label: 'Task', width: '7rem', render: taskName, sortValue: taskName },
-      { key: 'artist', label: 'Artist', width: '10rem', render: (v) => <PersonChip personId={v.createdById} />, sortValue: (v) => personName(v.createdById) },
+      { key: 'created_by', label: 'Created by', width: '10rem', render: (v) => <PersonLink personId={v.created_by} />, sortValue: (v) => personName(v.created_by) },
       { key: 'status', label: 'Status', width: ctx.statusDisplay === 'long' ? '8.5rem' : '5rem', render: (v) => pill(ctx, 'Version', v) },
-      { key: 'submitted', label: 'Submitted', width: '8.5rem', render: (v) => formatDateTime(v.submittedAt), sortValue: (v) => v.submittedAt },
+      { key: 'submitted', label: 'Submitted', width: '8.5rem', render: (v) => formatDateTime(v.submitted_at), sortValue: (v) => v.submitted_at },
       { key: 'desc', label: 'Description', width: 'minmax(12rem, 1fr)', render: (v) => <span className="truncate text-fg-muted">{v.description}</span>, sortValue: (v) => v.description },
     ],
     card: {
       columns: 3,
-      media: (v) => v.code,
-      title: (v) => <span className="font-mono text-xs text-accent">{v.code}</span>,
+      media: (v) => v.name,
+      title: (v) => <span className="font-mono text-xs text-accent">{v.name}</span>,
       status: (v) => pill(ctx, 'Version', v),
       fields: [
         { label: 'Task', render: taskName },
-        { label: 'Artist', render: (v) => <PersonChip personId={v.createdById} /> },
-        { label: 'Submitted', render: (v) => formatDateTime(v.submittedAt) },
+        { label: 'Created by', render: (v) => <PersonLink personId={v.created_by} /> },
+        { label: 'Submitted', render: (v) => formatDateTime(v.submitted_at) },
         { label: 'Description', render: (v) => <span className="truncate">{v.description}</span> },
       ],
     },
     thumb: {
-      media: (v) => v.code,
+      media: (v) => v.name,
       caption: (v) => (
         <>
-          <span className="truncate font-mono text-xs text-accent">{v.code}</span>
+          <span className="truncate font-mono text-xs text-accent">{v.name}</span>
           <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, 'Version', v)}</span>
         </>
       ),
-      badge: (v) => `${v.frameOut - v.frameIn + 1}f`,
+      badge: (v) => `${v.frame_out - v.frame_in + 1}f`,
     },
     group: {
-      statusField: statusOf(ctx, 'Version', list[0]?.projectId ?? null),
+      statusField: statusOf(ctx, 'Version', list[0]?.project ?? null),
       fields: [
-        { code: 'status', label: 'Status' },
-        { code: 'taskId', label: 'Task' },
-        { code: 'createdById', label: 'Artist' },
-        { code: 'submittedAt', label: 'Submitted' },
+        { api_name: 'status', label: 'Status' },
+        { api_name: 'task', label: 'Task' },
+        { api_name: 'created_by', label: 'Created by' },
+        { api_name: 'submitted_at', label: 'Submitted' },
       ],
       value: (version, field) => {
-        if (field === 'status') return statusBucket(statusOf(ctx, 'Version', version.projectId), version.status);
-        if (field === 'taskId') return textBucket(version.taskId, taskName(version));
-        if (field === 'createdById') return textBucket(version.createdById, personName(version.createdById));
-        return textBucket(version.submittedAt.slice(0, 10), formatDateTime(version.submittedAt), version.submittedAt);
+        if (field === 'status') return statusBucket(statusOf(ctx, 'Version', version.project), version.status);
+        if (field === 'task') return textBucket(version.task, taskName(version));
+        if (field === 'created_by') return textBucket(version.created_by, personName(version.created_by));
+        return textBucket(version.submitted_at.slice(0, 10), formatDateTime(version.submitted_at), version.submitted_at);
       },
     },
   };
@@ -251,8 +256,8 @@ export function noteSpec(
   ctx: Ctx,
   opts: { onAdd?: () => void; onOpen?: (note: Note) => void } = {},
 ): RecordSpec<Note> {
-  const repliesOf = (n: Note) => notes.filter((r) => r.parentNoteId === n.id);
-  const versionCode = (n: Note) => versions.find((v) => v.id === n.versionId)?.code ?? '';
+  const repliesOf = (n: Note) => notes.filter((r) => r.reply_to === n.id);
+  const versionCode = (n: Note) => versions.find((v) => v.id === n.version)?.name ?? '';
   return {
     icon: 'message-square',
     noun: 'note',
@@ -266,23 +271,23 @@ export function noteSpec(
     onOpen: opts.onOpen,
     columns: [
       {
-        key: 'body',
+        key: 'name',
         label: 'Note',
         width: 'minmax(16rem, 1.5fr)',
         render: (n) =>
           opts.onOpen ? (
             <button className="truncate text-left text-accent hover:underline" onClick={() => opts.onOpen!(n)}>
-              {n.body}
+              {n.name}
             </button>
           ) : (
-            <span className="truncate">{n.body}</span>
+            <span className="truncate">{n.name}</span>
           ),
       },
       { key: 'regarding', label: 'Regarding', width: '11rem', render: (n) => <span className="truncate font-mono text-xs text-accent">{versionCode(n)}</span>, sortValue: (n) => versionCode(n) },
-      { key: 'from', label: 'From', width: '9rem', render: (n) => <PersonChip personId={n.authorId} />, sortValue: (n) => personName(n.authorId) },
-      { key: 'to', label: 'To', width: '9rem', render: (n) => <PersonChip personId={n.toId} />, sortValue: (n) => personName(n.toId) },
+      { key: 'from', label: 'From', width: '9rem', render: (n) => <PersonLink personId={n.author} />, sortValue: (n) => personName(n.author) },
+      { key: 'to', label: 'To', width: '9rem', render: (n) => <span className="truncate">{n.to.map(addressLabel).join(', ')}</span>, sortValue: (n) => n.to.map(addressLabel).join(', ') },
       { key: 'status', label: 'Status', width: '6rem', render: (n) => pill(ctx, 'Note', n) },
-      { key: 'created', label: 'Created', width: '8.5rem', render: (n) => formatDateTime(n.createdAt), sortValue: (n) => n.createdAt },
+      { key: 'created', label: 'Created', width: '8.5rem', render: (n) => formatDateTime(n.created_at), sortValue: (n) => n.created_at },
       { key: 'frame', label: 'Frame', width: '4.5rem', align: 'end', render: (n) => <span className="font-mono text-xs tabular-nums">{n.frame ?? '-'}</span> },
       { key: 'replies', label: 'Replies', width: '4.5rem', align: 'end', render: (n) => repliesOf(n).length, sum: (n) => repliesOf(n).length, sortValue: (n) => repliesOf(n).length },
     ],
@@ -296,63 +301,66 @@ export function noteSpec(
       media: (n) => versionCode(n),
       caption: (n) => (
         <>
-          <span className="truncate text-sm">{personName(n.authorId)}</span>
+          <span className="truncate text-sm">{personName(n.author)}</span>
           <span className="ml-auto shrink-0">{pill({ ...ctx, statusDisplay: 'icon' }, 'Note', n)}</span>
         </>
       ),
       badge: (n) => (n.frame !== undefined ? `Frame ${n.frame}` : 'Note'),
     },
     group: {
-      statusField: statusOf(ctx, 'Note', threads[0]?.projectId ?? null),
+      statusField: statusOf(ctx, 'Note', threads[0]?.project ?? null),
       fields: [
-        { code: 'status', label: 'Status' },
-        { code: 'authorId', label: 'From' },
-        { code: 'toId', label: 'To' },
-        { code: 'createdAt', label: 'Created' },
+        { api_name: 'status', label: 'Status' },
+        { api_name: 'author', label: 'From' },
+        { api_name: 'to', label: 'To' },
+        { api_name: 'created_at', label: 'Created' },
       ],
       value: (note, field) => {
-        if (field === 'status') return statusBucket(statusOf(ctx, 'Note', note.projectId), note.status);
-        if (field === 'authorId') return textBucket(note.authorId, personName(note.authorId));
-        if (field === 'toId') return textBucket(note.toId, personName(note.toId));
-        return textBucket(note.createdAt.slice(0, 10), formatDateTime(note.createdAt), note.createdAt);
+        if (field === 'status') return statusBucket(statusOf(ctx, 'Note', note.project), note.status);
+        if (field === 'author') return textBucket(note.author, personName(note.author));
+        if (field === 'to') {
+          const label = note.to.map(addressLabel).join(', ');
+          return textBucket(note.to.join(','), label);
+        }
+        return textBucket(note.created_at.slice(0, 10), formatDateTime(note.created_at), note.created_at);
       },
     },
   };
 }
 
-const KIND_ICON: Record<string, string> = { create: 'plus', update: 'pencil', delete: 'trash', config: 'settings', 'sign-in': 'log-in' };
+const KIND_ICON: Record<string, string> = { create: 'plus', update: 'pencil', delete: 'trash', config: 'settings', login: 'log-in' };
 
 function ActivityItem({ event }: { event: PipelineEvent }) {
-  const version = event.table === 'Version' ? versions.find((v) => v.id === event.recordId) : undefined;
-  const note = event.table === 'Note' ? notes.find((n) => n.id === event.recordId) : undefined;
-  const noteVersion = note ? versions.find((v) => v.id === note.versionId) : undefined;
+  const version = event.table === 'Version' ? versions.find((v) => v.id === event.record) : undefined;
+  const note = event.table === 'Note' ? notes.find((n) => n.id === event.record) : undefined;
+  const noteVersion = note ? versions.find((v) => v.id === note.version) : undefined;
   return (
     <article className="flex gap-3">
-      <Avatar personId={event.userId} size="md" />
+      <Avatar personId={event.who} size="md" />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <header className="flex items-center gap-2 text-sm">
           <Icon name={KIND_ICON[event.kind] ?? 'activity'} size={12} className="shrink-0 text-fg-subtle" />
-          <span className="truncate">{event.description}</span>
+          <span className="truncate">{event.name}</span>
           <span className="ml-auto shrink-0 text-xs text-fg-subtle">{formatDateTime(event.at)}</span>
         </header>
         {version && event.kind === 'create' && (
           <div className="flex items-center gap-3 rounded-lg border border-line bg-surface p-2">
             <span
               className="flex aspect-video w-32 shrink-0 items-center justify-center rounded-sm"
-              style={{ background: placeholderThumb(version.code) }}
+              style={{ background: placeholderThumb(version.name) }}
             >
               <Icon name="play" size={16} className="text-on-media/80" />
             </span>
             <span className="flex min-w-0 flex-col gap-1 text-sm">
-              <span className="font-mono text-xs text-accent">{version.code}</span>
+              <span className="font-mono text-xs text-accent">{version.name}</span>
               <span className="text-fg-muted">{version.description}</span>
             </span>
           </div>
         )}
         {note && noteVersion && (
           <div className="flex items-center gap-3 rounded-lg border border-line bg-surface-raised p-2 text-md">
-            {note.frame !== undefined && <FrameGrab seed={noteVersion.code} markup={note.hasMarkup} />}
-            <span className="min-w-0">{note.body}</span>
+            {note.frame !== undefined && <FrameGrab seed={noteVersion.name} markup={note.has_markup} />}
+            <span className="min-w-0">{note.name}</span>
           </div>
         )}
       </div>
@@ -372,26 +380,26 @@ export function activitySpec(list: PipelineEvent[]): RecordSpec<PipelineEvent> {
     defaultView: 'card',
     columns: [
       { key: 'at', label: 'When', width: '8.5rem', render: (e) => formatDateTime(e.at) },
-      { key: 'who', label: 'Who', width: '10rem', render: (e) => <PersonChip personId={e.userId} />, sortValue: (e) => personName(e.userId) },
+      { key: 'who', label: 'Who', width: '10rem', render: (e) => <PersonLink personId={e.who} />, sortValue: (e) => personName(e.who) },
       { key: 'kind', label: 'Kind', width: '5.5rem', render: (e) => <span className="capitalize text-fg-muted">{e.kind}</span> },
-      { key: 'what', label: 'What happened', width: 'minmax(20rem, 1fr)', render: (e) => <span className="truncate">{e.description}</span>, sortValue: (e) => e.description },
+      { key: 'what', label: 'What happened', width: 'minmax(20rem, 1fr)', render: (e) => <span className="truncate">{e.name}</span>, sortValue: (e) => e.name },
       { key: 'id', label: 'Event', width: '5.5rem', align: 'end', render: (e) => <span className="font-mono text-xs text-fg-subtle">#{e.id}</span> },
     ],
     card: { columns: 1, render: (e) => <ActivityItem event={e} /> },
     thumb: {
-      media: (e) => e.recordId,
-      caption: (e) => <span className="truncate text-xs">{e.description}</span>,
+      media: (e) => e.record,
+      caption: (e) => <span className="truncate text-xs">{e.name}</span>,
       badge: (e) => e.table,
     },
     group: {
       fields: [
-        { code: 'kind', label: 'Kind' },
-        { code: 'userId', label: 'Who' },
-        { code: 'table', label: 'Table' },
+        { api_name: 'kind', label: 'Kind' },
+        { api_name: 'who', label: 'Who' },
+        { api_name: 'table', label: 'Table' },
       ],
       value: (event, field) => {
         if (field === 'kind') return textBucket(event.kind, event.kind);
-        if (field === 'userId') return textBucket(event.userId, personName(event.userId));
+        if (field === 'who') return textBucket(event.who, personName(event.who));
         return textBucket(event.table, event.table);
       },
     },
@@ -399,8 +407,6 @@ export function activitySpec(list: PipelineEvent[]): RecordSpec<PipelineEvent> {
 }
 
 export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
-  const library = (a: Asset) =>
-    a.projectId === null ? <span className="rounded-sm bg-accent-subtle px-1 text-xs text-fg">Library</span> : <span className="text-fg-subtle">Project</span>;
   return {
     icon: 'box',
     noun: 'asset',
@@ -414,7 +420,6 @@ export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
       { key: 'name', label: 'Asset', width: 'minmax(12rem, 1fr)', render: (a) => <span className="font-medium">{a.name}</span> },
       { key: 'code', label: 'Code', width: '9rem', render: (a) => <span className="font-mono text-xs">{a.code}</span> },
       { key: 'type', label: 'Type', width: '6rem', render: (a) => <span className="capitalize">{a.type}</span> },
-      { key: 'scope', label: 'Scope', width: '6rem', render: library, sortValue: (a) => (a.projectId === null ? 'Library' : 'Project') },
       { key: 'status', label: 'Status', width: '8.5rem', render: (a) => pill(ctx, 'Asset', a) },
     ],
     card: {
@@ -425,7 +430,6 @@ export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
       fields: [
         { label: 'Code', render: (a) => <span className="font-mono text-xs">{a.code}</span> },
         { label: 'Type', render: (a) => <span className="capitalize">{a.type}</span> },
-        { label: 'Scope', render: library },
       ],
     },
     thumb: {
@@ -438,16 +442,14 @@ export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
       ),
     },
     group: {
-      statusField: statusOf(ctx, 'Asset', list[0]?.projectId ?? null),
+      statusField: statusOf(ctx, 'Asset', list[0]?.project ?? null),
       fields: [
-        { code: 'type', label: 'Type' },
-        { code: 'status', label: 'Status' },
-        { code: 'scope', label: 'Scope' },
+        { api_name: 'type', label: 'Type' },
+        { api_name: 'status', label: 'Status' },
       ],
       value: (asset, field) => {
-        if (field === 'status') return statusBucket(statusOf(ctx, 'Asset', asset.projectId), asset.status);
-        if (field === 'type') return textBucket(asset.type, asset.type);
-        return textBucket(asset.projectId ?? 'library', asset.projectId === null ? 'Library' : 'Project');
+        if (field === 'status') return statusBucket(statusOf(ctx, 'Asset', asset.project), asset.status);
+        return textBucket(asset.type, asset.type);
       },
     },
     gantt: {
@@ -459,11 +461,11 @@ export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
           direction={ctx.direction}
           statusDisplay={ctx.statusDisplay}
           zoom={zoom}
-          taskList={allTasks.filter((task) => task.entityType === 'Asset' && list.some((asset) => asset.id === task.entityId))}
+          taskList={allTasks.filter((task) => task.link_table === 'Asset' && list.some((asset) => asset.id === task.link))}
           levels={grouping}
           onColumnContextMenu={
             onColumnContextMenu
-              ? (event, column) => onColumnContextMenu(event, { key: column.code, label: column.label })
+              ? (event, column) => onColumnContextMenu(event, { key: column.api_name, label: column.label })
               : undefined
           }
         />

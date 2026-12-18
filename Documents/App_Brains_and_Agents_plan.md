@@ -22,7 +22,7 @@ isProject: false
 
 # App brains and agents plan
 
-Living document. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md) §14 (wikis / BYOA), [roadmap.md](../roadmap.md) Phase 7, [api_plan.md](api_plan.md), [all_app_actions.md](all_app_actions.md), [architecture.md](architecture.md), [Business_model.md](Business_model.md).
+Living document. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md) §14 (wikis / BYOA), [Product_roadmap.md](../Product_roadmap.md) Phase 7, [api_plan.md](api_plan.md), [all_app_actions.md](all_app_actions.md), [architecture.md](architecture.md), [Business_model.md](Business_model.md).
 
 Working product name: **SGPipeline**.
 
@@ -135,7 +135,7 @@ flowchart LR
 
 **System prompt (stable, cached)**
 
-- Who the agent is, the product's core concepts (company → project → tables, pages, views, Configure, permissions, Events, two-way relationships such as Shot.tasks / Shot.assets).
+- Who the agent is, the product's core concepts (company → project → tables, pages, views, Configure, permissions, Events, two-way relationships such as Shot.task_link_reverse / Shot.assets).
 - Tool usage rules: look before you answer; dry-run before you change; read back after you change; never claim success without verification.
 - Communication rules: short progress notes, lead with the outcome, cite what you looked at.
 - Kept stable so prompt caching works (§10).
@@ -170,7 +170,7 @@ flowchart LR
 **Familiar shapes**
 
 - Filters, fields and entity references look like Shotgun API3 and plain JSON, which models have seen a lot.
-- System names are predictable (`shot.tasks`, `task.entity`), matching what Configure shows.
+- System names are predictable (`shot.assets`, `task.link`), matching what Configure shows.
 - **Code mode (later, optional):** a sandboxed Python environment with our SDK, so the agent can write a short script for bulk or analytical work. Very strong for TD-style tasks; needs a sandbox, time and memory limits, and the same permissions. Decide in Stage 6.
 
 ---
@@ -346,7 +346,7 @@ Each stage has a benchmark pass threshold before it ships. Thresholds are starti
 | **5 — MCP (optional)** | MCP server over Stage 4 | Same as Stage 4 from Cursor / Claude Desktop |
 | **6 — Cost tuning, code mode, specialist model** | Routing, caching, optional sandboxed Python, optional small specialist model | Cost per task down without success-rate regression |
 
-Depends on Phase 1 of [roadmap.md](../roadmap.md) (public API, permissions, Events). Stages 0–1 can run on `@sgp/mock-data` before the real API exists.
+Depends on Phase 1 of [Product_roadmap.md](../Product_roadmap.md) (public API, permissions, Events). Stages 0–1 can run on `@sgp/mock-data` before the real API exists.
 
 ---
 
@@ -369,7 +369,7 @@ Depends on Phase 1 of [roadmap.md](../roadmap.md) (public API, permissions, Even
 ## 16. Success criteria
 
 - On the benchmark, our in-app agent scores within a few points of the best external agent using the same tools.
-- A new user can ask "turn on Gantt and manage Task fields" and the agent does it (Configure → Data, Shot \| Task, Shot.tasks), shows the diff, and verifies.
+- A new user can ask "turn on Gantt and manage Task fields" and the agent does it (Configure → Data, Shot \| Task, Shot.task_link_reverse), shows the diff, and verifies.
 - An Artist can never get the agent to reveal or edit fields their permission hides.
 - Users apply agent changes without fear because every change has a preview and an undo.
 - "How do I…" support volume drops; benchmark success trends up release over release.

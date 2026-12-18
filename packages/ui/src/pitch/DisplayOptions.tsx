@@ -2,7 +2,7 @@ import type {
   ConditionalFormat,
   DateFormat,
   EffectiveField,
-  EntityLinkDisplay,
+  LinkDisplay,
   GroupLevel,
   NumberDisplay,
   StatusDisplay,
@@ -55,7 +55,7 @@ const WRAP_PLACES_OF: Record<ShotView, WrapPlace[]> = {
 /**
  * The display options a field has, by the kind of value it holds, the same for a table's own fields and related ones:
  * text and links to many records wrap; every number (and formula that gives one) has number display; every date (and
- * formula that gives one) has date display; every status has status display; multi-entity links can show icons and
+ * formula that gives one) has date display; every status has status display; multi_link links can show icons and
  * hyperlinks.
  */
 export function displayOptionsOf(field: EffectiveField, fields: EffectiveField[]) {
@@ -65,7 +65,7 @@ export function displayOptionsOf(field: EffectiveField, fields: EffectiveField[]
     number: kind === 'number',
     date: kind === 'date',
     status: field.type === 'status',
-    multiEntity: field.type === 'multi-entity' || field.type === 'entity',
+    multiLink: field.type === 'multi_link' || field.type === 'link',
   };
 }
 
@@ -141,7 +141,7 @@ export function FieldViewDisplayOptions({
     );
   }
 
-  const code = field.code;
+  const code = field.api_name;
   const has = displayOptionsOf(field, fields);
   const own = draft.viewDisplay[view];
   const setDisplay = (change: Parameters<typeof withViewDisplay>[2]) =>
@@ -170,10 +170,10 @@ export function FieldViewDisplayOptions({
   };
   const sample = (display: NumberDisplay) => formatNumber(display.style === 'percent' ? 0.125 : 1234.5, display);
   const dateFormat = own?.dateFormat?.[code] ?? 'DD-Mon-YYYY';
-  const linkOf = (): EntityLinkDisplay => own?.linkDisplay?.[code] ?? {};
-  const setLink = (change: Partial<EntityLinkDisplay>) => {
+  const linkOf = (): LinkDisplay => own?.linkDisplay?.[code] ?? {};
+  const setLink = (change: Partial<LinkDisplay>) => {
     const next = { ...linkOf(), ...change };
-    const clean: EntityLinkDisplay = {
+    const clean: LinkDisplay = {
       ...(next.icon ? { icon: true } : {}),
       ...(next.hyperlink ? { hyperlink: true } : {}),
       ...(next.countOnly ? { countOnly: true } : {}),
@@ -355,7 +355,7 @@ export function FieldViewDisplayOptions({
           </div>
         )}
 
-        {has.multiEntity && (
+        {has.multiLink && (
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Link display</span>
             <label
@@ -396,7 +396,7 @@ export function FieldViewDisplayOptions({
               />
               Display with hyperlink
             </label>
-            {field.type === 'multi-entity' && (
+            {field.type === 'multi_link' && (
             <label
               className={`flex items-center gap-2 ${locked ? '' : 'cursor-pointer'}`}
               title={
@@ -555,7 +555,7 @@ export function FieldDisplayOptions({
   };
 }) {
   const on = (view: TableView) => !enabled || enabled.includes(view);
-  const code = field.code;
+  const code = field.api_name;
   const name = <span className="font-mono text-fg">{fieldSystemName(field)}</span>;
   const displayOf = (view: TableView) => (isShotView(view) ? draft.viewDisplay[view] : undefined);
   const setDisplay = (view: TableView, change: Parameters<typeof withViewDisplay>[2]) => {

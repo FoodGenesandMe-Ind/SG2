@@ -1,5 +1,6 @@
 import { choiceOptions, type EffectiveField, type GroupLevel, type TableView } from '@sgp/mock-data';
-import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useContext, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { placeholderThumb } from './color';
 import { nextSort, SortArrow, trackWidth, useColumnLayout } from './columns';
 import type { Direction } from './directions';
@@ -31,6 +32,8 @@ export interface RecordColumn<T> {
 export interface RecordSpec<T> {
   /** Record-type icon shown at the start of each table row (becomes a tick box when selected). */
   icon: string;
+  /** The table these rows belong to, so a record the viewer cannot read can stay unnamed. */
+  table?: string;
   noun: string;
   plural: string;
   rows: T[];
@@ -172,6 +175,8 @@ function RecordTable<T>({
   const summed = columns.filter((c) => c.sum);
   const firstSum = columns.findIndex((c) => c.sum);
   const labelSpan = firstSum >= 0 ? firstSum : columns.length;
+  const linkRead = useContext(LinkReadContext);
+  const cannotRead = (id: string) => !!linkRead && !!spec.table && !linkRead(spec.table, id);
   const tableRef = useRef<HTMLDivElement>(null);
   const layout = useColumnLayout({
     tableRef,
@@ -257,7 +262,7 @@ function RecordTable<T>({
                   onClick={(event) => selection.onRowClick(id, event)}
                   onMouseDown={selection.onRowMouseDown}
                   {...selection.itemProps(id)}
-                  onDoubleClick={spec.onOpen ? () => spec.onOpen!(row) : undefined}
+                  onDoubleClick={spec.onOpen && !cannotRead(id) ? () => spec.onOpen!(row) : undefined}
                   className={`grid cursor-default items-center border-b border-line text-md ${
                     selected ? 'bg-row-selected' : direction.zebra && i % 2 === 1 ? 'bg-row-alt hover:bg-row-hover' : 'hover:bg-row-hover'
                   }`}
@@ -266,14 +271,22 @@ function RecordTable<T>({
                   <span className="flex justify-center">
                     <RowTypeIcon icon={spec.icon} selected={selected} label={spec.noun} />
                   </span>
-                  {columns.map((c) => (
+                  {columns.map((c, index) => (
                     <span
                       key={c.key}
                       role="cell"
                       data-col={c.key}
                       className={`flex min-w-0 items-center overflow-hidden px-2 ${c.align === 'end' ? 'justify-end' : ''}`}
                     >
-                      {c.render(row)}
+                      {cannotRead(id) ? (
+                        index === 0 ? (
+                          <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+                            {RESTRICTED_LINK}
+                          </span>
+                        ) : null
+                      ) : (
+                        c.render(row)
+                      )}
                     </span>
                   ))}
                 </div>
@@ -310,7 +323,7 @@ function SelectionBar<T>({ spec, selection }: { spec: RecordSpec<T>; selection: 
 }
 
 /** One record as a card: the default card (media, title, status, fields) or the spec's own. Shared by Cards and Kanban. */
-function recordCard<T>(spec: RecordSpec<T>, row: T, selection: ReturnType<typeof useRowSelection>) {
+function recordCard<T>(spec: RecordSpec<T>, row: T, selection: ReturnType<typeof useRowSelection>, hidden = false) {
   const id = spec.rowId(row);
   const selected = selection.isSelected(id);
   const select = {
@@ -318,8 +331,18 @@ function recordCard<T>(spec: RecordSpec<T>, row: T, selection: ReturnType<typeof
     onClick: (event: MouseEvent) => selection.onRowClick(id, event),
     onMouseDown: selection.onRowMouseDown,
     ...selection.itemProps(id),
-    onDoubleClick: spec.onOpen ? () => spec.onOpen!(row) : undefined,
+    onDoubleClick: spec.onOpen && !hidden ? () => spec.onOpen!(row) : undefined,
   };
+  if (hidden) {
+    return (
+      <article key={id} {...select} className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-surface-raised p-2">
+        <RowTypeIcon icon={spec.icon} selected={selected} label={spec.noun} />
+        <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+          {RESTRICTED_LINK}
+        </span>
+      </article>
+    );
+  }
   const icon = <RowTypeIcon icon={spec.icon} selected={selected} label={spec.noun} />;
   return spec.card.render ? (
     <div key={id} {...select} className={`flex min-w-0 cursor-default gap-1.5 rounded-lg ${selected ? 'bg-row-selected ring-1 ring-accent' : ''}`}>
@@ -357,12 +380,14 @@ function recordCard<T>(spec: RecordSpec<T>, row: T, selection: ReturnType<typeof
 }
 
 export function RecordCards<T>({ spec, columns, grouping = [] }: { spec: RecordSpec<T>; columns: number; grouping?: GroupLevel[] }) {
+  const linkRead = useContext(LinkReadContext);
+  const cannotRead = (id: string) => !!linkRead && !!spec.table && !linkRead(spec.table, id);
   const selection = useRowSelection(spec.rows.map(spec.rowId), [], { drag: 'lasso' });
   const groups = spec.group && grouping.length ? groupByLevels(spec.rows, grouping, spec.group.value) : null;
   const [open, toggle] = useOpenSet(groups ? allGroupIds(groups) : [], groupingResetKey(grouping));
   const cardsOf = (rows: T[]) => (
     <div className="grid items-start gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-      {rows.map((row) => recordCard(spec, row, selection))}
+      {rows.map((row) => recordCard(spec, row, selection, cannotRead(spec.rowId(row))))}
     </div>
   );
   return (
@@ -382,7 +407,7 @@ export function RecordCards<T>({ spec, columns, grouping = [] }: { spec: RecordS
 
 /** Which field makes the Kanban columns. */
 export function KanbanFieldSelect({ fields, value, onChange }: { fields: GroupField[]; value: string; onChange: (code: string) => void }) {
-  const label = fields.find((field) => field.code === value)?.label ?? value;
+  const label = fields.find((field) => field.api_name === value)?.label ?? value;
   return (
     <select
       aria-label="Kanban field"
@@ -393,7 +418,7 @@ export function KanbanFieldSelect({ fields, value, onChange }: { fields: GroupFi
       onChange={(event) => onChange(event.target.value)}
     >
       {fields.map((field) => (
-        <option key={field.code} value={field.code}>
+        <option key={field.api_name} value={field.api_name}>
           {field.label}{field.type ? ` ${fieldTypeLabel(field)}` : ''}
         </option>
       ))}
@@ -404,8 +429,8 @@ export function KanbanFieldSelect({ fields, value, onChange }: { fields: GroupFi
 /** The Kanban field a page opens on: Status when the records have one, else the first field they group by. */
 export function defaultKanbanField<T>(spec: RecordSpec<T>, wanted?: string) {
   const fields = spec.group?.fields ?? [];
-  if (wanted && fields.some((field) => field.code === wanted)) return wanted;
-  return fields.find((field) => field.code === 'status')?.code ?? fields[0]?.code ?? '';
+  if (wanted && fields.some((field) => field.api_name === wanted)) return wanted;
+  return fields.find((field) => field.api_name === 'status')?.api_name ?? fields[0]?.api_name ?? '';
 }
 
 /**
@@ -425,6 +450,8 @@ export function RecordKanban<T>({
   direction: Direction;
   grouping?: GroupLevel[];
 }) {
+  const linkRead = useContext(LinkReadContext);
+  const cannotRead = (id: string) => !!linkRead && !!spec.table && !linkRead(spec.table, id);
   const selection = useRowSelection(spec.rows.map(spec.rowId), [], { drag: 'lasso' });
   const value = spec.group?.value;
   const buckets = new Map<string, { bucket: GroupBucket; rows: T[] }>();
@@ -445,7 +472,7 @@ export function RecordKanban<T>({
   const [start, setStart] = useState(0);
   const offset = Math.min(start, Math.max(0, columns.length - visible));
   const nudge = (delta: number) => setStart(Math.min(Math.max(0, columns.length - visible), offset + delta));
-  const fieldLabel = spec.group?.fields.find((item) => item.code === field)?.label ?? field;
+  const fieldLabel = spec.group?.fields.find((item) => item.api_name === field)?.label ?? field;
   const arrow = (side: 'earlier' | 'later') => {
     const enabled = side === 'earlier' ? offset > 0 : offset + visible < columns.length;
     return (
@@ -464,7 +491,7 @@ export function RecordKanban<T>({
       </button>
     );
   };
-  const cardsOf = (rows: T[]) => <div className="flex flex-col gap-2">{rows.map((row) => recordCard(spec, row, selection))}</div>;
+  const cardsOf = (rows: T[]) => <div className="flex flex-col gap-2">{rows.map((row) => recordCard(spec, row, selection, cannotRead(spec.rowId(row))))}</div>;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface" {...selection.containerProps}>
       {selection.lasso}
@@ -505,6 +532,8 @@ export function RecordKanban<T>({
 }
 
 export function RecordThumbs<T>({ spec, size, grouping = [] }: { spec: RecordSpec<T>; size: number; grouping?: GroupLevel[] }) {
+  const linkRead = useContext(LinkReadContext);
+  const cannotRead = (id: string) => !!linkRead && !!spec.table && !linkRead(spec.table, id);
   const selection = useRowSelection(spec.rows.map(spec.rowId), [], { drag: 'lasso' });
   const groups = spec.group && grouping.length ? groupByLevels(spec.rows, grouping, spec.group.value) : null;
   const [open, toggle] = useOpenSet(groups ? allGroupIds(groups) : [], groupingResetKey(grouping));
@@ -520,7 +549,7 @@ export function RecordThumbs<T>({ spec, size, grouping = [] }: { spec: RecordSpe
               onClick={(event) => selection.onRowClick(id, event)}
               onMouseDown={selection.onRowMouseDown}
               {...selection.itemProps(id)}
-              onDoubleClick={spec.onOpen ? () => spec.onOpen!(row) : undefined}
+              onDoubleClick={spec.onOpen && !cannotRead(id) ? () => spec.onOpen!(row) : undefined}
               className="group flex cursor-default flex-col gap-1.5"
               title="Click to select, double-click to open"
             >
@@ -528,7 +557,7 @@ export function RecordThumbs<T>({ spec, size, grouping = [] }: { spec: RecordSpe
                 className={`relative aspect-video rounded-md ring-2 ${selected ? 'ring-accent' : 'ring-transparent group-hover:ring-line-strong'}`}
                 style={{ background: placeholderThumb(spec.thumb.media(row)) }}
               >
-                {spec.thumb.badge && (
+                {!cannotRead(id) && spec.thumb.badge && (
                   <span className="absolute right-1.5 bottom-1.5 rounded-sm bg-surface-sunken/80 px-1 text-xs text-fg">
                     {spec.thumb.badge(row)}
                   </span>
@@ -538,7 +567,13 @@ export function RecordThumbs<T>({ spec, size, grouping = [] }: { spec: RecordSpe
                 <span className="flex w-4 shrink-0 justify-center">
                   <RowTypeIcon icon={spec.icon} selected={selected} label={spec.noun} />
                 </span>
-                {spec.thumb.caption(row)}
+                {cannotRead(id) ? (
+                  <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+                    {RESTRICTED_LINK}
+                  </span>
+                ) : (
+                  spec.thumb.caption(row)
+                )}
               </figcaption>
             </figure>
           );
@@ -592,7 +627,7 @@ export function RecordPage<T>({
   const grouping = groupingProp ?? ownGrouping;
   const setGrouping = onGrouping ?? setOwnGrouping;
   const ganttSeparate = !!spec.gantt && 'separate' in spec.gantt && !!spec.gantt.separate;
-  const [ownTaskGrouping, setOwnTaskGrouping] = useState<GroupLevel[]>([{ field: 'entityId', direction: 'asc' }]);
+  const [ownTaskGrouping, setOwnTaskGrouping] = useState<GroupLevel[]>([{ field: 'link', direction: 'asc' }]);
   const taskGrouping = taskGroupingProp ?? ownTaskGrouping;
   const setTaskGrouping = onTaskGrouping ?? setOwnTaskGrouping;
   const editingTasks = view === 'gantt' && ganttSeparate;
@@ -695,7 +730,7 @@ export function RecordPage<T>({
         >
           <Icon name="sliders-horizontal" /> Group
           {activeLevels.length > 0 && (
-            <span className="font-medium text-fg">{groupingLabel(activeLevels, (code) => activeFields.find((field) => field.code === code)?.label ?? code)}</span>
+            <span className="font-medium text-fg">{groupingLabel(activeLevels, (code) => activeFields.find((field) => field.api_name === code)?.label ?? code)}</span>
           )}
         </button>
         <ViewSwitcher views={spec.views} view={view} onView={setView} />
@@ -706,7 +741,7 @@ export function RecordPage<T>({
         <ManageFieldsDialog
           tableLabel={spec.plural}
           initialField={fieldsStart}
-          fields={spec.columns.map((column) => ({ code: column.key, label: column.label, type: 'text', hidden: false }) satisfies EffectiveField)}
+          fields={spec.columns.map((column) => ({ api_name: column.key, label: column.label, type: 'text', hidden: false }) satisfies EffectiveField)}
           shown={shownColumns}
           canManage={false}
           onSave={(shown) => setRecordColumns(shown)}
@@ -729,8 +764,8 @@ export function RecordPage<T>({
       )}
       {configureField && (
         <ConfigureFieldDialog
-          field={{ code: configureField.key, label: configureField.label, type: 'text', system: true, hidden: false }}
-          fields={[{ code: configureField.key, label: configureField.label, type: 'text', system: true, hidden: false }]}
+          field={{ api_name: configureField.key, label: configureField.label, type: 'text', system: true, hidden: false }}
+          fields={[{ api_name: configureField.key, label: configureField.label, type: 'text', system: true, hidden: false }]}
           canManage={false}
           onSave={() => setConfigureField(null)}
           onClose={() => setConfigureField(null)}

@@ -33,7 +33,7 @@ export const TableView: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: table view"
-      intro="The Shots page with totals at the top, grouped by sequence. Group each view under Page > Configure > Display, or right-click a column and choose Group by: up to ten fields. Drag a grip to reorder them; each field is ascending or descending. Grouping changes what you see right away. Saving the page so everyone else opens it that way stays with someone who can edit the page. Click a group arrow to collapse or expand it; Cmd+click collapses or expands every group at that level. Each row starts with the record's type icon (a shot). Click a row to select it and the icon becomes a tick; click it again to deselect it. Shift+click selects a range, Cmd+click adds or removes one. Press on a row and drag up or down to select every row you pass over. Click empty space or press Escape to clear the selection. Right-click a selection to copy, export a CSV, or delete (linked records are kept). After a copy, right-click empty space to paste; unique fields such as Shot are renamed, for example 020_0010 copy. Once anything is selected the header shows a tick box: faded for some, solid for all; click it to select all. Click a shot code to open its detail page."
+      intro="The Shots page with totals at the top, grouped by sequence. Group each view under Page > Configure > Display, or right-click a column and choose Group by: up to ten fields. Drag a grip to reorder them; each field is ascending or descending. Grouping changes what you see right away. Saving the page so everyone else opens it that way stays with someone who can edit the page. Click a group arrow to collapse or expand it; Cmd+click collapses or expands every group at that level. Each row starts with the record's type icon (a shot). Click a row to select it and the icon becomes a tick; click it again to deselect it. Shift+click selects a range, Cmd+click adds or removes one. Press on a row and drag up or down to select every row you pass over. Click empty space or press Escape to clear the selection. Right-click a selection to copy, export a CSV, or delete (linked records are kept). After a copy, right-click empty space to paste; unique fields such as Shot are renamed, for example 020_0010 copy. Once anything is selected the header shows a tick box: faded for some, solid for all; click it to select all. Click a shot name to open its detail page."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -114,7 +114,7 @@ export const ShotDetailPage: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: shot detail page"
-      intro="What opens when you click a shot. Modeled on Flow's entity page: a large thumbnail beside the key fields and the pipeline at a glance, then tabs. Every tab except Shot info is a page in its own right, with the same view options as any page (Table, Cards, Thumbnails, and Gantt when it has dates). Activity is the Event table for this shot. Add notes from the Notes tab with + Note; open any note for its detail page."
+      intro="What opens when you click a shot. Modeled on Flow's detail page: a large thumbnail beside the key fields and the pipeline at a glance, then tabs. Every tab except Shot info is a page in its own right, with the same view options as any page (Table, Cards, Thumbnails, and Gantt when it has dates). Activity is the Event table for this shot. Add notes from the Notes tab with + Note; open any note for its detail page."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -135,7 +135,7 @@ export const RecordDetailPage: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: record detail page (any table)"
-      intro="What opens when you click a linked record (an asset, a task, a bid) anywhere a link shows as a hyperlink. Laid out like the Shot detail page: media, name, status, key fields, and the pipeline when the record has tasks, then Activity, Info, and one tab per link to or from the record (Pip's Shots and Tasks). Tasks open in the gantt. Links in Info are hyperlinks too. Back returns to the page the link was on."
+      intro="What opens when you click a linked record (an asset, a task, a reel) anywhere a link shows as a hyperlink. Laid out like the Shot detail page: media, name, status, key fields, and the pipeline when the record has tasks, then Activity, Info, and one tab per link to or from the record (Pip's Shots and Tasks). Tasks open in the gantt. Links in Info are hyperlinks too. Back returns to the page the link was on."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -154,21 +154,9 @@ export const RecordDetailPage: StoryObj<Args> = {
   },
 };
 
-export const BidDetailPage: StoryObj = {
-  name: 'Record detail page: Bid',
-  render: () => (
-    <StoryFrame
-      title="Studio neutral: a custom table's record"
-      intro="A Bid, a custom table, opens the same way. Its Sub-bids tab lists the sub-bids whose Bid is this one."
-    >
-      <DarkAndLight direction={studioNeutral} initialDetail={{ kind: 'record', table: 'Bid', id: 'bid01' }} showComponents={false} height={640} />
-    </StoryFrame>
-  ),
-};
-
 const exampleNoteId =
-  notes.find((n) => n.hasMarkup && n.versionId.startsWith('v-010_0030') && notes.some((r) => r.parentNoteId === n.id))?.id ??
-  notes.find((n) => n.hasMarkup && notes.some((r) => r.parentNoteId === n.id))!.id;
+  notes.find((n) => n.has_markup && n.version.startsWith('v-010_0030') && notes.some((r) => r.reply_to === n.id))?.id ??
+  notes.find((n) => n.has_markup && notes.some((r) => r.reply_to === n.id))!.id;
 
 export const NoteDetailPage: StoryObj<Args> = {
   name: 'Note detail page',
@@ -361,6 +349,20 @@ export const QueryFields: StoryObj = {
   ),
 };
 
+export const RestrictedLinkedRecord: StoryObj = {
+  name: 'Restricted linked record',
+  tags: ['proposed'],
+  render: () => (
+    <StoryFrame
+      title="Studio neutral: a link the viewer cannot read"
+      intro="A link to a record the viewer cannot read stays visible as the text restricted, and it is not a link. Its tooltip says the viewer does not have permission to this link and should contact an Admin for more information. Claire Dubois is a Guest. Her project permission hides every table except Shot, so links from a shot to assets, sequences, and people show as restricted when she can open the page."
+    >
+      <ThemeLabel>Claire Dubois: Guest</ThemeLabel>
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={640} viewerId="p15" />
+    </StoryFrame>
+  ),
+};
+
 export const ConditionalEditPermission: StoryObj = {
   name: 'Conditional edit permission',
   render: () => (
@@ -461,7 +463,7 @@ export const ConfigureDataTab: StoryObj = {
   render: () => (
     <StoryFrame
       title="Configure views: Database tab"
-      intro="Page > Configure: rename the page from the header, then use Database, Display, or Conditional formatting tabs. Database is three panes: with Gantt on, Shot | Task selector then page query (Shot.tasks like Shot.assets; no separate Task query) | field list for the selected table | field configuration. Disable Gantt and Task leaves the selector. API JSON widgets have a copy control and Ctrl/Cmd+A selects JSON only. Display: field list | display options | preview. Conditional formatting is the rules board."
+      intro="Page > Configure: rename the page from the header, then use Database, Display, or Conditional formatting tabs. Database is three panes: with Gantt on, Shot | Task selector then page query (Shot.task_link_reverse like Shot.assets; no separate Task query) | field list for the selected table | field configuration. Disable Gantt and Task leaves the selector. API JSON widgets have a copy control and Ctrl/Cmd+A selects JSON only. Display: field list | display options | preview. Conditional formatting is the rules board."
     >
       <Specimen
         direction={studioNeutral}
@@ -529,7 +531,7 @@ export const ConditionalFormatting: StoryObj = {
         height={720}
         initialFormats={exampleConditionalFormats}
         initialProjectFormats={exampleProjectFormats}
-        initialFormatColumn="animationDue"
+        initialFormatColumn="animation_due"
       />
     </StoryFrame>
   ),
@@ -550,31 +552,21 @@ export const ConditionalFormattingResult: StoryObj = {
 };
 
 export const NavigationDocking: StoryObj = {
-  name: 'Navigation: docked and undocked',
+  name: 'Navigation: open and shut',
   render: () => (
     <StoryFrame
-      title="Docking the left navigation"
+      title="Opening and collapsing the left navigation"
       intro={
         <>
-          Docked, the navigation is part of the layout. Undocked, it collapses to a slim rail and the page gets the full
-          width; the rail button floats the navigation over the page until you click away or dock it again with the pin.
-          Each specimen below is live.
+          Open, the navigation pushes the page and stays open until you collapse it. Shut, it is a slim rail; the open
+          control brings it back. Drag the right edge to resize. There is no pin. Each specimen below is live.
         </>
       }
     >
-      <ThemeLabel>Docked</ThemeLabel>
-      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={520} />
-      <ThemeLabel>Undocked</ThemeLabel>
-      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={520} initialNavMode="undocked" />
-      <ThemeLabel>Undocked, navigation open over the page</ThemeLabel>
-      <Specimen
-        direction={studioNeutral}
-        theme="light"
-        showComponents={false}
-        height={520}
-        initialNavMode="undocked"
-        initialNavOpen
-      />
+      <ThemeLabel>Open</ThemeLabel>
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={520} initialNavOpen />
+      <ThemeLabel>Shut</ThemeLabel>
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={520} initialNavOpen={false} />
     </StoryFrame>
   ),
 };
@@ -592,6 +584,33 @@ export const StatusDisplayOptions: StoryObj = {
   ),
 };
 
+export const NoProjectPermission: StoryObj = {
+  name: 'Company nav without project permission',
+  tags: ['proposed'],
+  render: () => (
+    <StoryFrame
+      title="Studio neutral: Company nav without project permission"
+      intro="Nora Blake is a Company admin with no project permission. Company table pages open with no project filter. Records she cannot read stay off the page, and the header says how many restricted records it excluded. A Company row whose only page belongs to a project she cannot open stays a dead link, with the tooltip that she does not have permission to open it. Storybook has no live View as control on Table view; this story pins her as the viewer. Other stories already pin Claire Dubois and Lena Fischer."
+    >
+      <ThemeLabel>Nora Blake: Company admin, no project permission</ThemeLabel>
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={640} viewerId="p18" initialPage="home" />
+    </StoryFrame>
+  ),
+};
+
+export const CreateProjectAccess: StoryObj = {
+  name: 'Create project access list',
+  tags: ['proposed'],
+  render: () => (
+    <StoryFrame
+      title="Studio neutral: create a project"
+      intro="Open Projects and click + Project. The dialog lists everyone who will have access, including people whose company permission grants read-only access to new projects. Change a permission or remove a person before you create the project."
+    >
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={680} viewerId="p01" initialPage="projects" />
+    </StoryFrame>
+  ),
+};
+
 export const ProjectRoles: StoryObj = {
   name: 'Permissions',
   tags: ['proposed'],
@@ -600,9 +619,11 @@ export const ProjectRoles: StoryObj = {
       title="Permissions"
       intro={
         <>
-          Three tabs. Every user has a company permission (Default sees Inbox, Tasks, Timecards, My Pages, Agent panel).
-          Company permissions also gate Wiki, Asset Library, Company Pages, Projects, Users, Events, Issues, and Tables.
-          Project and Company third panes list users (+ Add user / Remove); names open the user detail page (header with
+          Three tabs. Every person has one company permission and one project permission per project.
+          A project record uses that project's permission. A record with no project uses the company permission.
+          Company permissions also gate Wiki, Company Pages, Projects, People, Events, Issues, and Tables.
+          Executive has Grant read-only access to all new projects. Creating a project lists everyone who will have access.
+          Project and Company third panes list people (+ Add person / Remove); names open the Person detail page (header with
           company permission and project permissions; tabs: Activity, Tasks, Notes, Timecards). Collapsible Permission
           (API) JSON matches Configure → Data → Query (API).
         </>

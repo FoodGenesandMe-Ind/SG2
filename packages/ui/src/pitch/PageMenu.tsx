@@ -16,7 +16,6 @@ function SavePageDialog({
   defaultName,
   folders,
   defaultFolderId,
-  levelLabel,
   onSave,
   onClose,
 }: {
@@ -24,7 +23,6 @@ function SavePageDialog({
   defaultName: string;
   folders: FolderOption[];
   defaultFolderId: string;
-  levelLabel: string;
   onSave: (name: string, folderId: string) => void;
   onClose: () => void;
 }) {
@@ -67,7 +65,7 @@ function SavePageDialog({
           <span className="w-16 text-fg-subtle">Folder</span>
           {personal ? (
             <span className="flex items-center gap-1.5 text-fg">
-              <Icon name="user" className="text-fg-subtle" /> My Pages, in {levelLabel}
+              <Icon name="user" className="text-fg-subtle" /> My Pages
             </span>
           ) : (
             <select aria-label="Folder" value={folderId} onChange={(e) => setFolderId(e.target.value)} className={input} style={height}>
@@ -140,8 +138,8 @@ export function PageMenu({
   const dirty = changes.length > 0;
   const perms = permissionsFor(viewerId);
   const viewer = people.find((p) => p.id === viewerId);
-  const canSave = shared ? perms.createsSharedPages : ownerId === viewerId;
-  const canSaveAs = perms.createsSharedPages;
+  const canSave = shared ? perms.creates_shared_pages : ownerId === viewerId;
+  const canSaveAs = perms.creates_shared_pages;
 
   useEffect(() => {
     if (!open) return;
@@ -255,7 +253,7 @@ export function PageMenu({
             <Icon name="undo-2" className="mt-0.5 shrink-0 text-fg-subtle" />
             <span className="flex flex-col">
               Revert
-              <span className="text-xs text-fg-subtle">Go back to the saved page</span>
+              <span className="text-xs text-fg-subtle">Go back to how you saved the Page</span>
             </span>
           </button>
           {canSave && (
@@ -309,7 +307,6 @@ export function PageMenu({
           defaultName={dialog.kind === 'personal' ? `My ${pageName.toLowerCase()}` : `${pageName} copy`}
           folders={folders}
           defaultFolderId={defaultFolderId}
-          levelLabel={levelLabel}
           onClose={() => setDialog(null)}
           onSave={(name, folderId) => {
             setDialog(null);

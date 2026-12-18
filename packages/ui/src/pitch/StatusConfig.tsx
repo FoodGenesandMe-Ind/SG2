@@ -1,5 +1,6 @@
 import { statusValues, type ListValue, type StatusValue } from '@sgp/mock-data';
 import { lazy, Suspense, useState } from 'react';
+import { FlipList } from './FlipList';
 import { Icon } from './Icon';
 import { useReorder } from './reorder';
 import { StatusPill } from './StatusPill';
@@ -316,6 +317,270 @@ export function StatusOptions({
       )}
       {!canManage && <p className="text-xs text-fg-subtle">Changing {term.many} needs permission to manage the schema.</p>}
     </fieldset>
+  );
+}
+
+/**
+ * A Status field's statuses laid out as in Configure > Display: Show ticked statuses at the top, dragged by their grips
+ * into the order work moves through, and Not shown below. A status not shown leaves the pick list, kanban columns, and
+ * sorts; records that hold one keep it.
+ */
+export function StatusShowList({
+  shown,
+  hidden,
+  pool,
+  usage,
+  canManage,
+  disabledReason,
+  noun,
+  onChange,
+  onCreateValue,
+  canEditValue = () => true,
+  editBlockedTitle,
+  onEditValue,
+  onDeleteValue,
+  canDeleteValue = () => true,
+  createNote,
+  listKey = 'statuses',
+}: {
+  /** Another list (Company or a project): rows jump instead of gliding. */
+  listKey?: string;
+  shown: string[];
+  /** Not shown, in the order they are listed. */
+  hidden: string[];
+  pool: ListValue[];
+  usage: (code: string) => number;
+  canManage: boolean;
+  /** Why the list cannot be changed, on hover. */
+  disabledReason?: string;
+  noun: string;
+  onChange: (shown: string[], hidden: string[]) => void;
+  /** A new status, shown at the end. */
+  onCreateValue: (value: ListValue) => void;
+  /** Whether a status's name and look can be edited here. */
+  canEditValue?: (code: string) => boolean;
+  /** Why a status cannot be edited here, on hover. */
+  editBlockedTitle?: (code: string) => string;
+  onEditValue?: (value: ListValue) => void;
+  /** Absent: statuses cannot be deleted here. Offered for statuses not shown that nothing uses. */
+  onDeleteValue?: (code: string) => void;
+  /** Whether a status nothing here uses can be deleted, for example when no project shows it. */
+  canDeleteValue?: (code: string) => boolean;
+  /** Under the Add Status form: where a new status goes. */
+  createNote?: string;
+}) {
+  const term = STATUS_TERM;
+  const look: ValueLook = 'status';
+  const labelOf = (code: string) => pool.find((value) => value.code === code)?.label ?? code;
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [confirmEdit, setConfirmEdit] = useState<ListValue | null>(null);
+  const finishEdit = (value: ListValue) => {
+    onEditValue?.(value);
+    setEditing(null);
+    setConfirmEdit(null);
+  };
+  const reorder = useReorder({ ids: canManage ? shown : [], onReorder: (next) => onChange(next, hidden) });
+  const plural = (n: number) => `${n} ${n === 1 ? noun : `${noun}s`}`;
+  const toggle = (code: string) => {
+    if (shown.includes(code)) {
+      if (shown.length <= 1) return;
+      onChange(
+        shown.filter((item) => item !== code),
+        [code, ...hidden.filter((item) => item !== code)],
+      );
+    } else {
+      onChange(
+        [...shown, code],
+        hidden.filter((item) => item !== code),
+      );
+    }
+  };
+
+  const row = (code: string, inShown: boolean) => {
+    const status = pool.find((item) => item.code === code);
+    const count = usage(code);
+    const last = inShown && shown.length <= 1;
+    const editable = !!onEditValue && canEditValue(code);
+    const deletable = !inShown && !!onDeleteValue && count === 0 && canDeleteValue(code);
+    const showTitle = disabledReason
+      ? disabledReason
+      : last
+        ? `${labelOf(code)} is the only status shown. A Status field needs at least one.`
+        : inShown
+          ? `${labelOf(code)} is shown: it is in the pick list, kanban columns, and sorts. Untick to move it to Not shown; ${count ? `the ${plural(count)} that hold it keep it` : 'nothing holds it now'}.`
+          : `${labelOf(code)} is not shown. Tick to show it at the end of the list.`;
+    return (
+      <div key={code} data-flip={code} data-status-row className={`flex flex-col rounded-sm transition-opacity ${inShown ? reorder.dimClass(code) : ''}`}>
+        <div {...(inShown ? reorder.itemProps(code) : {})} data-status-head className="group flex items-center gap-1.5 rounded-sm pl-0.5 hover:bg-row-hover" style={height}>
+          <span className="flex w-5 shrink-0 justify-center">
+            {inShown && (
+              <button
+                type="button"
+                className="flex size-5 cursor-grab items-center justify-center rounded-sm text-fg-subtle hover:text-fg active:cursor-grabbing disabled:cursor-default"
+                aria-label={`Drag ${labelOf(code)} to reorder`}
+                title={disabledReason ?? 'Drag to reorder'}
+                disabled={!canManage}
+                onPointerDown={(event) => canManage && reorder.startDrag(code, event)}
+              >
+                <Icon name="grip-vertical" size={14} />
+              </button>
+            )}
+          </span>
+          <span className="flex w-9 shrink-0 justify-center" title={showTitle}>
+            <input
+              type="checkbox"
+              aria-label={`${inShown ? 'Hide' : 'Show'} ${labelOf(code)}`}
+              checked={inShown}
+              disabled={!canManage || last}
+              onChange={() => toggle(code)}
+              className="accent-[var(--sgp-color-accent)] disabled:pointer-events-none disabled:opacity-50"
+            />
+          </span>
+          <span className="min-w-0 flex-1 truncate">
+            <StatusPill code={code} value={status} pillStyle="icon" display="long" />
+          </span>
+          <span className="w-10 shrink-0 font-mono text-xs text-fg-subtle">{status?.shortLabel}</span>
+          <span className="w-20 shrink-0 text-right text-xs text-fg-subtle">{count ? plural(count) : 'Not used'}</span>
+          {onEditValue && (
+            <button
+              type="button"
+              className="w-8 shrink-0 text-right text-xs text-accent hover:underline disabled:cursor-default disabled:text-fg-subtle disabled:no-underline"
+              aria-label={`Edit ${labelOf(code)}`}
+              aria-expanded={editing === code}
+              disabled={!canManage || !editable}
+              title={
+                disabledReason ??
+                (!editable
+                  ? (editBlockedTitle?.(code) ?? `${labelOf(code)} cannot be edited here.`)
+                  : count
+                    ? `Edit ${labelOf(code)}: its name, short name, icon, and color. ${plural(count)} ${count === 1 ? 'uses' : 'use'} it and change with it; you are asked first.`
+                    : `Edit ${labelOf(code)}: its name, short name, icon, and color.`)
+              }
+              onClick={() => {
+                setEditing((current) => (current === code ? null : code));
+                setConfirmEdit(null);
+              }}
+            >
+              Edit
+            </button>
+          )}
+          {onDeleteValue && (
+            <span className="w-12 shrink-0 text-right">
+              {deletable && (
+                <button
+                  type="button"
+                  className="text-xs text-accent hover:underline disabled:cursor-default disabled:text-fg-subtle disabled:no-underline"
+                  aria-label={`Delete ${labelOf(code)}`}
+                  disabled={!canManage}
+                  title={disabledReason ?? `Delete ${labelOf(code)}. Nothing uses it, so its name is free to use again.`}
+                  onClick={() => onDeleteValue(code)}
+                >
+                  Delete
+                </button>
+              )}
+            </span>
+          )}
+        </div>
+        {editing === code && status && !confirmEdit && (
+          <div className="mb-1 ml-8">
+            <CreateStatus
+              key={code}
+              initial={status}
+              listed={[...shown, ...hidden]}
+              pool={pool}
+              term={term}
+              look={look}
+              onAddExisting={() => {}}
+              onCreate={(next) => (count ? setConfirmEdit(next) : finishEdit(next))}
+              onCancel={() => setEditing(null)}
+            />
+          </div>
+        )}
+        {editing === code && status && confirmEdit && (
+          <div className="mb-1 ml-8 flex flex-col gap-2 rounded-md border border-warning p-2" role="alert">
+            <span className="flex flex-wrap items-center gap-1 text-sm">
+              <ValueName value={status} look={look} /> will be changed to <ValueName value={confirmEdit} look={look} /> on {plural(count)}. Are you sure you want to proceed?
+            </span>
+            <span className="flex gap-2">
+              <button
+                type="button"
+                className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
+                style={height}
+                autoFocus
+                title={`Change ${status.label} on ${plural(count)}`}
+                onClick={() => finishEdit(confirmEdit)}
+              >
+                Change it
+              </button>
+              <button
+                type="button"
+                className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
+                style={height}
+                title="Go back to editing without changing anything"
+                onClick={() => setConfirmEdit(null)}
+              >
+                Go back
+              </button>
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <p className="text-xs text-fg-subtle">
+        Tick the statuses to show and drag them into the order work moves through: it sets ascending and descending sorts, kanban columns, and the pick
+        list. A status not shown leaves those; records that hold one keep it.
+      </p>
+      <FlipList resetKey={listKey} className="flex flex-col">
+        <p className="flex items-center gap-1.5 py-1 pr-2 pl-0.5 text-xs text-fg-subtle">
+          <span className="w-5 shrink-0" />
+          <span className="w-9 shrink-0 text-center">Show</span>
+          <span>Status</span>
+        </p>
+        <div ref={reorder.listRef} role="group" aria-label="Shown statuses" className="relative flex flex-col">
+          {reorder.indicator}
+          {shown.map((code) => row(code, true))}
+        </div>
+        {hidden.length > 0 && <p className="mt-3 border-t border-line px-2 pt-2 pb-1 text-xs font-semibold text-fg-muted">Not shown</p>}
+        <div role="group" aria-label="Statuses not shown" className="flex flex-col">
+          {hidden.map((code) => row(code, false))}
+        </div>
+      </FlipList>
+      <button
+        type="button"
+        className={`flex items-center gap-1.5 self-start rounded-md border px-2 text-sm ${creating ? 'border-accent bg-accent-subtle' : 'border-line-strong hover:bg-row-hover'} disabled:opacity-40`}
+        style={height}
+        aria-expanded={creating}
+        disabled={!canManage}
+        title={disabledReason ?? (createNote ? `Add a status. ${createNote}` : 'Add a status at the end of the list')}
+        onClick={() => setCreating((open) => !open)}
+      >
+        <Icon name="plus" size={13} /> Add Status
+      </button>
+      {creating && (
+        <CreateStatus
+          listed={shown}
+          pool={pool}
+          term={term}
+          look={look}
+          onAddExisting={(code) => {
+            if (!shown.includes(code)) toggle(code);
+            setCreating(false);
+          }}
+          onCreate={(status) => {
+            onCreateValue(status);
+            setCreating(false);
+          }}
+          onCancel={() => setCreating(false)}
+        />
+      )}
+      {creating && createNote && <p className="text-xs text-fg-subtle">{createNote}</p>}
+      {disabledReason && <p className="text-xs text-fg-subtle">{disabledReason}</p>}
+    </div>
   );
 }
 

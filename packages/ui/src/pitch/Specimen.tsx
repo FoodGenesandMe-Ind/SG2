@@ -1,6 +1,7 @@
 import {
   company,
   folders,
+  pages,
   people,
   permissionsFor,
   type EffectiveField,
@@ -8,6 +9,7 @@ import {
   normalizeGroupMatch,
   projectConditionalFormats,
   resolveTableConfig,
+  withProjectValues,
   sameScope,
   tables,
   type ConditionalFormat,
@@ -28,7 +30,12 @@ import { ComponentStrip } from './ComponentStrip';
 import type { Direction } from './directions';
 import { GanttZoomSlider, type GanttLayout } from './Gantt';
 import { Icon } from './Icon';
-import { NavTreeSpecimen, type NavMode } from './NavTreeSpecimen';
+import { HOME_PAGE_ID, NAV_WIDTH_DEFAULT, NAV_WIDTH_MAX, NAV_WIDTH_MIN, NavTreeSpecimen, PERMISSIONS_PAGE_ID, RECYCLE_BIN_PAGE_ID } from './NavTreeSpecimen';
+import { RecycleBinPage } from './RecycleBin';
+import { getRemovedByTable, recycleProjects, recycleRecords, useRecycled } from './recycleStore';
+import { archiveProject, restoreArchivedProject, useArchivedProjects } from './archiveStore';
+import { RoleEditor } from './RoleEditor';
+import { PersonDetail } from './PersonDetail';
 import { NoteDetail } from './NoteDetail';
 import { PageMenu } from './PageMenu';
 import { completeLayout, layoutChanges, layoutFromPage, pageWithLayout, type PageLayout } from './pageLayout';
@@ -43,17 +50,24 @@ import { isShotView, withViewDisplay, type ShotView } from './viewDisplay';
 import { nextSort } from './columns';
 import { choiceOptions, notes, parentStatusChanges, tasks as allTasks } from '@sgp/mock-data';
 import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
+import { reverseFieldsFor, setLinkContext, setReverseWriter } from './reverseLinks';
 import { RecordNavContext, type RecordNav } from './recordNav';
+import { setProjectIcon } from './projectIconStore';
 import { findRecord, idsOfValue, recordById, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
 import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
-import { conditionBlock, EditBlockContext, type EditBlock } from './editRules';
-import { useProjectRoles } from './roleStore';
+import { canReadLinkedRecord, canReadRecord, conditionBlock, EditBlockContext, LinkReadContext, type EditBlock } from './editRules';
+import { EVENTS_READ_ONLY, projectConfigWrites } from './roles';
+import { CreateProjectDialog } from './CreateProjectDialog';
+import { CreateRecordDialog, NewRecordNotice } from './CreateRecordDialog';
+import { NewRecordContext, type NewRecordSignal } from './recordPages';
+import { useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
 import type { Breadcrumb } from './Breadcrumbs';
 import { noteSubject } from './notes';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
 import {
   copyShots,
+  DeleteProjectsDialog,
   DeleteRecordsDialog,
   exportShotsCsv,
   PasteRecordsDialog,
@@ -63,7 +77,7 @@ import {
   useCopiedShots,
 } from './recordActions';
 import { groupingLabel, taskGroupFields } from './grouping';
-import { getTablePage, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, VIEW_LABEL, type TablePageModel } from './tablePage';
+import { defaultTablePages, getTablePage, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, VIEW_LABEL, type TablePageModel } from './tablePage';
 import { countLabel, tableKind } from './tableKind';
 import {
   analyzeQuickFilters,
@@ -76,16 +90,17 @@ import {
 
 const SHOTS_PAGE_ID = 'pg-lmp-shots';
 const DASHBOARD_PAGE_ID = 'pg-lmp-producer-dashboard';
-const NAV_MODE_KEY = 'sgp.navMode';
+const NAV_OPEN_KEY = 'sgp.navOpen';
+const NAV_WIDTH_KEY = 'sgp.navWidth';
 
 const PROJECT_ID = 'prj01';
 
-export type SpecimenPage = 'shots' | 'tasks' | 'dashboard';
+export type SpecimenPage = 'shots' | 'tasks' | 'dashboard' | 'projects' | 'home';
 
 /** A link value after its field's tables changed: only ids still found in those tables stay. */
 function fitLinks(value: unknown, field: EffectiveField) {
   const ids = (Array.isArray(value) ? value : value == null || value === '' ? [] : [value]).map(String).filter((id) => findRecord(field.linkTo ?? [], id));
-  return field.type === 'entity' ? ids[0] : ids;
+  return field.type === 'link' ? ids[0] : ids;
 }
 
 export type SpecimenDetail =
@@ -111,7 +126,7 @@ function TopBar({ viewerId }: { viewerId: string }) {
         <Icon name="clapperboard" size={16} /> SGPipeline
       </span>
       <span className="text-sm text-chrome-muted">{company.name}</span>
-      <label className="mx-auto flex h-7 w-96 items-center gap-2 rounded-md border border-chrome-muted/30 bg-chrome-fg/10 px-2 text-sm text-chrome-muted">
+      <label className="mx-auto flex h-7 w-96 min-w-0 max-w-full items-center gap-2 rounded-md border border-chrome-muted/30 bg-chrome-fg/10 px-2 text-sm text-chrome-muted">
         <Icon name="search" className="shrink-0" />
         <input
           aria-label="Global search"
@@ -137,11 +152,15 @@ function TopBar({ viewerId }: { viewerId: string }) {
 
 function PageHeader({
   title,
+  projectName,
+  summaryFlash = 0,
   folder,
   pageMenu,
   summary,
   searchLabel,
   addLabel,
+  onAdd,
+  addDisabledReason,
   views,
   view,
   onView,
@@ -153,11 +172,16 @@ function PageHeader({
   onFilters,
 }: {
   title: string;
+  projectName: string;
   folder: string;
   pageMenu?: ReactNode;
   summary: string;
+  /** Changes when the record count changes after a notice, to flash it green. */
+  summaryFlash?: number;
   searchLabel: string;
   addLabel: string;
+  onAdd?: () => void;
+  addDisabledReason?: string;
   views: TableView[];
   view: TableView;
   onView: (view: TableView) => void;
@@ -175,20 +199,23 @@ function PageHeader({
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-line bg-surface px-4 py-2.5">
       <nav className="flex min-w-0 items-center gap-1 text-xs text-fg-subtle" aria-label="Breadcrumb">
-        <span className="shrink-0">The Last Lamplighter</span>
+        <span className="shrink-0">{projectName}</span>
         <Icon name="chevron-right" size={12} className="shrink-0" />
-        {folder !== 'The Last Lamplighter' && (
+        {folder !== projectName && (
           <>
             <span className="shrink-0">{folder}</span>
             <Icon name="chevron-right" size={12} className="shrink-0" />
           </>
         )}
         <h1 className="shrink-0 text-xl font-semibold text-fg">{title}</h1>
-        <span className="min-w-0 truncate pl-1 text-sm" title={summary}>
+        <span className="relative min-w-0 truncate rounded-sm pl-1 text-sm" title={summary}>
           — {summary}
+          {summaryFlash > 0 && (
+            <span key={summaryFlash} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />
+          )}
         </span>
       </nav>
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         <span className="flex items-center">{controls}</span>
         <SearchField label={searchLabel} />
         {onFilters && (
@@ -231,7 +258,7 @@ function PageHeader({
           </button>
         )}
         <ViewSwitcher views={views} view={view} onView={onView} />
-        <AddButton label={addLabel} />
+        <AddButton label={addLabel} onClick={onAdd} disabledReason={addDisabledReason} />
         {pageMenu}
       </div>
     </div>
@@ -255,7 +282,7 @@ export interface SpecimenProps {
   initialPage?: SpecimenPage;
   initialView?: TableView;
   initialStatusDisplay?: StatusDisplay;
-  initialNavMode?: NavMode;
+  /** When set, overrides the saved open/shut preference for this specimen. */
   initialNavOpen?: boolean;
   initialDetail?: SpecimenDetail;
   showComponents?: boolean;
@@ -282,8 +309,7 @@ export function Specimen({
   initialPage = 'shots',
   initialView,
   initialStatusDisplay,
-  initialNavMode,
-  initialNavOpen = false,
+  initialNavOpen,
   initialDetail,
   showComponents = true,
   height = 600,
@@ -295,7 +321,16 @@ export function Specimen({
   initialFieldsMode = 'view',
   initialFieldsSection = 'fields',
 }: SpecimenProps) {
-  const initialPageId = initialPage === 'tasks' ? TASKS_PAGE_ID : initialPage === 'dashboard' ? DASHBOARD_PAGE_ID : SHOTS_PAGE_ID;
+  const initialPageId =
+    initialPage === 'tasks'
+      ? TASKS_PAGE_ID
+      : initialPage === 'dashboard'
+        ? DASHBOARD_PAGE_ID
+        : initialPage === 'projects'
+          ? 'pg-projects'
+          : initialPage === 'home'
+            ? HOME_PAGE_ID
+            : SHOTS_PAGE_ID;
   // Session edits, kept per table so every table page works the same way.
   const [recordPatches, setRawRecordPatches] = useState<PerTable<Record<string, Partial<AnyRecord>>>>({});
   type RecordPatches = PerTable<Record<string, Partial<AnyRecord>>>;
@@ -313,7 +348,9 @@ export function Specimen({
       return { ...all, Task: next };
     });
   const [addedRecords, setAddedRecords] = useState<PerTable<AnyRecord[]>>({});
-  const [removedRecordIds, setRemovedRecordIds] = useState<PerTable<string[]>>({});
+  const recycled = useRecycled();
+  useArchivedProjects();
+  const removedRecordIds = useMemo(() => getRemovedByTable(), [recycled]);
   const [customFieldsBy, setCustomFieldsBy] = useState<PerTable<EffectiveField[]>>({});
   const [removedFieldsBy, setRemovedFieldsBy] = useState<PerTable<string[]>>({});
   const [fieldPatchesBy, setFieldPatchesBy] = useState<PerTable<Record<string, Partial<EffectiveField>>>>({});
@@ -325,13 +362,23 @@ export function Specimen({
   // The same dialog, two ways in: Manage fields (configuration) and Page > Configure (display options).
   const [fieldsMode, setFieldsMode] = useState<'fields' | 'view'>(initialFieldsMode);
   const [fieldsSection, setFieldsSection] = useState<'fields' | 'formats' | 'group' | 'data' | 'summary'>(initialFieldsSection);
+  const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [createRecordOpen, setCreateRecordOpen] = useState(false);
+  const [createdRecord, setCreatedRecord] = useState<{ id: string; n: number } | null>(null);
+  const [offPageNotice, setOffPageNotice] = useState<string | null>(null);
+  const [countFlash, setCountFlash] = useState(0);
+  const [projectRoles] = useProjectRoles();
+  const [companyRoles] = useCompanyRoles();
+  const [memberships] = useMemberships();
+  const [companyAssignments] = useCompanyAssignments();
+  const sessionProjects = useSessionProjects();
+  const generatedPages = defaultTablePages(sessionProjects);
   const openFields = (mode: 'fields' | 'view', field?: string, section: 'fields' | 'formats' | 'group' | 'data' | 'summary' = 'fields') => {
     setFieldsMode(mode);
     setFieldsStart(field);
     setFieldsSection(section);
     setFieldsOpen(true);
   };
-  const [projectRoles] = useProjectRoles();
   const [locks, setLocks] = useState<Record<string, 'locked' | 'system'>>({ sh010_10: 'locked', sh030_30: 'system' });
   const copiedRecords = useCopiedShots();
   const [recordMenu, setRecordMenu] = useState<
@@ -341,7 +388,7 @@ export function Specimen({
   const recordActions = {
     onRecords: (event: MouseEvent, shots: AnyRecord[]) => setRecordMenu({ kind: 'records', x: event.clientX, y: event.clientY, shots }),
     onBlank: (event: MouseEvent) => {
-      if (copiedRecords) setRecordMenu({ kind: 'paste', x: event.clientX, y: event.clientY });
+      if (copiedRecords && table !== 'Event') setRecordMenu({ kind: 'paste', x: event.clientX, y: event.clientY });
     },
   };
   const [detail, setDetail] = useState<SpecimenDetail | null>(initialDetail ? openable(initialDetail) : null);
@@ -363,15 +410,32 @@ export function Specimen({
     openRecord: (table, id) => goTo(openable({ kind: 'record', table, id })),
     openLinked: ({ field, ids, owner }) => goTo({ kind: 'linked', field, ids, owner }),
   };
-  const [navMode, setNavModeState] = useState<NavMode>(
-    () => initialNavMode ?? ((typeof localStorage !== 'undefined' && (localStorage.getItem(NAV_MODE_KEY) as NavMode)) || 'docked'),
-  );
-  const setNavMode = (mode: NavMode) => {
-    setNavModeState(mode);
-    if (typeof localStorage !== 'undefined') localStorage.setItem(NAV_MODE_KEY, mode);
+  const [navOpen, setNavOpenState] = useState(() => {
+    if (initialNavOpen !== undefined) return initialNavOpen;
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(NAV_OPEN_KEY);
+      if (saved === '0') return false;
+      if (saved === '1') return true;
+      // Migrate the old docked/undocked preference: undocked started shut.
+      const legacy = localStorage.getItem('sgp.navMode');
+      if (legacy === 'undocked') return false;
+    }
+    return true;
+  });
+  const setNavOpen = (open: boolean) => {
+    setNavOpenState(open);
+    if (typeof localStorage !== 'undefined') localStorage.setItem(NAV_OPEN_KEY, open ? '1' : '0');
   };
-  const [navOpen, setNavOpen] = useState(initialNavOpen);
-  const [navOverlayHost, setNavOverlayHost] = useState<HTMLDivElement | null>(null);
+  const [navWidth, setNavWidthState] = useState(() => {
+    if (typeof localStorage === 'undefined') return NAV_WIDTH_DEFAULT;
+    const saved = Number(localStorage.getItem(NAV_WIDTH_KEY));
+    if (!Number.isFinite(saved)) return NAV_WIDTH_DEFAULT;
+    return Math.min(NAV_WIDTH_MAX, Math.max(NAV_WIDTH_MIN, saved));
+  });
+  const setNavWidth = (width: number) => {
+    setNavWidthState(width);
+    if (typeof localStorage !== 'undefined') localStorage.setItem(NAV_WIDTH_KEY, String(width));
+  };
   const [menu, setMenu] = useState<{ x: number; y: number; field: string; label: string } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [formatColumn, setFormatColumn] = useState<string | null>(initialFormatColumn ?? null);
@@ -394,7 +458,11 @@ export function Specimen({
   });
   const [drafts, setDrafts] = useState<Record<string, PageLayout>>(saved);
   const [pageId, setPageId] = useState(initialPageId);
-  const tablePage = (id: string) => extraPages.find((p) => p.id === id) ?? tablePageById(id);
+  const tablePage = (id: string) => extraPages.find((p) => p.id === id) ?? generatedPages.find((p) => p.id === id) ?? tablePageById(id);
+  const dashboardPage = (id: string) => {
+    const page = pages.find((item) => item.id === id);
+    return page?.type === 'dashboard' ? page : undefined;
+  };
   const namedPage = (id: string) => {
     const base = tablePage(id);
     if (!base) return base;
@@ -417,8 +485,10 @@ export function Specimen({
   const basePage = getTablePage(dataPage);
   const kind = basePage.kind;
   const projectId = basePage.projectId ?? PROJECT_ID;
-  // Field changes belong to one project: its values, formulas, and custom fields never reach another project.
-  const scoped = (code: string) => `${projectId}:${code}`;
+  /** Company pages show Company's statuses; a project page shows its project's own. */
+  const statusProjectId = basePage.projectId ?? null;
+  // Field configuration is Company-owned. A change made on any page applies to that table everywhere.
+  const scoped = (code: string) => code;
   const customFields = customFieldsBy[scoped(table)] ?? [];
   const fieldPatches = fieldPatchesBy[scoped(table)] ?? {};
   const removedFieldCodes = removedFieldsBy[table] ?? [];
@@ -428,12 +498,21 @@ export function Specimen({
     projectConditionalFormats.find((p) => p.projectId === projectId && p.table === table)?.formats ??
     [];
   const setProjectFormats = (formats: ConditionalFormat[]) => setProjectFormatsBy((all) => ({ ...all, [table]: formats }));
-  const patchRecord = (id: string, patch: Partial<AnyRecord>) =>
+  const patchRecord = (id: string, patch: Partial<AnyRecord>) => {
+    if (table === 'Project' && typeof patch.icon === 'string') setProjectIcon(id, patch.icon);
     setRecordPatches((all) => ({ ...all, [table]: { ...all[table], [id]: { ...all[table]?.[id], ...patch } } }));
+  };
   const recordsEdited = withRecordEdits(basePage, addedRecords[table] ?? [], removedRecordIds[table] ?? []);
   const pageSort = draft.sort ?? dataPage.query.sort ?? [];
+  const extraByTable: Record<string, EffectiveField[]> = {};
+  for (const [key, fields] of Object.entries(customFieldsBy)) {
+    extraByTable[key] = [...(extraByTable[key] ?? []), ...(fields ?? [])];
+  }
   // Field edits (status order, formulas) apply before sorting and grouping, so both follow them.
-  const patchedFields = recordsEdited.fields.map((field) => ({ ...field, ...fieldPatches[field.code] }));
+  const patchedFields = [
+    ...recordsEdited.fields.filter((field) => !field.reverseOf).map((field) => withProjectValues({ ...field, ...fieldPatches[field.api_name] }, statusProjectId)),
+    ...reverseFieldsFor(table, projectId, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatches[field.api_name] })),
+  ];
   // Fields of linked records the page shows (Project > Created by), each read through its link.
   const relatedUsed = [
     ...new Set(
@@ -457,17 +536,20 @@ export function Specimen({
   const patchedPage = withRecordPatches(recordsEdited, recordPatches[table] ?? {});
   const queryGroups = draft.queryFilterGroups ?? normalizeFilterGroups(dataPage.query);
   const groupMatch = draft.queryGroupMatch ?? normalizeGroupMatch(dataPage.query);
-  const queried = patchedPage.allRecords
-    .filter((record) => recordMatchesFilterGroups(record, queryGroups, groupMatch, { fields: patchedFields, projectId }))
-    .map((record) => withRelatedValues(record, relatedUsed));
+  const matched = patchedPage.allRecords.filter((record) =>
+    recordMatchesFilterGroups(record, queryGroups, groupMatch, { fields: patchedFields, projectId }),
+  );
+  const readable = matched.filter((record) => canReadRecord(projectRoles, viewerId, table, record, patchedFields));
+  const restrictedCount = matched.length - readable.length;
+  const queried = readable.map((record) => withRelatedValues(record, relatedUsed));
   const quickFilterColumns = useMemo(() => {
     const codes = draft.columns ?? dataPage.query.columns ?? [];
     return codes
       .map(
         (code) =>
-          patchedFields.find((field) => field.code === code) ??
-          customFields.find((field) => field.code === code) ??
-          relatedUsed.find((field) => field.code === code),
+          patchedFields.find((field) => field.api_name === code) ??
+          customFields.find((field) => field.api_name === code) ??
+          relatedUsed.find((field) => field.api_name === code),
       )
       .filter((field): field is EffectiveField => !!field);
   }, [draft.columns, patchedFields, customFields, relatedUsed, dataPage.query.columns]);
@@ -480,9 +562,12 @@ export function Specimen({
     ...patchedPage,
     allRecords: afterQuickFilter,
     fields: patchedFields,
-    fieldByCode: (code: string) =>
-      patchedFields.find((field) => field.code === code) ??
-      relatedUsed.find((field) => field.code === code),
+    fieldByCode: (code: string) => {
+      const field =
+        patchedFields.find((item) => item.api_name === code) ??
+        relatedUsed.find((item) => item.api_name === code);
+      return field?.hidden ? undefined : field;
+    },
   };
   const model = withGrouping(withSort(pageBase, pageSort, sortFields), draft.grouping);
   const filtersAreActive = quickFilterActive(quickFilter);
@@ -496,6 +581,7 @@ export function Specimen({
   const onRecordCommand = (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => {
     if (command === 'copy') copyShots(model, shots, statusDisplay);
     else if (command === 'export') exportShotsCsv(shotClip(model, shots, statusDisplay));
+    else if (table === 'Event') return;
     else setRecordConfirm({ kind: 'delete', shots });
   };
   // A card, kanban card, or thumbnail shows a field in one place: showing it in one part takes it out of the other.
@@ -514,8 +600,8 @@ export function Specimen({
   /** Who may edit records, and each record's lock: shared by the table, cards, kanban, and thumbnails. */
   const recordEditProps = {
     lockOf: (id: string) => locks[id] ?? 'open',
-    onEditRecord: permissionsFor(viewerId).readOnly ? undefined : patchRecord,
-    onToggleLock: permissionsFor(viewerId).managesSchema
+    onEditRecord: permissionsFor(viewerId).read_only ? undefined : patchRecord,
+    onToggleLock: permissionsFor(viewerId).manages_schema && table !== 'Event'
       ? (id: string) =>
           setLocks((all) => {
             const currentLock = all[id] ?? 'open';
@@ -557,28 +643,50 @@ export function Specimen({
 
   const ganttProps = { layout: draft.gantt, onLayout: (gantt: GanttLayout) => update(() => ({ gantt })) };
   const canFormat =
-    !!current && (current.shared ? permissionsFor(viewerId).createsSharedPages : current.ownerId === viewerId);
-  const canManageSchema = permissionsFor(viewerId).managesSchema;
-  const lockedField: EffectiveField = { code: 'locked', label: 'Locked', type: 'checkbox', system: true, hidden: false };
+    !!current && (current.shared ? permissionsFor(viewerId).creates_shared_pages : current.ownerId === viewerId);
+  const canManageSchema = permissionsFor(viewerId).manages_schema;
+  const lockedField: EffectiveField = { api_name: 'locked', label: 'Locked', type: 'checkbox', system: true, hidden: false };
+  setLinkContext(
+    (code) => {
+      const base = code === table ? patchedPage.allRecords : recordsOf(code);
+      return [...base, ...(addedRecords[code] ?? [])]
+        .filter((record) => !(removedRecordIds[code] ?? []).includes(record.id))
+        .map((record) => ({ ...record, ...recordPatches[code]?.[record.id] }));
+    },
+    (code) => projectFields(code, projectId),
+    extraByTable,
+  );
+  setReverseWriter((writes) => {
+    setRecordPatches((all) => {
+      const next = { ...all };
+      for (const write of writes) {
+        next[write.table] = { ...next[write.table], [write.id]: { ...next[write.table]?.[write.id], ...write.patch } };
+      }
+      return next;
+    });
+  });
+  const reverseFields = reverseFieldsFor(table, projectId, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatches[field.api_name] }));
   const manageFields = [
-    ...model.fields.filter((field) => !removedFieldCodes.includes(field.code)),
+    ...model.fields.filter((field) => !removedFieldCodes.includes(field.api_name) && !field.reverseOf),
     ...customFields,
+    ...reverseFields,
     ...relatedUsed,
     ...(canManageSchema ? [lockedField] : []),
   ];
-  const wrapColumn = !!menu && page === 'table' && draft.view === 'table' && canWrap(manageFields.find((field) => field.code === menu.field));
+  const wrapColumn = !!menu && page === 'table' && draft.view === 'table' && canWrap(manageFields.find((field) => field.api_name === menu.field));
   // The gantt always draws Task records: the page's own (a Tasks table) or the tasks of its records (has tasks).
   const taskFields = [
-    ...(resolveTableConfig('Task', projectId)?.fields ?? []).map((field) => ({ ...field, hidden: false, ...fieldPatchesBy[scoped('Task')]?.[field.code] })),
+    ...(resolveTableConfig('Task', projectId)?.fields ?? []).filter((field) => !field.reverseOf).map((field) => withProjectValues({ ...field, hidden: false, ...fieldPatchesBy[scoped('Task')]?.[field.api_name] }, statusProjectId)),
     ...(customFieldsBy[scoped('Task')] ?? []),
+    ...reverseFieldsFor('Task', projectId, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatchesBy[scoped('Task')]?.[field.api_name] })),
   ];
-  const wrapBlockedInGantt = !!menu && draft.view === 'gantt' && canWrap(taskFields.find((field) => field.code === menu.field));
+  const wrapBlockedInGantt = !!menu && draft.view === 'gantt' && canWrap(taskFields.find((field) => field.api_name === menu.field));
   const ganttTasks: Task[] =
     kind.gantt === 'records'
       ? (model.allRecords as unknown as Task[])
       : kind.gantt === 'tasks'
         ? allTasks
-            .filter((task) => model.allRecords.some((record) => record.id === task.entityId))
+            .filter((task) => model.allRecords.some((record) => record.id === task.link))
             .map((task) => ({ ...task, ...recordPatches.Task?.[task.id] }) as Task)
         : [];
   const patchTask = (id: string, patch: Partial<AnyRecord>) =>
@@ -603,14 +711,14 @@ export function Specimen({
     if (!replacements) return;
     const moves = model.allRecords
       .map((record) => {
-        const from = String(record[field.code] ?? '');
+        const from = String(record[field.api_name] ?? '');
         return replacements[from] ? { id: record.id, to: resolveReplacement(from, replacements) } : null;
       })
       .filter((move): move is { id: string; to: string } => !!move);
     if (moves.length === 0) return;
     setRecordPatches((all) => {
       const next = { ...all[table] };
-      for (const move of moves) next[move.id] = { ...next[move.id], [field.code]: move.to };
+      for (const move of moves) next[move.id] = { ...next[move.id], [field.api_name]: move.to };
       return { ...all, [table]: next };
     });
   };
@@ -626,15 +734,15 @@ export function Specimen({
     const own = draft.viewDisplay?.[view];
     const shaped = (field: EffectiveField): EffectiveField => ({
       ...field,
-      ...(own?.numberDisplay?.[field.code] ? { display: own.numberDisplay[field.code] } : {}),
-      ...(own?.dateFormat?.[field.code] ? { dateFormat: own.dateFormat[field.code] } : {}),
+      ...(own?.numberDisplay?.[field.api_name] ? { display: own.numberDisplay[field.api_name] } : {}),
+      ...(own?.dateFormat?.[field.api_name] ? { dateFormat: own.dateFormat[field.api_name] } : {}),
     });
     const ordered = own?.sort || own?.grouping ? withGrouping(withSort(pageBase, sortFor(view), sortFields), groupingFor(view)) : model;
-    const fields = manageFields.map(shaped);
+    const fields = manageFields.map(shaped).filter((field) => !field.hidden);
     return {
       ...ordered,
       fields,
-      fieldByCode: (code: string) => fields.find((field) => field.code === code),
+      fieldByCode: (code: string) => fields.find((field) => field.api_name === code),
       summaries: own?.summaries,
     };
   };
@@ -643,48 +751,48 @@ export function Specimen({
   const enabledOf = (all: TableView[]) => (draft.enabledViews ? all.filter((item) => draft.enabledViews!.includes(item)) : all);
   const projectScope = { level: 'project' as const, projectId: PROJECT_ID };
   const projectFolders = folders.filter((f) => sameScope(f.scope, projectScope));
-  const folderLabel = (p: TablePage) =>
-    !p.shared ? 'My Pages' : folders.find((f) => f.id === p.folderId)?.name ?? 'The Last Lamplighter';
+  const projectName = basePage.projectId ? String(recordById('Project', basePage.projectId)?.name ?? '') : company.name;
+  const folderLabel = (p: TablePage) => (!p.shared ? 'My Pages' : folders.find((f) => f.id === p.folderId)?.name ?? projectName);
   const tableConfig = resolveTableConfig(table, projectId);
   const ganttIsTasks = kind.gantt === 'tasks';
   const Noun = `${kind.noun.charAt(0).toUpperCase()}${kind.noun.slice(1)}`;
   /** What a gantt of tasks calls the record each task is linked to: "Shot" on a shots page, "Link" on the Tasks page. */
   const taskLinkLabel = ganttIsTasks ? Noun : 'Link';
   const fieldLabel = (code: string) => {
-    if (draft.view === 'gantt' && code === 'entityId') return taskLinkLabel;
+    if (draft.view === 'gantt' && code === 'link') return taskLinkLabel;
     return (
-      tableConfig?.fields.find((field) => field.code === code)?.label ??
-      customFields.find((field) => field.code === code)?.label ??
-      taskFields.find((field) => field.code === code)?.label ??
+      tableConfig?.fields.find((field) => field.api_name === code)?.label ??
+      customFields.find((field) => field.api_name === code)?.label ??
+      taskFields.find((field) => field.api_name === code)?.label ??
       code
     );
   };
   /**
-   * Page columns first, then every other field by name, then fields this project hides, marked "(hidden)". Grouping and
+   * Page columns first, then every other field by name, then hidden fields, marked "(hidden)". Grouping and
    * sorting can use any field, shown or not.
    */
   const orderedForPicking = (pool: EffectiveField[]) => {
-    const inColumns = draft.columns.map((code) => pool.find((field) => field.code === code)).filter((field): field is EffectiveField => !!field);
+    const inColumns = draft.columns.map((code) => pool.find((field) => field.api_name === code)).filter((field): field is EffectiveField => !!field);
     const byName = (a: EffectiveField, b: EffectiveField) => a.label.localeCompare(b.label);
-    const rest = pool.filter((field) => !draft.columns.includes(field.code));
+    const rest = pool.filter((field) => !draft.columns.includes(field.api_name));
     return [...inColumns, ...rest.filter((field) => !field.hidden).sort(byName), ...rest.filter((field) => field.hidden).sort(byName)].map((field) => ({
-      code: field.code,
+      api_name: field.api_name,
       label: field.hidden ? `${field.label} (hidden)` : field.label,
       type: field.type,
     }));
   };
-  /** With the fields this project hides, and session custom fields and edits. */
+  /** With hidden fields, and session custom fields and edits. */
   const allTableFields = () => {
-    const known = new Set(manageFields.map((field) => field.code));
-    const hidden = (tableConfig?.fields ?? []).filter((field) => field.hidden && !known.has(field.code));
+    const known = new Set(manageFields.map((field) => field.api_name));
+    const hidden = (tableConfig?.fields ?? []).filter((field) => field.hidden && !known.has(field.api_name));
     return [...manageFields, ...hidden];
   };
 
   // A record with several links groups under that set of links, for example "Ezra, Pip".
-  const groupFields = () => orderedForPicking(allTableFields().filter((field) => field.type !== 'media' && field.code !== 'id'));
+  const groupFields = () => orderedForPicking(allTableFields().filter((field) => field.type !== 'media' && field.api_name !== 'id'));
 
   /** Any field except the thumbnail and the lock, hidden ones included. */
-  const tableSortFields = () => orderedForPicking(allTableFields().filter((field) => field.type !== 'media' && field.code !== 'locked'));
+  const tableSortFields = () => orderedForPicking(allTableFields().filter((field) => field.type !== 'media' && field.api_name !== 'locked'));
 
   const saveCopy = (name: string, where: Pick<TablePage, 'shared' | 'folderId'>) => {
     if (!current) return;
@@ -702,8 +810,8 @@ export function Specimen({
       ownerId={current.ownerId}
       viewerId={viewerId}
       changes={layoutChanges(completeLayout(savedLayout, current), draft, fieldLabel)}
-      levelLabel="The Last Lamplighter"
-      folders={[{ id: '', label: 'The Last Lamplighter (top level)' }, ...projectFolders.map((f) => ({ id: f.id, label: f.name }))]}
+      levelLabel={projectName}
+      folders={[{ id: '', label: `${projectName} (top level)` }, ...projectFolders.map((f) => ({ id: f.id, label: f.name }))]}
       defaultFolderId={current.folderId ?? ''}
       onRevert={() => setDrafts((all) => ({ ...all, [pageId]: savedLayout }))}
       onSave={() => setSaved((all) => ({ ...all, [pageId]: draft }))}
@@ -715,15 +823,79 @@ export function Specimen({
 
   const activePageId = detail?.kind === 'issue' ? 'pg-issues' : pageId;
   const openPage = (id: string) => {
-    if (id !== DASHBOARD_PAGE_ID && !tablePage(id)) return;
+    if (id !== HOME_PAGE_ID && id !== PERMISSIONS_PAGE_ID && id !== RECYCLE_BIN_PAGE_ID && !dashboardPage(id) && !tablePage(id)) return;
     setPageId(id);
     setQuickFilter(emptyQuickFilter());
     closeDetail();
   };
+  const homeContent = (
+    <PersonDetail
+      home
+      personId={viewerId}
+      breadcrumbs={[{ label: company.name }, { label: 'Home' }]}
+      peerIds={[viewerId]}
+      peerIndex={0}
+    />
+  );
   const openRecord = (id: string) => goTo(openable({ kind: 'record', table, id }));
+  const recordsBelongToProject = !!tableConfig?.fields.some((field) => field.api_name === 'project');
+  const addDisabledReason =
+    table === 'Event'
+      ? EVENTS_READ_ONLY
+      : recordsBelongToProject && !basePage.projectId
+        ? `Each ${kind.noun} belongs to a project. Add ${kind.noun}s from that project's ${kind.label} page.`
+        : undefined;
+  const requiredFields = manageFields.filter((field) => field.api_name === kind.nameField);
+  /** Every record of the table, for a unique field's check. */
+  const tableRecords = () => [
+    ...recordsOf(table)
+      .filter((record) => !(removedRecordIds[table] ?? []).includes(record.id))
+      .map((record) => ({ ...record, ...recordPatches[table]?.[record.id] })),
+    ...(addedRecords[table] ?? []),
+  ];
+  /** A new record in this page's project with the values asked for, at the first shown status; the view then shows it. */
+  const createRecord = (values: Record<string, string>) => {
+    const now = new Date().toISOString();
+    const status = manageFields.find((field) => field.api_name === 'status' && field.type === 'status')?.validValues?.[0];
+    const record: AnyRecord = {
+      id: `${table}-new-${now.replace(/\D/g, '')}`,
+      ...(basePage.projectId ? { project: basePage.projectId } : {}),
+      ...(status ? { status } : {}),
+      ...values,
+      created_at: now,
+      created_by: viewerId,
+      updated_at: now,
+      updated_by: viewerId,
+    };
+    setAddedRecords((all) => ({ ...all, [table]: [...(all[table] ?? []), record] }));
+    setCreateRecordOpen(false);
+    setCreatedRecord({ id: record.id, n: Date.now() });
+  };
+  const newRecordSignal: NewRecordSignal | null = createdRecord && {
+    ...createdRecord,
+    onOffPage: (position, total) =>
+      setOffPageNotice(
+        position === null
+          ? `Your new ${Noun} record was created. It is not shown in this view.`
+          : `Your new ${Noun} record was created and placed in sort order ${position} of ${total}.`,
+      ),
+  };
+  /** A record's detail page edits records of any table: the page's own go through its patches, others alongside. */
+  const editDetailRecord = (code: string, id: string, patch: Partial<AnyRecord>) => {
+    if (code === table) {
+      patchRecord(id, patch);
+      return;
+    }
+    if (code === 'Project' && typeof patch.icon === 'string') setProjectIcon(id, patch.icon);
+    setRecordPatches((all) => ({ ...all, [code]: { ...all[code], [id]: { ...all[code]?.[id], ...patch } } }));
+  };
   const recordSource: RecordSource = {
     overrides: { [table]: patchedPage.allRecords },
     fieldsFor: (code) => (code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : undefined),
+    onEditRecord: recordEditProps.onEditRecord ? editDetailRecord : undefined,
+    lockOf: (code, id) => (code === table ? recordEditProps.lockOf(id) : 'open'),
+    editBlock: (code, record, field) =>
+      conditionBlock(projectRoles, viewerId, projectId, code, record, field, code === table ? manageFields : projectFields(code, projectId)),
   };
   /** Query fields read linked records with this session's edits, and open them like any link. */
   const querySource: QuerySource = {
@@ -735,14 +907,20 @@ export function Specimen({
     onOpen: recordNav.openRecord,
   };
   const projectFields: FieldsOf = (code, project) => {
-    const key = `${project ?? ''}:${code}`;
-    return [
-      ...(resolveTableConfig(code, project)?.fields ?? []).map((field) => ({ ...field, ...fieldPatchesBy[key]?.[field.code] })),
+    const key = scoped(code);
+    const fields = [
+      ...(resolveTableConfig(code, project)?.fields ?? []).filter((field) => !field.reverseOf).map((field) => withProjectValues({ ...field, ...fieldPatchesBy[key]?.[field.api_name] }, project)),
       ...(customFieldsBy[key] ?? []),
+    ];
+    return [
+      ...fields,
+      ...reverseFieldsFor(code, project, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatchesBy[key]?.[field.api_name] })),
     ];
   };
   /** A field the viewer may edit only under a condition reads only on records that do not meet it. */
   const editBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, projectId, table, record, field, manageFields);
+  const linkRead = (linkedTableCode: string, id: string) =>
+    canReadLinkedRecord(projectRoles, viewerId, projectId, linkedTableCode, id, projectFields(linkedTableCode, projectId), recordSource.overrides);
   const detailLabel = (item: SpecimenDetail | null | undefined): string => {
     if (!item) return current?.name ?? kind.label;
     if (item.kind === 'record') {
@@ -772,8 +950,8 @@ export function Specimen({
   const pathCrumbs = (): Breadcrumb[] => {
     const pageName = current?.name ?? kind.label;
     return [
-      { label: 'The Last Lamplighter' },
-      { label: current ? folderLabel(current) : 'Production' },
+      { label: projectName },
+      ...((current ? folderLabel(current) : 'Production') === projectName ? [] : [{ label: current ? folderLabel(current) : 'Production' }]),
       { label: pageName, onClick: closeDetail, title: `Go back to ${pageName}` },
       ...trail.flatMap((item, index) =>
         item ? [{ label: crumbLabel(item), onClick: () => backTo(index), title: `Go back to ${detailLabel(item)}` }] : [],
@@ -792,7 +970,17 @@ export function Specimen({
           id={open.id}
           direction={direction}
           statusDisplay={statusDisplay}
-          source={recordSource}
+          source={
+            open.table === table
+              ? recordSource
+              : {
+                  ...recordSource,
+                  overrides: {
+                    ...recordSource.overrides,
+                    [open.table]: recordsOf(open.table).map((record) => ({ ...record, ...recordPatches[open.table]?.[record.id] })),
+                  },
+                }
+          }
           onBack={goBack}
           backLabel={backLabel}
           onNavigate={(id) => setDetail({ kind: 'record', table: open.table, id })}
@@ -805,7 +993,7 @@ export function Specimen({
     if (open.kind === 'linked') {
       return (
         <LinkedRecordsPage
-          key={`${open.owner}-${open.field.code}`}
+          key={`${open.owner}-${open.field.api_name}`}
           field={open.field}
           ids={open.ids}
           owner={open.owner}
@@ -858,18 +1046,29 @@ export function Specimen({
       ) : draft.view === 'gantt' ? (
         <GanttZoomSlider zoom={draft.zoom} onZoom={setZoom} />
       ) : null;
-    const shown = model.allRecords.length;
-    const counted = filtersAreActive ? `${shown} of ${countLabel(kind, queried.length)}` : countLabel(kind, shown);
+    // While the notice about a new record is open, the count still reads as before; it changes, with a flash, on OK.
+    const held = offPageNotice && createdRecord ? 1 : 0;
+    const shown = model.allRecords.length - (model.allRecords.some((record) => record.id === createdRecord?.id) ? held : 0);
+    const counted = filtersAreActive ? `${shown} of ${countLabel(kind, queried.length - held)}` : countLabel(kind, shown);
+    const grouped = currentGrouping.length ? `${counted}, grouped by ${groupingLabel(currentGrouping, fieldLabel)}` : `${counted}${filtersAreActive ? '' : ', not grouped'}`;
+    const excluded =
+      restrictedCount > 0
+        ? ` Excludes ${restrictedCount} restricted ${restrictedCount === 1 ? kind.noun : kind.label}.`
+        : '';
     const ganttGrouping = draft.taskGrouping.length ? `, grouped by ${groupingLabel(draft.taskGrouping, fieldLabel)}` : ', not grouped';
     return (
       <>
         <PageHeader
           title={current?.name ?? kind.label}
+          projectName={projectName}
           folder={current ? folderLabel(current) : 'Production'}
           pageMenu={pageMenu}
-          summary={currentGrouping.length ? `${counted}, grouped by ${groupingLabel(currentGrouping, fieldLabel)}` : `${counted}${filtersAreActive ? '' : ', not grouped'}`}
+          summary={excluded ? `${grouped}.${excluded}` : grouped}
+          summaryFlash={countFlash}
           searchLabel={`Search ${kind.label.toLowerCase()}`}
           addLabel={Noun}
+          onAdd={table === 'Project' ? () => setCreateProjectOpen(true) : () => setCreateRecordOpen(true)}
+          addDisabledReason={addDisabledReason}
           views={enabledOf(kind.views)}
           view={draft.view}
           onView={setView}
@@ -880,6 +1079,7 @@ export function Specimen({
         />
         {draft.view === 'table' && (
           <TableGrid
+            key={pageId}
             direction={direction}
             statusDisplay={statusFor('table')}
             model={viewPage('table')}
@@ -894,12 +1094,13 @@ export function Specimen({
             onOpenRecord={openRecord}
             onEditRecord={recordEditProps.onEditRecord}
             recordActions={recordActions}
-            onColumnContextMenu={(event, field) => setMenu({ x: event.clientX, y: event.clientY, field: field.code, label: field.label })}
+            onColumnContextMenu={(event, field) => setMenu({ x: event.clientX, y: event.clientY, field: field.api_name, label: field.label })}
             onAddFields={() => openFields('view')}
           />
         )}
         {draft.view === 'card' && (
           <CardsView
+            key={pageId}
             direction={direction}
             statusDisplay={statusFor('card')}
             columns={draft.cardColumns}
@@ -923,6 +1124,7 @@ export function Specimen({
         )}
         {draft.view === 'thumb' && (
           <ThumbsView
+            key={pageId}
             direction={direction}
             statusDisplay={statusFor('thumb')}
             size={draft.thumbSize}
@@ -943,6 +1145,7 @@ export function Specimen({
         )}
         {draft.view === 'kanban' && (
           <KanbanView
+            key={pageId}
             direction={direction}
             statusDisplay={statusFor('kanban')}
             fieldCode={draft.kanbanField}
@@ -982,10 +1185,10 @@ export function Specimen({
               zoom={draft.zoom}
               taskList={ganttTasks}
               fields={taskFields}
-              onEditTask={permissionsFor(viewerId).readOnly ? undefined : patchTask}
+              onEditTask={permissionsFor(viewerId).read_only ? undefined : patchTask}
               levels={draft.taskGrouping}
               {...ganttProps}
-              onColumnContextMenu={(event, column) => setMenu({ x: event.clientX, y: event.clientY, field: column.code, label: column.label })}
+              onColumnContextMenu={(event, column) => setMenu({ x: event.clientX, y: event.clientY, field: column.api_name, label: column.label })}
               onAddFields={() => openFields('view')}
             />
           </>
@@ -996,44 +1199,49 @@ export function Specimen({
 
   const screen = (
     <div
-      className={`sgp-dir-${direction.id} sgp-theme-${theme} overflow-hidden rounded-lg border border-line bg-canvas font-sans text-md text-fg`}
+      className={`sgp-dir-${direction.id} sgp-theme-${theme} w-full min-w-0 overflow-hidden rounded-lg border border-line bg-canvas font-sans text-md text-fg`}
       style={{ colorScheme: theme }}
     >
       <TopBar viewerId={viewerId} />
-      <div className="relative isolate flex" style={{ height }}>
+      <div className="flex" style={{ height }}>
         <NavTreeSpecimen
           activePageId={activePageId}
           onOpenPage={openPage}
+          onUnarchiveProject={restoreArchivedProject}
           viewerId={viewerId}
-          extraPages={extraPages}
+          extraPages={[...generatedPages, ...extraPages]}
           pageNames={pageNames}
-          mode={navMode}
-          overlayOpen={navOpen}
-          overlayHost={navOverlayHost}
-          onToggleDock={() => {
-            setNavMode(navMode === 'docked' ? 'undocked' : 'docked');
-            setNavOpen(false);
-          }}
-          onToggleOverlay={() => setNavOpen(!navOpen)}
+          open={navOpen}
+          onToggle={() => setNavOpen(!navOpen)}
+          width={navWidth}
+          onWidthChange={setNavWidth}
         />
         <main
-          className="relative z-0 isolate flex min-w-0 flex-1"
-          style={{ transform: 'translateZ(0)' }}
-          onMouseDown={() => navMode === 'undocked' && setNavOpen(false)}
+          className="relative z-0 flex min-w-0 flex-1"
           onContextMenu={(event) => {
             const target = event.target as HTMLElement;
             if (target.closest('[data-record-surface], [role=columnheader], [role=separator], [role=menu], [role=dialog], nav, button, a, input, textarea, select')) return;
-            if (!copiedRecords) return;
+            if (!copiedRecords || table === 'Event') return;
             event.preventDefault();
             setRecordMenu({ kind: 'paste', x: event.clientX, y: event.clientY });
           }}
         >
           <RecordNavContext.Provider value={recordNav}>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {detail ? detailContent(detail) : page === 'table' ? pageContent() : <DashboardPage />}
+              {detail
+                ? detailContent(detail)
+                : pageId === HOME_PAGE_ID
+                  ? homeContent
+                  : pageId === PERMISSIONS_PAGE_ID
+                    ? <RoleEditor fill />
+                    : pageId === RECYCLE_BIN_PAGE_ID
+                      ? <RecycleBinPage />
+                    : page === 'table'
+                      ? pageContent()
+                      : <DashboardPage page={dashboardPage(pageId)} />}
             </div>
           </RecordNavContext.Provider>
-          {page === 'table' && !detail && (
+          {page === 'table' && pageId !== HOME_PAGE_ID && !detail && (
             <QuickFilterPanel
               open={quickFilterOpen}
               onClose={() => setQuickFilterOpen(false)}
@@ -1047,8 +1255,6 @@ export function Specimen({
             />
           )}
         </main>
-        {/* Full-shell layer after main so sticky gantt headers cannot composite above the undocked nav. */}
-        <div ref={setNavOverlayHost} className="pointer-events-none absolute inset-0 z-50 isolate" />
       </div>
       {showComponents && <ComponentStrip direction={direction} />}
       {menu && (
@@ -1140,15 +1346,41 @@ export function Specimen({
               : undefined
           }
           onDelete={
-            recordMenu.kind === 'records'
+            recordMenu.kind === 'records' && table !== 'Event'
               ? () => {
                   setRecordConfirm({ kind: 'delete', shots: recordMenu.shots });
                   setRecordMenu(null);
                 }
               : undefined
           }
+          deleteDisabledReason={recordMenu.kind === 'records' && table === 'Event' ? EVENTS_READ_ONLY : undefined}
+          onArchive={
+            recordMenu.kind === 'records' &&
+            table === 'Project' &&
+            recordMenu.shots.some((project) => !project.archived_at)
+              ? () => {
+                  for (const project of recordMenu.shots) {
+                    if (!project.archived_at) archiveProject(project.id);
+                  }
+                  setRecordMenu(null);
+                }
+              : undefined
+          }
+          onRestoreArchive={
+            recordMenu.kind === 'records' && table === 'Project' && recordMenu.shots.every((project) => !!project.archived_at)
+              ? () => {
+                  for (const project of recordMenu.shots) restoreArchivedProject(project.id);
+                  setRecordMenu(null);
+                }
+              : undefined
+          }
+          archiveDisabledReason={
+            recordMenu.kind === 'records' && table === 'Project' && recordMenu.shots.some((project) => !!project.is_template)
+              ? 'Template projects stay in Templates. Archive is for live projects.'
+              : undefined
+          }
           onPaste={
-            recordMenu.kind === 'paste'
+            recordMenu.kind === 'paste' && table !== 'Event'
               ? () => {
                   setRecordConfirm({ kind: 'paste' });
                   setRecordMenu(null);
@@ -1157,14 +1389,37 @@ export function Specimen({
           }
         />
       )}
-      {recordConfirm?.kind === 'delete' && (
+      {recordConfirm?.kind === 'delete' && table === 'Project' && (
+        <DeleteProjectsDialog
+          names={recordConfirm.shots.map((record) => recordName('Project', record))}
+          onClose={() => setRecordConfirm(null)}
+          onConfirm={() => {
+            recycleProjects(recordConfirm.shots, addedRecords, removedRecordIds, viewerId);
+            setRecordConfirm(null);
+          }}
+        />
+      )}
+      {recordConfirm?.kind === 'delete' && table !== 'Project' && (
         <DeleteRecordsDialog
           count={recordConfirm.shots.length}
           noun={kind.noun}
           onClose={() => setRecordConfirm(null)}
           onConfirm={() => {
-            const ids = recordConfirm.shots.map((s) => s.id);
-            setRemovedRecordIds((all) => ({ ...all, [table]: [...(all[table] ?? []), ...ids] }));
+            if (table === 'Event') {
+              setRecordConfirm(null);
+              return;
+            }
+            recycleRecords(
+              recordConfirm.shots.map((record) => ({
+                table,
+                tableLabel: tableLabel(table),
+                id: record.id,
+                name: recordName(table, record),
+                record,
+                deletedAt: new Date().toISOString(),
+                deletedBy: viewerId,
+              })),
+            );
             setRecordConfirm(null);
           }}
         />
@@ -1176,6 +1431,10 @@ export function Specimen({
           uniqueLabels={model.fields.filter((f) => f.unique).map((f) => f.label)}
           onClose={() => setRecordConfirm(null)}
           onConfirm={() => {
+            if (table === 'Event') {
+              setRecordConfirm(null);
+              return;
+            }
             const pasted = planPaste(copiedRecords.records, model.allRecords, model, viewerId).shots;
             setAddedRecords((all) => ({ ...all, [table]: [...(all[table] ?? []), ...pasted] }));
             setRecordConfirm(null);
@@ -1195,6 +1454,23 @@ export function Specimen({
           taskLinkCount={(code, linked) => linksTo(allTasks, code, linked)}
           usage={(code, value) => valueCount(model.allRecords, code, value)}
           taskUsage={(code, value) => valueCount(allTasks, code, value)}
+          fieldPlaces={(code) => {
+            const places: string[] = [];
+            const tablePages = [...pages.filter((item): item is typeof dataPage => item.type === 'table'), ...extraPages];
+            for (const item of tablePages) {
+              const layout = saved[item.id];
+              const columns = layout?.columns ?? item.query.columns ?? [];
+              if (columns.includes(code) || (item.id === pageId && (draft.columns ?? []).includes(code))) places.push(item.id === pageId ? 'this page' : item.name);
+              const queryText = JSON.stringify(layout ?? item.query);
+              if (queryText.includes(`"${code}"`) && !columns.includes(code)) places.push(`${item.name} filters`);
+            }
+            for (const owner of tables) {
+              for (const field of [...(resolveTableConfig(owner.api_name, projectId)?.fields ?? []), ...(customFieldsBy[owner.api_name] ?? [])]) {
+                if (field.query && JSON.stringify(field.query).includes(`"${code}"`)) places.push(`${field.label} on ${owner.label}`);
+              }
+            }
+            return [...new Set(places)];
+          }}
           noun={kind.noun}
           view={draft.view}
           sections={kind.views}
@@ -1230,7 +1506,7 @@ export function Specimen({
             queryFilterGroups: draft.queryFilterGroups ?? normalizeFilterGroups(current.query),
             queryTableLabel: (() => {
               const code = draft.queryTable ?? current.query.table;
-              return tableLabels[code] ?? tables.find((item) => item.code === code)?.label ?? code;
+              return tableLabels[code] ?? tables.find((item) => item.api_name === code)?.label ?? code;
             })(),
             pageName: current.name,
           }}
@@ -1249,9 +1525,10 @@ export function Specimen({
           groupFields={groupFields()}
           sortFields={tableSortFields()}
           ganttGroupFields={taskGroupFields(taskLinkLabel, projectId)}
-          ganttSortFields={taskFields.map((field) => ({ code: field.code, label: field.label }))}
-          canEditProject={permissionsFor(viewerId).managesSchema}
-          projectLabel={`every ${kind.label} page in The Last Lamplighter`}
+          ganttSortFields={taskFields.map((field) => ({ api_name: field.api_name, label: field.label }))}
+          canEditProject={permissionsFor(viewerId).manages_schema}
+          canManageStatuses={projectConfigWrites(viewerId, projectId, 'manageStatusFields', memberships, projectRoles)}
+          projectLabel={`every ${kind.label} page in ${projectName}`}
           records={model.allRecords}
           taskFields={taskFields}
           onSaveTaskFields={(fields) => {
@@ -1261,17 +1538,34 @@ export function Specimen({
                 ...all[scoped('Task')],
                 ...Object.fromEntries(
                   fields
-                    .filter((field) => !field.code.startsWith('cf-') && !field.related)
-                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, query: field.query, ...(field.linkToAll ? { linkTo: field.linkTo, linkToAll: field.linkToAll } : {}) }]),
+                    .filter((field) => !field.createdByUser && !field.api_name.startsWith('cf-') && !field.related && !field.reverseOf)
+                    .map((field) => [
+                      field.api_name,
+                      {
+                        label: field.label,
+                        api_name: field.api_name,
+                        unique: field.unique,
+                        formula: field.formula,
+                        display: field.display,
+                        validValues: field.validValues,
+                        companyValues: field.companyValues,
+                        hiddenValues: field.hiddenValues,
+                        projectValues: field.projectValues,
+                        options: field.options,
+                        query: field.query,
+                        ...(field.linkTo ? { linkTo: field.linkTo, linkToAll: field.linkToAll ?? field.linkTo } : {}),
+                      },
+                    ]),
                 ),
               },
             }));
             setCustomFieldsBy((all) => ({
               ...all,
-              [scoped('Task')]: fields.filter((field) => field.code.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
+              [scoped('Task')]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
             }));
           }}
           projectId={projectId}
+          pageProjectId={statusProjectId}
           viewPreview={{
             direction,
             model: pageBase,
@@ -1281,16 +1575,16 @@ export function Specimen({
             zoom: draft.zoom,
           }}
           onFormula={(code, formula) => {
-            if (code.startsWith('cf-')) {
-              setCustomFieldsBy((all) => ({ ...all, [scoped(table)]: (all[scoped(table)] ?? []).map((item) => (item.code === code ? { ...item, formula } : item)) }));
+            if (code.startsWith('cf-') || customFields.some((field) => field.api_name === code && field.createdByUser)) {
+              setCustomFieldsBy((all) => ({ ...all, [scoped(table)]: (all[scoped(table)] ?? []).map((item) => (item.api_name === code ? { ...item, formula } : item)) }));
               return;
             }
             setFieldPatchesBy((all) => ({ ...all, [scoped(table)]: { ...all[scoped(table)], [code]: { ...all[scoped(table)]?.[code], formula } } }));
           }}
           onSave={(shown, fields, views) => {
             const dropped = [
-              ...model.fields.filter((field) => !field.system && !fields.some((item) => item.code === field.code)).map((field) => field.code),
-              ...customFields.filter((field) => !fields.some((item) => item.code === field.code)).map((field) => field.code),
+              ...model.fields.filter((field) => !field.system && !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
+              ...customFields.filter((field) => !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
             ];
             const keep = (list: string[] | undefined) => (list ?? []).filter((code) => !dropped.includes(code));
             // Build the next layout once, then write draft and saved together so Configure Save
@@ -1347,15 +1641,32 @@ export function Specimen({
                 ...all[scoped(table)],
                 ...Object.fromEntries(
                   fields
-                    .filter((field) => !field.code.startsWith('cf-') && field.code !== 'locked' && !field.related)
-                    .map((field) => [field.code, { unique: field.unique, formula: field.formula, display: field.display, validValues: field.validValues, options: field.options, query: field.query, ...(field.linkToAll ? { linkTo: field.linkTo, linkToAll: field.linkToAll } : {}) }]),
+                    .filter((field) => !field.createdByUser && !field.api_name.startsWith('cf-') && field.api_name !== 'locked' && !field.related)
+                    .map((field) => [
+                      field.api_name,
+                      {
+                        label: field.label,
+                        api_name: field.api_name,
+                        unique: field.unique,
+                        formula: field.formula,
+                        display: field.display,
+                        validValues: field.validValues,
+                        companyValues: field.companyValues,
+                        hiddenValues: field.hiddenValues,
+                        projectValues: field.projectValues,
+                        options: field.options,
+                        query: field.query,
+                        ...(field.linkTo ? { linkTo: field.linkTo, linkToAll: field.linkToAll ?? field.linkTo } : {}),
+                        ...(field.reverseOf ? { hidden: field.hidden, label: field.label } : {}),
+                      },
+                    ]),
                 ),
               },
             }));
             if (views) setProjectFormats(views.projectFormats);
             fields.forEach(moveHiddenStatuses);
             const resets = fields.filter((field) => field.valuesReset);
-            const cleared = dropped.filter((code) => code.startsWith('cf-'));
+            const cleared = dropped.filter((code) => code.startsWith('cf-') || customFields.some((field) => field.api_name === code && field.createdByUser));
             if (resets.length || cleared.length) {
               setRecordPatches((all) => ({
                 ...all,
@@ -1364,8 +1675,8 @@ export function Specimen({
                     const next: Record<string, unknown> = { ...recordPatch };
                     for (const code of cleared) delete next[code];
                     for (const field of resets) {
-                      if (field.valuesReset === 'all') delete next[field.code];
-                      else next[field.code] = fitLinks(next[field.code], field);
+                      if (field.valuesReset === 'all') delete next[field.api_name];
+                      else next[field.api_name] = fitLinks(next[field.api_name], field);
                     }
                     return [id, next as Partial<AnyRecord>];
                   }),
@@ -1374,9 +1685,9 @@ export function Specimen({
             }
             setCustomFieldsBy((all) => ({
               ...all,
-              [scoped(table)]: fields.filter((field) => field.code.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
+              [scoped(table)]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
             }));
-            setRemovedFieldsBy((all) => ({ ...all, [table]: dropped.filter((code) => model.fields.some((field) => field.code === code)) }));
+            setRemovedFieldsBy((all) => ({ ...all, [table]: dropped.filter((code) => model.fields.some((field) => field.api_name === code)) }));
           }}
           onClose={() => {
             setFieldsOpen(false);
@@ -1384,15 +1695,53 @@ export function Specimen({
           }}
         />
       )}
+      {createRecordOpen && (
+        <div className={`sgp-dir-${direction.id} sgp-theme-${theme} font-sans text-md`} style={{ colorScheme: theme }}>
+          <CreateRecordDialog
+            noun={kind.noun}
+            fields={requiredFields}
+            records={tableRecords()}
+            projectId={basePage.projectId ?? null}
+            onClose={() => setCreateRecordOpen(false)}
+            onCreate={createRecord}
+          />
+        </div>
+      )}
+      {offPageNotice && (
+        <div className={`sgp-dir-${direction.id} sgp-theme-${theme} font-sans text-md`} style={{ colorScheme: theme }}>
+          <NewRecordNotice
+            message={offPageNotice}
+            onOk={() => {
+              setOffPageNotice(null);
+              setCountFlash((n) => n + 1);
+            }}
+          />
+        </div>
+      )}
+      {createProjectOpen && (
+        <div className={`sgp-dir-${direction.id} sgp-theme-${theme} font-sans text-md`} style={{ colorScheme: theme }}>
+          <CreateProjectDialog
+            creatorId={viewerId}
+            projectRoles={projectRoles}
+            companyRoles={companyRoles}
+            memberships={memberships}
+            companyAssignments={companyAssignments}
+            onClose={() => setCreateProjectOpen(false)}
+            onCreated={() => {
+              setCreateProjectOpen(false);
+            }}
+          />
+        </div>
+      )}
       {formatColumn && current && page === 'table' && (
         <div className={`sgp-dir-${direction.id} sgp-theme-${theme} font-sans text-md`} style={{ colorScheme: theme }}>
           <ConditionalFormatDialog
             pageName={current.name}
             noun={kind.label.toLowerCase()}
             tableLabel={kind.label}
-            projectName="The Last Lamplighter"
+            projectName={projectName}
             projectRules={projectFormats}
-            canEditProject={permissionsFor(viewerId).managesSchema}
+            canEditProject={permissionsFor(viewerId).manages_schema}
             projectId={projectId}
             fields={model.fields}
             columns={draft.columns.map(model.fieldByCode).filter((f): f is NonNullable<typeof f> => !!f)}
@@ -1413,12 +1762,16 @@ export function Specimen({
   return (
     <ProjectFieldsContext.Provider value={projectFields}>
       <QuerySourceContext.Provider value={querySource}>
-        <EditBlockContext.Provider value={editBlock}>{screen}</EditBlockContext.Provider>
+        <EditBlockContext.Provider value={editBlock}>
+          <LinkReadContext.Provider value={linkRead}>
+            <NewRecordContext.Provider value={newRecordSignal}>{screen}</NewRecordContext.Provider>
+          </LinkReadContext.Provider>
+        </EditBlockContext.Provider>
       </QuerySourceContext.Provider>
     </ProjectFieldsContext.Provider>
   );
 
   function fieldIsStatus(code: string) {
-    return (model.fieldByCode(code) ?? taskFields.find((field) => field.code === code))?.type === 'status';
+    return (model.fieldByCode(code) ?? taskFields.find((field) => field.api_name === code))?.type === 'status';
   }
 }

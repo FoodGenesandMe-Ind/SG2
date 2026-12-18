@@ -11,7 +11,7 @@ import {
   type Task,
   type Version,
 } from '@sgp/mock-data';
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import { ProjectFieldsContext } from './projectFields';
 import { derivedNote } from './subtaskStatus';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
@@ -20,21 +20,24 @@ import { formatDate } from './dates';
 import type { Direction } from './directions';
 import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { Icon } from './Icon';
-import { PersonChip, personName } from './people';
+import { PersonLink, personName } from './people';
 import { RecordPage, type RecordSpec } from './RecordPage';
 import { activitySpec, assetSpec, noteSpec, taskSpec, versionSpec } from './recordSpecs';
 import { useRecordNav, type RecordNav } from './recordNav';
 import { findRecord, idsOfValue, nameKey, recordById, recordName, recordNameLabel, recordsOf, tableIcon, tableLabel, type AnyRecord } from './records';
 import { DetailTabs, HeaderButton } from './detailParts';
-import { MultiLinkCell } from './TableGrid';
-import { linkedNameList, viewsFor } from './tablePage';
+import { EditableCell, MultiLinkCell, useInlineEdit } from './TableGrid';
+import { fieldEditable } from './cellEdit';
+import { EditBlockContext, type EditBlock } from './editRules';
+import { linkedNameList, linkIdsOf, projectPermissionLinks, viewsFor } from './tablePage';
+import { reverseFieldsFor } from './reverseLinks';
 import { ChoicePill, isChoiceField } from './StatusPill';
 import { QueryCell, walkVia } from './queryFields';
 import { tableKind } from './tableKind';
 
 const PROJECT_ID = 'prj01';
 /** Platform bookkeeping every table has; the Info tab lists it, the header and list columns skip it. */
-const META = new Set(['id', 'projectId', 'createdAt', 'createdById', 'updatedAt', 'updatedById']);
+const META = new Set(['id', 'project', 'created_at', 'created_by', 'updated_at', 'updated_by']);
 
 interface Ctx {
   direction: Direction;
@@ -45,10 +48,62 @@ interface Ctx {
 export interface RecordSource {
   overrides?: Partial<Record<string, AnyRecord[]>>;
   fieldsFor?: (table: string) => EffectiveField[] | undefined;
+  /** Saves a change made on a record's detail page. Absent for viewers who can only read records. */
+  onEditRecord?: (table: string, id: string, patch: Partial<AnyRecord>) => void;
+  /** Each record's lock, so a locked record says so instead of opening an editor. */
+  lockOf?: (table: string, id: string) => 'open' | 'locked' | 'system';
+  /** Why the viewer's permission stops a change to this field on this record, or null. */
+  editBlock?: (table: string, record: AnyRecord, field: EffectiveField) => string | null;
+}
+
+type DetailEdit = ReturnType<typeof useInlineEdit>;
+
+/** A value on the detail page: double-click to change it in place when the viewer may, as in a table cell. */
+function DetailValue({
+  field,
+  record,
+  fields,
+  ctx,
+  table,
+  owner,
+  edit,
+  slot,
+  children,
+}: {
+  field: EffectiveField;
+  record: AnyRecord;
+  fields: EffectiveField[];
+  ctx: Ctx;
+  table: string;
+  owner: string;
+  edit: DetailEdit | null;
+  slot: string;
+  children?: ReactNode;
+}) {
+  const shown = children ?? <RecordValue field={field} record={record} fields={fields} ctx={ctx} table={table} owner={owner} />;
+  // Bookkeeping the platform writes, and the lock, stay read-only on the detail page.
+  if (!edit || META.has(field.api_name) || field.api_name === 'locked' || !fieldEditable(field, table)) return <>{shown}</>;
+  return (
+    <EditableCell
+      field={field}
+      shot={record}
+      direction={ctx.direction}
+      statusDisplay={ctx.statusDisplay}
+      fields={fields}
+      inline
+      {...edit.cellProps(record, field, slot)}
+    >
+      {shown}
+    </EditableCell>
+  );
 }
 
 function fieldsOf(table: string, source: RecordSource): EffectiveField[] {
-  return source.fieldsFor?.(table) ?? resolveTableConfig(table, PROJECT_ID)?.fields ?? [];
+  const given = source.fieldsFor?.(table);
+  if (given) return given;
+  const fields = resolveTableConfig(table, PROJECT_ID)?.fields ?? [];
+  const derived = reverseFieldsFor(table, PROJECT_ID).filter((field) => !fields.some((item) => item.api_name === field.api_name));
+  return [...fields, ...derived];
 }
 
 /** One value of any record, read by the field's type. Links are hyperlinks to their records. */
@@ -68,22 +123,26 @@ export function RecordValue({
   table?: string;
   owner: string;
 }) {
-  const raw = record[field.code];
+  const raw = record[field.api_name];
   if (field.type === 'calculated') {
     const value = calculateField(field, record, fields);
     return <span className="truncate tabular-nums">{isDateResult(value) ? formatDate(value.slice(0, 10)) : formulaText(value)}</span>;
   }
   if (field.type === 'query') return <QueryCell field={field} record={record} table={table} direction={ctx.direction} statusDisplay={ctx.statusDisplay} />;
   if (field.type === 'media') return <span className="block aspect-video w-16 rounded-sm" style={{ background: placeholderThumb(owner) }} />;
-  if (field.type === 'entity' || field.type === 'multi-entity') {
-    const ids = idsOfValue(raw);
-    if (field.code === 'projectId' && raw === null) return <span title="A company library record, shared by every project">Company library</span>;
+  if (field.type === 'link' || field.type === 'multi_link') {
+    if (field.api_name === 'project_permissions') {
+      const links = projectPermissionLinks(record.id);
+      if (links.length === 0) return <span className="text-fg-subtle">-</span>;
+      return <MultiLinkCell field={field} ids={links.map((item) => item.id)} names={links.map((item) => item.name)} wrap linkDisplay={{ icon: true, hyperlink: true }} owner={owner} />;
+    }
+    const ids = field.reverseOf || field.type === 'multi_link' ? linkIdsOf(record, field) : idsOfValue(raw);
     if (ids.length === 0) return <span className="text-fg-subtle">-</span>;
-    return <MultiLinkCell field={field} ids={ids} names={linkedNameList(field, ids)} wrap={false} linkDisplay={{ icon: true, hyperlink: true }} owner={owner} />;
+    return <MultiLinkCell field={field} ids={ids} names={linkedNameList(field, ids, record)} wrap linkDisplay={{ icon: true, hyperlink: true }} owner={owner} />;
   }
   if (raw === undefined || raw === null || raw === '') return <span className="text-fg-subtle">-</span>;
   if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw)} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />;
-  if (field.type === 'user') return <PersonChip personId={String(raw)} />;
+  if (field.type === 'person') return <PersonLink personId={String(raw)} />;
   if (field.type === 'date') return <span className="tabular-nums">{formatDate(String(raw).slice(0, 10))}</span>;
   if (field.type === 'checkbox') return <span>{raw ? 'Yes' : 'No'}</span>;
   if (field.type === 'duration') return <span className="tabular-nums">{String(raw)}d</span>;
@@ -100,15 +159,15 @@ export function RecordValue({
 }
 
 function sortValue(field: EffectiveField, record: AnyRecord) {
-  const raw = record[field.code];
-  if (field.type === 'entity' || field.type === 'multi-entity') return linkedNameList(field, idsOfValue(raw)).join(', ');
-  if (field.type === 'user') return typeof raw === 'string' ? personName(raw) : '';
+  const raw = record[field.api_name];
+  if (field.type === 'link' || field.type === 'multi_link') return linkedNameList(field, idsOfValue(raw)).join(', ');
+  if (field.type === 'person') return typeof raw === 'string' ? personName(raw) : '';
   return typeof raw === 'number' || typeof raw === 'string' ? raw : null;
 }
 
 /** A page of any table's records, built from its fields. Double-click (or the name) opens a record. */
 export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: RecordSource, onOpen?: (row: AnyRecord) => void): RecordSpec<AnyRecord> {
-  const fields = fieldsOf(table, source).filter((field) => !field.hidden && !META.has(field.code) && field.type !== 'media');
+  const fields = fieldsOf(table, source).filter((field) => !field.hidden && !META.has(field.api_name) && field.type !== 'media');
   const label = tableLabel(table);
   const status = fields.find((field) => field.type === 'status');
   const name = (row: AnyRecord) => {
@@ -129,9 +188,10 @@ export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: 
       <span className="truncate font-medium">{text}</span>
     );
   };
-  const rest = fields.filter((field) => field.code !== nameKey(table)).slice(0, 7);
+  const rest = fields.filter((field) => field.api_name !== nameKey(table)).slice(0, 7);
   return {
     icon: tableIcon(table),
+    table,
     noun: label.toLowerCase().replace(/s$/, ''),
     plural: label.toLowerCase(),
     rows,
@@ -142,9 +202,9 @@ export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: 
     columns: [
       { key: '__name', label: recordNameLabel(table), width: 'minmax(12rem, 1.4fr)', render: name, sortValue: (row) => recordName(table, row) },
       ...rest.map((field) => ({
-        key: field.code,
+        key: field.api_name,
         label: field.label,
-        width: field.type === 'multi-entity' || field.type === 'entity' || field.type === 'text' ? 'minmax(10rem, 1fr)' : '8.5rem',
+        width: field.type === 'multi_link' || field.type === 'link' || field.type === 'text' ? 'minmax(10rem, 1fr)' : '8.5rem',
         render: (row: AnyRecord) => <RecordValue field={field} record={row} fields={fields} ctx={ctx} table={table} owner={recordName(table, row)} />,
         sortValue: (row: AnyRecord) => sortValue(field, row),
       })),
@@ -161,9 +221,9 @@ export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: 
     },
     thumb: { media: (row) => recordName(table, row), caption: (row) => <span className="truncate">{recordName(table, row)}</span> },
     group: {
-      fields: fields.filter((field) => field.type === 'status' || field.type === 'list' || field.type === 'entity' || field.type === 'user').map((field) => ({ code: field.code, label: field.label })),
+      fields: fields.filter((field) => field.type === 'status' || field.type === 'list' || field.type === 'link' || field.type === 'person').map((field) => ({ api_name: field.api_name, label: field.label })),
       value: (row, code) => {
-        const field = fields.find((item) => item.code === code);
+        const field = fields.find((item) => item.api_name === code);
         const text = field ? String(sortValue(field, row) ?? '') : '';
         return { key: text || 'none', label: text || 'None', detail: '', sort: text || '\uffff' };
       },
@@ -176,12 +236,12 @@ export function linkedSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: R
   const open = nav ? (row: AnyRecord) => nav.openRecord(table, row.id) : undefined;
   if (table === 'Task') {
     const spec = taskSpec(rows as unknown as Task[], ctx, { showLink: true });
-    return { ...(spec as unknown as RecordSpec<AnyRecord>), defaultView: 'gantt', onOpen: open };
+    return { ...(spec as unknown as RecordSpec<AnyRecord>), table, defaultView: 'gantt', onOpen: open };
   }
-  if (table === 'Asset') return { ...(assetSpec(rows as unknown as Asset[], ctx) as unknown as RecordSpec<AnyRecord>), defaultView: 'table', onOpen: open };
-  if (table === 'Version') return { ...(versionSpec(rows as unknown as Version[], ctx) as unknown as RecordSpec<AnyRecord>), onOpen: open };
+  if (table === 'Asset') return { ...(assetSpec(rows as unknown as Asset[], ctx) as unknown as RecordSpec<AnyRecord>), table, defaultView: 'table', onOpen: open };
+  if (table === 'Version') return { ...(versionSpec(rows as unknown as Version[], ctx) as unknown as RecordSpec<AnyRecord>), table, onOpen: open };
   if (table === 'Note') {
-    return noteSpec(rows as unknown as Note[], ctx, { onOpen: nav ? (note) => nav.openRecord('Note', note.id) : undefined }) as unknown as RecordSpec<AnyRecord>;
+    return { ...(noteSpec(rows as unknown as Note[], ctx, { onOpen: nav ? (note) => nav.openRecord('Note', note.id) : undefined }) as unknown as RecordSpec<AnyRecord>), table };
   }
   return genericSpec(table, rows, ctx, source, open);
 }
@@ -199,14 +259,14 @@ interface LinkTab {
  * path leads nowhere still shows, empty, so the page keeps the same tabs on every record of the table.
  */
 function configuredTabs(table: string, record: AnyRecord, name: string, source: RecordSource): LinkTab[] {
-  const config = resolveTableConfig(table, record.projectId ?? PROJECT_ID);
+  const config = resolveTableConfig(table, record.project ?? PROJECT_ID);
   return (config?.detailTabs ?? []).flatMap((def) => {
     const current = walkVia(table, [record], def.via, {
-      projectId: record.projectId ?? PROJECT_ID,
+      projectId: record.project ?? PROJECT_ID,
       records: (code) => recordsOf(code, source.overrides),
       fieldsOf: (code) => fieldsOf(code, source),
     });
-    if (!current.table || !tables.some((item) => item.code === current.table)) return [];
+    if (!current.table || !tables.some((item) => item.api_name === current.table)) return [];
     const rows = def.topLevelOnly ? current.rows.filter((row) => !row[def.topLevelOnly!]) : current.rows;
     return [{ id: def.label.toLowerCase(), label: def.label, table: current.table, rows, note: `These are the ${def.label.toLowerCase()} of ${name}.` }];
   });
@@ -221,7 +281,21 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function RecordInfo({ table, record, fields, ctx, name }: { table: string; record: AnyRecord; fields: EffectiveField[]; ctx: Ctx; name: string }) {
+function RecordInfo({
+  table,
+  record,
+  fields,
+  ctx,
+  name,
+  edit,
+}: {
+  table: string;
+  record: AnyRecord;
+  fields: EffectiveField[];
+  ctx: Ctx;
+  name: string;
+  edit: DetailEdit | null;
+}) {
   const [showHidden, setShowHidden] = useState(false);
   const hiddenCount = fields.filter((f) => f.hidden).length;
   const shown = fields.filter((f) => showHidden || !f.hidden);
@@ -234,23 +308,27 @@ function RecordInfo({ table, record, fields, ctx, name }: { table: string; recor
         {hiddenCount > 0 && (
           <label className="ml-auto flex items-center gap-1.5 text-fg-muted">
             <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} className="accent-[var(--sgp-color-accent)]" />
-            Show {hiddenCount} {hiddenCount === 1 ? 'field' : 'fields'} hidden in this project
+            Show {hiddenCount} {hiddenCount === 1 ? 'field' : 'fields'} that {hiddenCount === 1 ? 'is' : 'are'} hidden
           </label>
         )}
       </div>
       <dl className="grid grid-cols-[12rem_minmax(0,1fr)_14rem] items-center gap-x-4 px-4 text-md">
         {shown.map((f) => (
-          <div key={f.code} className="contents">
+          <div key={f.api_name} className="contents">
             <dt className="flex items-center gap-1 border-b border-line py-1.5 text-fg-subtle">
               {f.type === 'calculated' && <Icon name="square-function" size={12} />}
               {f.label}
             </dt>
             <dd className="flex min-w-0 items-center gap-2 border-b border-line py-1.5">
-              {f.code === 'id' ? <span className="font-mono text-xs">{record.id}</span> : <RecordValue field={f} record={record} fields={fields} ctx={ctx} table={table} owner={name} />}
-              {f.hidden && <span className="rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-subtle">Hidden in this project</span>}
+              {f.api_name === 'id' ? (
+                <span className="font-mono text-xs">{record.id}</span>
+              ) : (
+                <DetailValue field={f} record={record} fields={fields} ctx={ctx} table={table} owner={name} edit={edit} slot="info" />
+              )}
+              {f.hidden && <span className="rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-subtle">Hidden</span>}
             </dd>
             <dd className="truncate border-b border-line py-1.5 text-right font-mono text-xs text-fg-subtle">
-              {f.code} · {f.type}
+              {f.api_name} · {f.type}
               {f.system ? ' · system' : ''}
             </dd>
           </div>
@@ -272,7 +350,7 @@ function PathBar({ crumbs, onBack, backLabel }: { crumbs: Breadcrumb[]; onBack: 
 }
 
 /**
- * The detail page of any record (an asset, a task, a bid), laid out like the Shot detail page: header with media,
+ * The detail page of any record (an asset, a task, a reel), laid out like the Shot detail page: header with media,
  * name, status and key fields, then Activity, Info, and a tab per link to or from the record.
  */
 export function RecordDetail({
@@ -312,6 +390,19 @@ export function RecordDetail({
     onTab?.(next);
   };
   const [groupings, setGroupings] = useState<Record<string, GroupLevel[]>>({});
+  const rootRef = useRef<HTMLDivElement>(null);
+  const kindForEdit = tableKind(table, record?.project ?? PROJECT_ID);
+  const editBlock: EditBlock | null = source.editBlock ? (row, field) => source.editBlock!(table, row, field) : null;
+  const inline = useInlineEdit({
+    editBlock,
+    rootRef,
+    shots: recordsOf(table, source.overrides),
+    nameField: kindForEdit?.nameField ?? nameKey(table),
+    table,
+    lockOf: source.lockOf ? (shotId) => source.lockOf!(table, shotId) : undefined,
+    onEditRecord: source.onEditRecord ? (shotId, patch) => source.onEditRecord!(table, shotId, patch) : undefined,
+  });
+  const edit: DetailEdit = inline;
   if (!record) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-fg-subtle">
@@ -324,26 +415,26 @@ export function RecordDetail({
     );
   }
   const fields = fieldsOf(table, source);
-  const kind = tableKind(table, record.projectId ?? PROJECT_ID);
+  const kind = tableKind(table, record.project ?? PROJECT_ID);
   const name = recordName(table, record);
   const label = tableLabel(table);
   const noun = label.replace(/s$/, '');
-  const siblings = recordsOf(table, source.overrides).filter((row) => row.projectId == null || row.projectId === record.projectId);
+  const siblings = recordsOf(table, source.overrides).filter((row) => row.project == null || row.project === record.project);
   const index = siblings.findIndex((row) => row.id === record.id);
-  const status = fields.find((f) => f.type === 'status' && record[f.code]);
+  const status = fields.find((f) => f.type === 'status' && record[f.api_name]);
   // A task's header shows every field of the Task table; other records show their links and a few key values.
   const everyField = !!kind?.isTasks;
-  const parents = everyField ? [] : fields.filter((f) => f.type === 'entity' && !META.has(f.code) && !f.hidden && record[f.code]).slice(0, 2);
+  const parents = everyField ? [] : fields.filter((f) => f.type === 'link' && !META.has(f.api_name) && !f.hidden && record[f.api_name]).slice(0, 2);
   const keyFields = everyField
-    ? fields.filter((f) => !f.hidden && !f.related && f.code !== kind?.nameField && f.code !== status?.code)
+    ? fields.filter((f) => !f.hidden && !f.related && f.api_name !== kind?.nameField && f.api_name !== status?.api_name)
     : fields
-        .filter((f) => !f.hidden && !META.has(f.code) && ['date', 'number', 'currency', 'percent', 'duration', 'summary', 'calculated', 'user', 'list'].includes(f.type) && record[f.code] != null)
+        .filter((f) => !f.hidden && !META.has(f.api_name) && ['date', 'number', 'currency', 'percent', 'duration', 'summary', 'calculated', 'person', 'list'].includes(f.type) && record[f.api_name] != null)
         .slice(0, 6);
   const statusNote = status ? derivedNote(record, status) : null;
   const links = configuredTabs(table, record, name, source);
   // The record's own events, plus those of every record its tabs show (a shot's tasks, versions, and notes).
-  const recordIds = new Set([record.id, ...allTasks.filter((task) => task.entityId === record.id).map((task) => task.id), ...links.flatMap((link) => link.rows.map((row) => row.id))]);
-  const activity = events.filter((event) => recordIds.has(event.recordId)).sort((a, b) => b.id - a.id);
+  const recordIds = new Set([record.id, ...allTasks.filter((task) => task.link === record.id).map((task) => task.id), ...links.flatMap((link) => link.rows.map((row) => row.id))]);
+  const activity = events.filter((event) => recordIds.has(event.record)).sort((a, b) => b.id - a.id);
   const tabs = [
     { id: 'activity', label: 'Activity', count: activity.length },
     { id: 'info', label: `${noun} info` },
@@ -353,8 +444,13 @@ export function RecordDetail({
   const current = links.find((link) => link.id === activeTab);
   const description = typeof record.description === 'string' ? record.description : '';
 
+  const nameField = fields.find((f) => f.api_name === (kind?.nameField ?? nameKey(table)));
+  const descriptionField = fields.find((f) => f.api_name === 'description');
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+    <EditBlockContext.Provider value={editBlock}>
+    <div ref={rootRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+      {edit?.toast}
+      {edit?.lockedNotice(record.id, true)}
       <div className="flex shrink-0 flex-col gap-3 border-b border-line px-4 pt-3">
         <PathBar crumbs={breadcrumbs ?? [{ label: 'The Last Lamplighter' }, { label }, { label: name }]} onBack={onBack} backLabel={backLabel} />
         <div className="flex gap-4">
@@ -372,7 +468,13 @@ export function RecordDetail({
               >
                 <Icon name="chevron-left" />
               </button>
-              <h1 className="truncate text-2xl font-semibold">{name}</h1>
+              {nameField ? (
+                <DetailValue field={nameField} record={record} fields={fields} ctx={ctx} table={table} owner={name} edit={edit} slot="header">
+                  <h1 className="truncate text-2xl font-semibold">{name}</h1>
+                </DetailValue>
+              ) : (
+                <h1 className="truncate text-2xl font-semibold">{name}</h1>
+              )}
               <button
                 className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40"
                 aria-label={`Next ${noun.toLowerCase()}`}
@@ -384,7 +486,9 @@ export function RecordDetail({
               </button>
               {status && (
                 <span className="relative inline-flex">
-                  <ChoicePill field={status} code={String(record[status.code] ?? '')} pillStyle={direction.pillStyle} display="long" />
+                  <DetailValue field={status} record={record} fields={fields} ctx={ctx} table={table} owner={name} edit={edit} slot="header">
+                    <ChoicePill field={status} code={String(record[status.api_name] ?? '')} pillStyle={direction.pillStyle} display="long" />
+                  </DetailValue>
                   {statusNote && <span className="absolute inset-0" title={statusNote} />}
                 </span>
               )}
@@ -396,18 +500,25 @@ export function RecordDetail({
             {parents.length > 0 && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-muted">
                 {parents.map((f) => (
-                  <span key={f.code} className="flex min-w-0 items-center gap-1.5">
-                    {f.label} <RecordValue field={f} record={record} fields={fields} ctx={ctx} table={table} owner={name} />
+                  <span key={f.api_name} className="flex min-w-0 items-center gap-1.5">
+                    {f.label} <DetailValue field={f} record={record} fields={fields} ctx={ctx} table={table} owner={name} edit={edit} slot="header" />
                   </span>
                 ))}
               </div>
             )}
-            {description && <p className="text-md">{description}</p>}
+            {description &&
+              (descriptionField ? (
+                <DetailValue field={descriptionField} record={record} fields={fields} ctx={ctx} table={table} owner={name} edit={edit} slot="header">
+                  <p className="text-md">{description}</p>
+                </DetailValue>
+              ) : (
+                <p className="text-md">{description}</p>
+              ))}
             {keyFields.length > 0 && (
               <dl className="grid grid-cols-6 gap-x-4 gap-y-2">
                 {keyFields.map((f) => (
-                  <Field key={f.code} label={f.label}>
-                    <RecordValue field={f} record={record} fields={fields} ctx={ctx} table={table} owner={name} />
+                  <Field key={f.api_name} label={f.label}>
+                    <DetailValue field={f} record={record} fields={fields} ctx={ctx} table={table} owner={name} edit={edit} slot="header" />
                   </Field>
                 ))}
               </dl>
@@ -427,7 +538,7 @@ export function RecordDetail({
             groupNote={`This is the activity for ${name}. Its grouping is separate from any other page.`}
           />
         )}
-        {activeTab === 'info' && <RecordInfo table={table} record={record} fields={fields} ctx={ctx} name={name} />}
+        {activeTab === 'info' && <RecordInfo table={table} record={record} fields={fields} ctx={ctx} name={name} edit={edit} />}
         {current && (
           <RecordPage
             key={current.id}
@@ -440,6 +551,7 @@ export function RecordDetail({
         )}
       </div>
     </div>
+    </EditBlockContext.Provider>
   );
 }
 
@@ -468,9 +580,24 @@ export function LinkedRecordsPage({
   const nav = useRecordNav();
   const ctx = { direction, statusDisplay, fieldsOf: useContext(ProjectFieldsContext) };
   const [groupings, setGroupings] = useState<Record<string, GroupLevel[]>>({});
-  const found = ids.map((id) => findRecord(field.linkTo ?? [], id, source.overrides)).filter((item) => !!item);
-  const byTable = (field.linkTo ?? [])
-    .map((table) => ({ table, rows: found.filter((item) => item.table === table).map((item) => item.record) }))
+  const [page, setPage] = useState(0);
+  const pageSize = 50;
+  const foundAll = ids.map((id) => findRecord(field.linkTo ?? [], id, source.overrides)).filter((item) => !!item);
+  const grouped = (field.linkTo ?? [])
+    .map((table) => {
+      const rows = foundAll.filter((item) => item.table === table).map((item) => item.record);
+      const nameOf = (row: AnyRecord) => recordName(table, row);
+      const parents = rows.filter((row) => !row.parent_task).sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true }));
+      const ordered = parents.flatMap((parent) => [parent, ...rows.filter((row) => row.parent_task === parent.id).sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true }))]);
+      const orphans = rows.filter((row) => row.parent_task && !rows.some((parent) => parent.id === row.parent_task));
+      return { table, rows: [...ordered, ...orphans], total: rows.length };
+    })
+    .filter((group) => group.rows.length > 0);
+  const flat = grouped.flatMap((group) => group.rows.map((row) => ({ table: group.table, row })));
+  const pageCount = Math.max(1, Math.ceil(flat.length / pageSize));
+  const pageRows = flat.slice(page * pageSize, page * pageSize + pageSize);
+  const byTable = grouped
+    .map((group) => ({ ...group, rows: pageRows.filter((item) => item.table === group.table).map((item) => item.row) }))
     .filter((group) => group.rows.length > 0);
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
@@ -480,18 +607,43 @@ export function LinkedRecordsPage({
           <Icon name={tableIcon(byTable[0]?.table ?? field.linkTo?.[0] ?? '')} size={18} className="text-fg-subtle" />
           <h1 className="text-2xl font-semibold">{field.label}</h1>
           <span className="text-sm text-fg-muted">
-            {found.length} {found.length === 1 ? 'record' : 'records'} linked to {owner}
+            {ids.length} {ids.length === 1 ? 'record' : 'records'} linked to {owner}
           </span>
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         {byTable.length === 0 && <p className="p-8 text-center text-sm text-fg-subtle">{owner} has no links in {field.label}.</p>}
+        {ids.length > pageSize && (
+          <div className="flex items-center gap-2 px-4 py-2 text-sm">
+            <button
+              type="button"
+              className="text-accent hover:underline disabled:text-fg-subtle disabled:no-underline"
+              disabled={page === 0}
+              title={page === 0 ? 'This is the first page.' : 'Show the previous 50 linked records.'}
+              onClick={() => setPage((current) => Math.max(0, current - 1))}
+            >
+              Previous
+            </button>
+            <span className="tabular-nums text-fg-muted">
+              {page * pageSize + 1}–{Math.min(flat.length, (page + 1) * pageSize)} of {flat.length}
+            </span>
+            <button
+              type="button"
+              className="text-accent hover:underline disabled:text-fg-subtle disabled:no-underline"
+              disabled={page >= pageCount - 1}
+              title={page >= pageCount - 1 ? 'This is the last page.' : 'Show the next 50 linked records.'}
+              onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
+            >
+              Next
+            </button>
+          </div>
+        )}
         {byTable.map((group) => (
           <section key={group.table} className="flex min-h-0 flex-1 flex-col">
             {byTable.length > 1 && (
               <h2 className="flex items-center gap-2 border-b border-line bg-surface-raised px-4 py-1.5 text-sm font-semibold">
                 <Icon name={tableIcon(group.table)} size={14} className="text-fg-subtle" />
-                {tableLabel(group.table)} <span className="text-xs font-normal text-fg-subtle">{group.rows.length}</span>
+                {tableLabel(group.table)} <span className="text-xs font-normal text-fg-subtle">{group.total}</span>
               </h2>
             )}
             <RecordPage

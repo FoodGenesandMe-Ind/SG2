@@ -15,15 +15,17 @@ export type FieldType =
   | 'list'
   | 'status'
   | 'query'
-  | 'entity'
-  | 'multi-entity'
-  | 'user'
+  | 'link'
+  | 'multi_link'
+  | 'person'
   | 'media'
   | 'url'
   | 'color'
   | 'calculated'
   | 'summary'
-  | 'todos';
+  | 'todos'
+  /** An icon name from the icon library. Only the system Project icon uses it; not offered for custom fields. */
+  | 'icon';
 
 /**
  * Structured expression tree. The formula editor shows it as chips (typed or clicked);
@@ -61,18 +63,28 @@ export type FormulaFn =
   | 'regexreplace';
 
 export interface FieldDef {
-  code: string;
+  /** Stable snake_case API name. Set once, from the name at creation. Relabeling changes `label` only. */
+  api_name: string;
   label: string;
+  /** Created in the UI. The api_name stays a stable key; this flag marks the field as user-created. */
+  createdByUser?: boolean;
   type: FieldType;
   /** Shipped with the product; can be relabeled and hidden, not deleted. */
   system?: boolean;
   linkTo?: string[];
-  /** The other side of a link kept on another table ("Task.entityId"). Read-only here; edit it on that table. */
+  /** The other side of a link kept on another table ("Task.link"). Read-only here; edit it on that table. */
   reverseOf?: string;
   /** Calculated and summary fields only. */
   formula?: Expr;
   /** All possible status or list codes; layers narrow and order them. */
   validValues?: string[];
+  /** Status fields: Company statuses kept in the list but not shown. Records that hold one keep it. */
+  hiddenValues?: string[];
+  /**
+   * Status fields: projects that set their own statuses, each with the statuses it shows, in order. A project not
+   * listed uses Company's. Statuses a project does not show stay in the Company list.
+   */
+  projectValues?: Record<string, string[]>;
   /** List fields: true when every value has an icon and an icon color; false when values are names only. */
   listIcons?: boolean;
   /**
@@ -96,8 +108,8 @@ export interface FieldDef {
 /** Ways a date can read. DD-Mon-YYYY (12-Dec-2026) is the default everywhere. */
 export type DateFormat = 'DD-Mon-YYYY' | 'YYYY-MM-DD' | 'MM/DD/YYYY' | 'DD/MM/YYYY' | 'Mon D, YYYY';
 
-/** How a multi-entity field shows each linked record in a view. */
-export interface EntityLinkDisplay {
+/** How a multi_link field shows each linked record in a view. */
+export interface LinkDisplay {
   /** Show the linked table's icon before each name. */
   icon?: boolean;
   /** Show each name as a hyperlink to the linked record. */
@@ -113,8 +125,8 @@ export interface ViewDisplay {
   numberDisplay?: Record<string, NumberDisplay>;
   /** Date format per field code. */
   dateFormat?: Record<string, DateFormat>;
-  /** Icon / hyperlink options per multi-entity field code. */
-  linkDisplay?: Record<string, EntityLinkDisplay>;
+  /** Icon / hyperlink options per multi_link field code. */
+  linkDisplay?: Record<string, LinkDisplay>;
   sort?: GroupLevel[];
   grouping?: GroupLevel[];
   /** Summary per field code; overrides the page's column summaries. Kind "none" turns one off in this view. */
@@ -134,7 +146,8 @@ export interface NumberDisplay {
 }
 
 export interface TableDef {
-  code: string;
+  /** Stable API name of the table, PascalCase singular, for example `Shot`. */
+  api_name: string;
   label: string;
   scope: Scope;
   /** Shipped with the product; can be relabeled and hidden, not deleted. */
@@ -160,8 +173,8 @@ export interface TableDef {
 
 /**
  * A detail-page tab of related records. `via` walks links out from the record, one step per entry:
- * `"assetIds"` follows this record's own link field; `"Task.entityId"` takes the Task records whose Entity link points
- * at the previous step. So a shot's versions are `["Task.entityId", "Version.taskId"]`: its tasks, then their versions.
+ * `"assets"` follows this record's own link field; `"Task.link"` takes the Task records whose Entity link points
+ * at the previous step. So a shot's versions are `["Task.link", "Version.task"]`: its tasks, then their versions.
  */
 export interface DetailTabDef {
   label: string;
@@ -181,8 +194,8 @@ export interface TableTraits {
 
 /**
  * A value that means "the record this query field is being read for", or one of its link fields.
- * `{ token: 'this_record' }` is that record's id. `{ token: 'this_record', field: 'assetIds' }` is the ids in that field.
- * The same shape can later hold `current_user` and `today`.
+ * `{ token: 'this_record' }` is that record's id. `{ token: 'this_record', field: 'assets' }` is the ids in that field.
+ * The same shape can later hold `current_person` and `today`.
  */
 export interface QueryToken {
   token: 'this_record';
@@ -197,7 +210,7 @@ export type QueryShow =
 
 /**
  * A field whose value is read from other records. `table` plus `filterGroups` is the query. A filter may name a
- * field through links (`taskId.entityId`) and may compare against `this_record`. With `splitBy`, one definition
+ * field through links (`task.link`) and may compare against `this_record`. With `splitBy`, one definition
  * makes a column per value of that list field (one per Stage), and gains a column when the project adds a value.
  */
 export interface QueryDef {
@@ -212,6 +225,11 @@ export interface QueryDef {
   splitValues?: string[];
   /** Set on each column a split makes: the one value it counts. */
   splitValue?: string;
+  /**
+   * With `splitBy`: how each split column's header names its value. `name` (the default) is plain text. A Status field,
+   * or a List field whose values have icons, can also show the value as a pill (`long`, `short`) or only its icon (`icon`).
+   */
+  splitHeader?: 'name' | StatusDisplay;
   /** Linked-table fields the expanded list shows for each record, after its name. */
   detailFields?: string[];
   /** Order of the expanded list. Absent: the linked table's name. */
@@ -222,14 +240,15 @@ export interface QueryDef {
 
 /** Non-reply entries that appear inline in a thread. */
 export interface ReadReceipt {
-  personId: string;
+  person: string;
   at: string;
 }
 
 export interface StatusChange {
   from: string;
   to: string;
-  byId: string;
+  /** Person who made the change. */
+  by: string;
   at: string;
 }
 
@@ -244,6 +263,8 @@ export interface ListValue {
   color?: string;
   /** Absent: no icon. */
   icon?: string;
+  /** A status a project created: only that project edits it. Absent: a Company status. */
+  project?: string;
 }
 
 export type StatusValue = ListValue;
@@ -252,7 +273,7 @@ export interface FieldConfigLayer {
   id: string;
   layer: 'template' | 'project';
   /** Template id or project id. */
-  targetId: string;
+  target: string;
   /** Template layers only: the template version that introduced this setting. */
   version?: number;
   table: string;
@@ -262,13 +283,12 @@ export interface FieldConfigLayer {
   /** Status or list codes allowed at this layer, in display order. */
   validValues?: string[];
   /**
-   * Status and List fields: the values this project (or template) owns, with their names and looks. A project's
-   * values are its own; editing or deleting one never reaches another project.
+   * Status and List fields: values a template or project layer once owned. Field values themselves are Company configuration.
    */
   options?: ListValue[];
   /** Link fields: the tables this layer lets the field link to, from the field's own tables. */
   linkTo?: string[];
-  /** Table-level layers only: table-type traits for this template or project. */
+  /** Table-level layers only: table-type traits a template or project layer once set. Traits themselves are Company table configuration. */
   traits?: TableTraits;
 }
 
@@ -277,15 +297,15 @@ export interface Template {
   id: string;
   name: string;
   description: string;
-  projectId: string;
-  currentVersion: number;
+  template_project: string;
+  current_version: number;
 }
 
 export interface TemplateVersion {
-  templateId: string;
+  template: string;
   version: number;
   at: string;
-  authorId: string;
+  author: string;
   summary: string;
 }
 
@@ -302,10 +322,10 @@ export interface ProjectSource {
 
 /** A project's decision on one incoming template change. Absent = still queued. */
 export interface ChangeDecision {
-  projectId: string;
-  layerId: string;
+  project: string;
+  layer: string;
   decision: 'accepted' | 'dismissed';
-  decidedById: string;
+  decided_by: string;
   at: string;
 }
 
@@ -334,16 +354,16 @@ export interface RenderAdapter {
   description: string;
 }
 
-export interface PermissionSet {
+export interface Permission {
   id: string;
   name: string;
-  /** Starter set shipped with the product; clients can still edit it. */
+  /** Starter permission shipped with the product; clients can still edit it. */
   starter: boolean;
-  canApprove: boolean;
-  seesFinancials: boolean;
-  managesSchema: boolean;
-  createsSharedPages: boolean;
-  readOnly: boolean;
+  can_approve: boolean;
+  sees_financials: boolean;
+  manages_schema: boolean;
+  creates_shared_pages: boolean;
+  read_only: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -360,53 +380,65 @@ export interface Person {
   id: string;
   name: string;
   email: string;
-  permissionSetIds: string[];
+  /** Person or API User. API Users are People used by integrations. */
+  person_type?: 'person' | 'api_user';
+  /** API key for an API User. Hidden from ordinary People. */
+  api_key?: string;
+  /** The person's one company permission. */
+  company_permission: string;
+  /** Project permission ids, one per project. The People page shows the project beside each one. */
+  project_permissions?: string[];
   /** Financial field: hidden from artists by field-level permissions. */
-  dayRate?: number;
+  day_rate?: number;
 }
 
 export interface Project {
   id: string;
   code: string;
   name: string;
+  /** Shown beside the project in the left nav and wherever the project is listed. */
+  icon?: string;
   logline: string;
   /** Template projects live in Company > Templates, not in the project list. */
-  isTemplate: boolean;
-  /** Set on projects created from a template or another project. */
-  source?: ProjectSource;
+  is_template: boolean;
+  /** Template or project this project started from. A link id, like every other link field. */
+  started_from?: string;
+  /** Template version at the time the project started. Used by template branching. */
+  started_from_version?: number;
   /** Set when the project and its data were moved to cheaper storage. */
-  archivedAt?: string;
-  memberIds: string[];
+  archived_at?: string;
+  member_ids: string[];
   fps: number;
   resolution: { width: number; height: number };
-  startDate: string;
-  targetDate: string;
-  createdAt?: string;
-  createdById?: string;
-  updatedAt?: string;
-  updatedById?: string;
+  start_date: string;
+  target_date: string;
+  created_at?: string;
+  created_by?: string;
+  updated_at?: string;
+  updated_by?: string;
 }
 
 export interface Issue {
   id: string;
-  title: string;
+  name: string;
   status: string;
-  reporterId: string;
-  assigneeId?: string;
+  reported_by: string;
+  assigned_to?: string;
   priority?: 'low' | 'normal' | 'high' | 'urgent';
   tags?: string[];
-  projectId: string | null;
-  createdAt: string;
-  readBy?: ReadReceipt[];
-  statusChanges?: StatusChange[];
+  /** One project, or none. An Issue with no project stays under Company permissions. */
+  project: string | null;
+  created_at: string;
+  read_by?: ReadReceipt[];
+  status_changes?: StatusChange[];
 }
 
 export interface IssueComment {
   id: string;
-  issueId: string;
-  authorId: string;
+  issue: string;
+  author: string;
   body: string;
-  createdAt: string;
+  created_at: string;
   /** Internal comments are visible to staff only, as in help-desk tools. */
   internal?: boolean;
   /** Attached file names. */
@@ -419,46 +451,43 @@ export interface IssueComment {
 
 export interface Sequence {
   id: string;
-  projectId: string;
-  code: string;
+  project: string;
   name: string;
+  full_name: string;
   description: string;
-  createdAt?: string;
-  createdById?: string;
-  updatedAt?: string;
-  updatedById?: string;
+  created_at?: string;
+  created_by?: string;
+  updated_at?: string;
+  updated_by?: string;
 }
 
 export interface Shot {
   id: string;
-  projectId: string;
-  code: string;
-  sequenceId: string;
+  project: string;
+  name: string;
+  sequence: string;
   description: string;
   status: string;
-  frameIn: number;
-  frameOut: number;
+  frame_in: number;
+  frame_out: number;
   /** Calculated: Cut out - Cut in + 1 (both end frames count). */
-  totalFrames: number;
-  dueDate: string;
+  total_frames: number;
+  due_date: string;
   /** Calculated: due_date - 4 weeks. */
-  animationDue: string;
-  assetIds: string[];
-  /** Reverse of Task.entityId (top-level tasks only); maintained by the platform. */
-  taskIds?: string[];
-  cameraRoll?: string;
-  createdAt: string;
-  createdById: string;
-  updatedAt: string;
-  updatedById: string;
+  animation_due: string;
+  assets: string[];
+  camera_roll?: string;
+  created_at: string;
+  created_by: string;
+  updated_at: string;
+  updated_by: string;
 }
 
 export type AssetType = 'character' | 'set' | 'prop' | 'matte' | 'crowd';
 
 export interface Asset {
   id: string;
-  /** null = company asset library, shared across projects. */
-  projectId: string | null;
+  project: string;
   code: string;
   name: string;
   type: AssetType;
@@ -480,87 +509,83 @@ export interface Todo {
 export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF';
 
 export interface TaskDependency {
-  predecessorId: string;
+  predecessor: string;
   type: DependencyType;
 }
 
 export interface Task {
   id: string;
-  projectId: string;
-  dependencies?: TaskDependency[];
+  project: string;
+  depends_on?: TaskDependency[];
   /** Sub-tasks carry a parent; top-level tasks do not. */
-  parentTaskId?: string;
+  parent_task?: string;
   name: string;
-  entityType: 'Shot' | 'Asset';
-  entityId: string;
-  /** List field, set per project. */
+  link_table: 'Shot' | 'Asset';
+  link: string;
+  /** List field. Values are Company field configuration. */
   stage?: string;
-  assigneeId: string;
+  assigned_to: string;
   status: string;
-  bidDays: number;
-  loggedDays: number;
-  startDate: string;
-  dueDate: string;
+  bid_days: number;
+  logged_days: number;
+  start_date: string;
+  due_date: string;
   todos: Todo[];
 }
 
 export interface Version {
   id: string;
-  projectId: string;
-  code: string;
-  taskId: string;
-  createdById: string;
+  project: string;
+  name: string;
+  task: string;
+  created_by: string;
   status: string;
-  submittedAt: string;
-  frameIn: number;
-  frameOut: number;
+  submitted_at: string;
+  frame_in: number;
+  frame_out: number;
   description: string;
-  /** Set once reviewed. Never equal to createdById. */
-  reviewedById?: string;
+  /** Set once reviewed. Never equal to created_by. */
+  reviewed_by?: string;
+}
+
+
+/** Company-scoped named group of People. Used as a note-address alias (and later anywhere a group is needed). */
+export interface Team {
+  id: string;
+  name: string;
+  members: string[];
+  /** This team can be used on company-level notes and pages. */
+  at_company: boolean;
+  /** This team can be used on these projects. */
+  projects: string[];
 }
 
 export interface Note {
   id: string;
-  projectId: string;
+  project: string;
   /** Replies thread under their parent, like email. */
-  parentNoteId?: string;
+  reply_to?: string;
   /** Open until the recipient closes it. */
   status: 'open' | 'closed';
-  versionId: string;
-  authorId: string;
-  toId: string;
-  body: string;
+  version: string;
+  author: string;
+  /** People and/or Teams this note is addressed to. A Team is stored as itself; Inbox expands it to members. */
+  to: string[];
+  name: string;
   /** Frame the note was written on, when given during playback. */
   frame?: number;
-  hasMarkup: boolean;
-  createdAt: string;
-  readBy?: ReadReceipt[];
-  statusChanges?: StatusChange[];
-}
-
-export interface Bid {
-  id: string;
-  projectId: string;
-  name: string;
-  markup: number;
-  /** Summary: sum(sub_bids.amount) * markup. */
-  totalBid: number;
-}
-
-export interface SubBid {
-  id: string;
-  projectId: string;
-  bidId: string;
-  category: string;
-  amount: number;
+  has_markup: boolean;
+  created_at: string;
+  read_by?: ReadReceipt[];
+  status_changes?: StatusChange[];
 }
 
 export interface Reel {
   id: string;
-  projectId: string;
+  project: string;
   name: string;
   status: string;
-  shotIds: string[];
+  shots: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -619,7 +644,7 @@ export interface PageQuery {
   columns?: string[];
 }
 
-/** multiProject: a company-level page that spans projects; it lives in the Multi-project pages folder. */
+/** multiProject: a company-level page that spans projects. Unfiled pages of this kind live in Company Pages. */
 export type PageScope = { level: 'company'; multiProject?: boolean } | { level: 'project'; projectId: string };
 
 export type WidgetKind = 'pie' | 'bar' | 'histogram' | 'heatmap' | 'number';
@@ -744,7 +769,7 @@ interface PageBase {
   id: string;
   name: string;
   ownerId: string;
-  /** false = personal page, in the owner's My Pages folder at the page's level. */
+  /** false = personal page, in the owner's My Pages folder in the Company space. */
   shared: boolean;
   /** User-chosen folder at the page's level; absent = level root (or the Multi-project pages folder). */
   folderId?: string;
@@ -857,21 +882,21 @@ export interface Folder {
 // Events
 // ---------------------------------------------------------------------------
 
-export type EventKind = 'create' | 'update' | 'delete' | 'config' | 'sign-in';
+export type EventKind = 'create' | 'update' | 'delete' | 'config' | 'login';
 
 export interface PipelineEvent {
   /** Strictly increasing per company. */
   id: number;
   at: string;
-  userId: string;
+  who: string;
   kind: EventKind;
   table: string;
-  recordId: string;
-  projectId: string | null;
+  record: string;
+  project: string | null;
   field?: string;
-  oldValue?: string | number | null;
-  newValue?: string | number | null;
-  description: string;
+  old_value?: string | number | null;
+  new_value?: string | number | null;
+  name: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -894,7 +919,7 @@ export interface WorldLocation {
 }
 
 export interface WorldBible {
-  projectId: string;
+  project: string;
   tone: string;
   era: string;
   palette: string;

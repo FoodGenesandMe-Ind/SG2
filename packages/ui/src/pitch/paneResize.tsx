@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 
 /** Vertical drag handle on the right edge of a pane. Double-click resets. */
 export function PaneResizeHandle({
@@ -29,6 +29,25 @@ export function PaneResizeHandle({
 
 export type ThreePaneSplits = { left: number; mid: number };
 
+function storedSplits(key: string | undefined, defaults: ThreePaneSplits): ThreePaneSplits {
+  if (!key || typeof sessionStorage === 'undefined') return defaults;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Partial<ThreePaneSplits> | null;
+    return saved && typeof saved.left === 'number' && typeof saved.mid === 'number' ? { left: saved.left, mid: saved.mid } : defaults;
+  } catch {
+    return defaults;
+  }
+}
+
+/** Pane splits that last for the browser session under `key`, so a pane stays where it was left. */
+export function useSessionSplits(key: string | undefined, defaults: ThreePaneSplits) {
+  const [splits, setSplits] = useState(() => storedSplits(key, defaults));
+  useEffect(() => {
+    if (key && typeof sessionStorage !== 'undefined') sessionStorage.setItem(key, JSON.stringify(splits));
+  }, [key, splits]);
+  return [splits, setSplits] as const;
+}
+
 /**
  * Three side-by-side panes with fr-based widths. Drag the right edge of the left or
  * middle pane; double-click a handle to reset that pane. Default shares are fractions of 1.
@@ -36,8 +55,9 @@ export type ThreePaneSplits = { left: number; mid: number };
 export function useThreePaneSplits(
   defaults: ThreePaneSplits = { left: 0.22, mid: 0.48 },
   minsPx: { left?: number; mid?: number; right?: number } = {},
+  storageKey?: string,
 ) {
-  const [splits, setSplits] = useState(defaults);
+  const [splits, setSplits] = useSessionSplits(storageKey, defaults);
   const rowRef = useRef<HTMLDivElement>(null);
   const minLeftPx = minsPx.left ?? 160;
   const minMidPx = minsPx.mid ?? 200;

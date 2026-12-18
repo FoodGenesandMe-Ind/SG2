@@ -6,7 +6,7 @@ import { StatusPill } from './StatusPill';
 
 export function StoryFrame({ title, intro, children }: { title: string; intro: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-w-[1280px] flex-col gap-4 bg-canvas p-6 text-fg">
+    <div className="flex w-full min-w-0 flex-col gap-4 bg-canvas p-6 text-fg">
       <header className="flex max-w-3xl flex-col gap-1">
         <h2 className="text-xl font-semibold">{title}</h2>
         <div className="text-fg-muted">{intro}</div>
@@ -48,7 +48,7 @@ const displays: Array<{ display: StatusDisplay; name: string }> = [
 ];
 
 export function StatusMatrix({ direction, theme }: { direction: Direction; theme: 'dark' | 'light' }) {
-  const codes = resolveTableConfig('Shot', 'prj01')!.fields.find((f) => f.code === 'status')!.validValues ?? [];
+  const codes = resolveTableConfig('Shot', 'prj01')!.fields.find((f) => f.api_name === 'status')!.validValues ?? [];
   return (
     <div
       className={`sgp-dir-${direction.id} sgp-theme-${theme} grid grid-cols-[9rem_repeat(3,minmax(0,1fr))] gap-px overflow-hidden rounded-lg border border-line bg-line font-sans text-md text-fg`}

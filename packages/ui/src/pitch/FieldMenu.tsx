@@ -3,9 +3,7 @@ import { fieldTypeLabel } from './fieldTypeLabel';
 import { Icon } from './Icon';
 import { useMenuFrame } from './menuFrame';
 
-export interface FieldChoice {
-  code: string;
-  label: string;
+export interface FieldChoice { api_name: string; label: string;
   type?: string;
 }
 
@@ -91,31 +89,31 @@ export function FieldMenu({
             {wrap && <span className="ml-auto w-16 shrink-0 text-center">Wrap text</span>}
           </span>
           {fields.map((field) => {
-            const on = section.selected.includes(field.code);
+            const on = section.selected.includes(field.api_name);
             const show = (
               <button
                 role="menuitemcheckbox"
                 aria-checked={on}
                 className={wrap ? 'flex shrink-0 items-center gap-2 self-stretch px-2 text-left text-sm' : item}
                 style={wrap ? undefined : rowHeight}
-                onClick={() => section.onToggle(field.code)}
+                onClick={() => section.onToggle(field.api_name)}
               >
                 <span className="flex w-3.5 shrink-0 justify-center text-accent">{on && <Icon name="check" />}</span>
                 <span className="whitespace-nowrap">{field.label}</span>
                 {field.type && <span className="text-xs whitespace-nowrap text-fg-subtle">{fieldTypeLabel(field)}</span>}
               </button>
             );
-            if (!wrap) return <span key={field.code} className="contents">{show}</span>;
+            if (!wrap) return <span key={field.api_name} className="contents">{show}</span>;
             return (
-              <div key={field.code} className="flex shrink-0 items-center rounded-sm hover:bg-row-hover" style={rowHeight}>
+              <div key={field.api_name} className="flex shrink-0 items-center rounded-sm hover:bg-row-hover" style={rowHeight}>
                 {show}
                 <span className="flex w-16 shrink-0 justify-center">
-                  {wrap.eligible.includes(field.code) && (
+                  {wrap.eligible.includes(field.api_name) && (
                     <input
                       type="checkbox"
                       aria-label={`Wrap ${field.label}`}
-                      checked={wrap.selected.includes(field.code)}
-                      onChange={() => wrap.onToggle(field.code)}
+                      checked={wrap.selected.includes(field.api_name)}
+                      onChange={() => wrap.onToggle(field.api_name)}
                       className="accent-[var(--sgp-color-accent)]"
                     />
                   )}

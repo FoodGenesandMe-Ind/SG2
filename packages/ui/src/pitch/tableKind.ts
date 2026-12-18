@@ -42,31 +42,31 @@ export function singular(label: string) {
 
 export function kindOf(table: EffectiveTable): TableKind {
   const fields = table.fields;
-  const has = (code: string | undefined) => !!code && fields.some((field) => field.code === code);
-  const firstText = fields.find((field) => field.type === 'text' && !field.code.endsWith('Id'))?.code;
-  const nameField = has(table.nameField) ? table.nameField! : has('name') ? 'name' : (firstText ?? fields[0]?.code ?? 'id');
+  const has = (code: string | undefined) => !!code && fields.some((field) => field.api_name === code);
+  const firstText = fields.find((field) => field.type === 'text' && !field.api_name.endsWith('Id'))?.api_name;
+  const nameField = has(table.nameField) ? table.nameField! : has('name') ? 'name' : (firstText ?? fields[0]?.api_name ?? 'id');
   const isTasks = !!table.traits.isTasks;
   const hasTasks = !!table.traits.hasTasks;
   const gantt = isTasks ? 'records' : hasTasks ? 'tasks' : null;
   return {
-    table: table.code,
+    table: table.api_name,
     label: table.label,
     noun: singular(table.label),
     icon: table.icon,
     nameField,
-    mediaField: fields.find((field: EffectiveField) => field.type === 'media' && !field.hidden)?.code,
-    statusField: fields.find((field) => field.type === 'status' && !field.hidden)?.code,
+    mediaField: fields.find((field: EffectiveField) => field.type === 'media' && !field.hidden)?.api_name,
+    statusField: fields.find((field) => field.type === 'status' && !field.hidden)?.api_name,
     parentField: has(table.parentField) ? table.parentField : undefined,
     isTasks,
     hasTasks,
     threaded: table.displayClass === 'threaded',
     views: ALL_VIEWS.filter((view) => view !== 'gantt' || gantt),
     gantt,
-    noGanttReason: gantt ? undefined : `${table.label} have no tasks, so there is no gantt. Turn on "Has tasks" for this table in Studio admin > Tables.`,
+    noGanttReason: gantt ? undefined : `${table.label} have no tasks, so there is no gantt. Turn on "Has tasks" for this table in Admin > Tables.`,
   };
 }
 
-/** The table's kind in this project, or undefined for an unknown table. */
+/** The table's kind, or undefined for an unknown table. */
 export function tableKind(tableCode: string, projectId: string | null): TableKind | undefined {
   const table = resolveTableConfig(tableCode, projectId);
   return table ? kindOf(table) : undefined;
@@ -83,7 +83,7 @@ export function recordLabel(kind: Pick<TableKind, 'noun' | 'nameField'>, record:
 }
 
 /** Platform bookkeeping every table has; a page shows it only when asked. */
-const BOOKKEEPING = new Set(['id', 'projectId', 'createdAt', 'createdById', 'updatedAt', 'updatedById']);
+const BOOKKEEPING = new Set(['id', 'project', 'created_at', 'created_by', 'updated_at', 'updated_by']);
 
 /**
  * The columns a page shows before anyone picks them: the image, the name, then the table's other fields in order,
@@ -92,8 +92,8 @@ const BOOKKEEPING = new Set(['id', 'projectId', 'createdAt', 'createdById', 'upd
 export function defaultColumns(table: EffectiveTable): string[] {
   const kind = kindOf(table);
   const rest = table.fields
-    .filter((field) => !field.hidden && !field.reverseOf && !BOOKKEEPING.has(field.code) && field.code !== kind.nameField && field.code !== kind.mediaField)
-    .map((field) => field.code);
+    .filter((field) => !field.hidden && !field.reverseOf && !BOOKKEEPING.has(field.api_name) && field.api_name !== kind.nameField && field.api_name !== kind.mediaField)
+    .map((field) => field.api_name);
   return [...(kind.mediaField ? [kind.mediaField] : []), kind.nameField, ...rest].slice(0, 8);
 }
 

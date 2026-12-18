@@ -1,7 +1,7 @@
 import type {
   ConditionalFormat,
   EffectiveField,
-  EntityLinkDisplay,
+  LinkDisplay,
   GroupLevel,
   StatusDisplay,
   SummarySetting,
@@ -40,11 +40,11 @@ function shapePage(
 ): TablePageModel {
   const shaped = fields.map((field) => ({
     ...field,
-    ...(numberDisplay?.[field.code] ? { display: numberDisplay[field.code] } : {}),
-    ...(dateFormat?.[field.code] ? { dateFormat: dateFormat[field.code] } : {}),
+    ...(numberDisplay?.[field.api_name] ? { display: numberDisplay[field.api_name] } : {}),
+    ...(dateFormat?.[field.api_name] ? { dateFormat: dateFormat[field.api_name] } : {}),
   }));
   const related = shaped.filter((field) => !!field.related);
-  const fieldByCode = (code: string) => shaped.find((field) => field.code === code) ?? base.fieldByCode(code);
+  const fieldByCode = (code: string) => shaped.find((field) => field.api_name === code) ?? base.fieldByCode(code);
   // Linked fields (Project > …) only have values after this; the page behind the dialog may not have them yet.
   const hydrated = {
     ...base,
@@ -117,7 +117,7 @@ export function ConfigureViewPreview({
   wrap: WrapByPlace;
   numberDisplay?: Record<string, EffectiveField['display']>;
   dateFormat?: Record<string, EffectiveField['dateFormat']>;
-  linkDisplay?: Record<string, EntityLinkDisplay>;
+  linkDisplay?: Record<string, LinkDisplay>;
   summaries?: Record<string, SummarySetting>;
   cardColumns: number;
   thumbSize: number;

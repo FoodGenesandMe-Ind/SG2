@@ -39,7 +39,7 @@ const LOCK_TITLE =
 
 /** True when this filter is the single-project binding that places the page. */
 export function isProjectBindingFilter(filter: Filter): boolean {
-  if (filter.field !== 'projectId') return false;
+  if (filter.field !== 'project') return false;
   if (filter.op === 'is' && typeof filter.value === 'string') return true;
   return filter.op === 'in' && Array.isArray(filter.value) && filter.value.length === 1;
 }
@@ -50,13 +50,13 @@ export function isProjectScopedPage(groups: FilterGroup[]): boolean {
 }
 
 function tableLabel(code: string) {
-  return tables.find((item) => item.code === code)?.label ?? code;
+  return tables.find((item) => item.api_name === code)?.label ?? code;
 }
 
 function fieldOf(table: string, code: string, projectId: string | null): EffectiveField | undefined {
   const fields = resolveTableConfig(table, projectId)?.fields ?? [];
   if (code.includes('.')) return relatedField(code, fields, projectId);
-  return fields.find((field) => field.code === code && !field.hidden);
+  return fields.find((field) => field.api_name === code && !field.hidden);
 }
 
 function projectName(id: string) {
@@ -67,10 +67,10 @@ function valueLabel(field: EffectiveField | undefined, value: Filter['value']): 
   if (isQueryToken(value)) return value.field ? `this record's ${value.field}` : 'this record';
   if (value == null || value === '') return 'empty';
   if (Array.isArray(value)) return value.map((item) => valueLabel(field, item)).join(', ');
-  if (field?.code === 'projectId') return projectName(String(value));
-  if (field?.code === 'sequenceId') {
+  if (field?.api_name === 'project') return projectName(String(value));
+  if (field?.api_name === 'sequence') {
     const seq = sequences.find((item) => item.id === value);
-    return seq ? `${seq.code} (${seq.name})` : String(value);
+    return seq ? `${seq.name} (${seq.full_name})` : String(value);
   }
   if (field?.type === 'status' || field?.type === 'list') return choiceLabel(field, String(value)) || String(value);
   return String(value);
@@ -161,15 +161,9 @@ function assembleGroups(scope: Filter | null, userGroups: FilterGroup[]): Filter
   return [{ id: SCOPE_GROUP_ID, match: 'all', filters: [scope] }, ...users];
 }
 
-/** Tables the prototype may query for a page at this scope. */
-export function queryableTables(projectLocked: boolean): Array<{ code: string; label: string }> {
-  return tables
-    .filter((table) => !projectLocked || table.scope === 'project')
-    .map((table) => ({ code: table.code, label: table.label }));
-}
-
 /**
  * Visual editor for a page's structured query (table + filter groups). No raw SQL.
+ * The table is fixed: a Shot page stays a Shot page.
  * Groups combine with groupMatch (all/any, default all); each group matches all or any of its filters.
  * On a project-scoped page the project binding sits under Table, outside user groups, and is locked.
  */
@@ -186,68 +180,46 @@ export function QueryBuilder({
   filterGroups: FilterGroup[];
   /** Saved place is a single project: the project filter cannot change here. */
   projectLocked: boolean;
-  onChange: (next: { table: string; groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => void;
+  onChange: (next: { groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => void;
 }) {
   const stored = filterGroups.length ? filterGroups : normalizeFilterGroups({ filters: [] });
   const { scope, userGroups } = splitProjectScope(stored, projectLocked);
   const match = groupMatch === 'any' ? 'any' : 'all';
   const projectId = projectIdFrom(stored);
-  const fields = filterFields(table, projectId).filter((field) => !(projectLocked && field.code === 'projectId'));
-  const tableOptions = queryableTables(projectLocked);
+  const fields = filterFields(table, projectId).filter((field) => !(projectLocked && field.api_name === 'project'));
   const apiQuery = { table, groupMatch: match, filterGroups: assembleGroups(scope, userGroups) };
 
   const emit = (next: { table?: string; groupMatch?: FilterMatch; userGroups?: FilterGroup[]; scope?: Filter | null }) => {
     const nextScope = next.scope !== undefined ? next.scope : scope;
     const nextUsers = next.userGroups ?? userGroups;
     onChange({
-      table: next.table ?? table,
       groupMatch: next.groupMatch ?? match,
       filterGroups: assembleGroups(nextScope, nextUsers),
     });
   };
 
-  const setTable = (next: string) => {
-    const nextFields = filterFields(next, projectId).filter((field) => !(projectLocked && field.code === 'projectId'));
-    const mapped = userGroups.map((group) => ({
-      ...group,
-      filters: group.filters.filter((filter) => nextFields.some((field) => field.code === filter.field)),
-    }));
-    emit({
-      table: next,
-      userGroups: mapped.filter((group) => group.filters.length > 0),
-      scope,
-    });
-  };
-
-  const projectField = fieldOf(table, 'projectId', projectId);
+  const projectField = fieldOf(table, 'project', projectId);
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <p className="text-sm text-fg">{querySummary(table, assembleGroups(scope, userGroups), match)}</p>
+      <p className="text-sm text-fg">{projectLocked ? `${tableLabel(table)} where Project is current_project` : querySummary(table, assembleGroups(scope, userGroups), match)}</p>
 
       <div className="flex flex-col gap-2">
-        <label className="flex flex-col gap-1 text-sm">
+        <p className="flex flex-col gap-1 text-sm">
           <span className="text-fg-muted">Table</span>
-          <select
-            className={control}
+          <span
+            className="flex items-center text-sm text-fg"
             style={height}
-            value={table}
-            aria-label="Query table"
-            title="Table this page queries"
-            onChange={(event) => setTable(event.target.value)}
+            title={`${tableLabel(table)}. This page always queries this table. Create a new page for a different table.`}
           >
-            {tableOptions.map((item) => (
-              <option key={item.code} value={item.code}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            {tableLabel(table)}
+          </span>
+        </p>
 
         {projectLocked && scope && (
           <div className="flex flex-wrap items-center gap-2" aria-label="Project filter">
-            <select className={`${control} w-[10rem]`} style={height} value="projectId" disabled aria-label="Project field" title={LOCK_TITLE}>
-              <option value="projectId">{projectField?.label ?? 'Project'}</option>
+            <select className={`${control} w-[10rem]`} style={height} value="project" disabled aria-label="Project field" title={LOCK_TITLE}>
+              <option value="project">{projectField?.label ?? 'Project'}</option>
             </select>
             <select className={`${control} w-[9rem]`} style={height} value={scope.op} disabled aria-label="Project operator" title={LOCK_TITLE}>
               {OPS.map((item) => (
@@ -257,7 +229,7 @@ export function QueryBuilder({
               ))}
             </select>
             <select className={`${control} w-[14rem]`} style={height} value={typeof scope.value === 'string' ? scope.value : ''} disabled aria-label="Project" title={LOCK_TITLE}>
-              <option value={typeof scope.value === 'string' ? scope.value : ''}>{typeof scope.value === 'string' ? projectName(scope.value) : 'Project'}</option>
+              <option value={typeof scope.value === 'string' ? scope.value : ''}>current_project</option>
             </select>
             <span className="flex text-fg-subtle" title={LOCK_MESSAGE} aria-label={LOCK_MESSAGE}>
               <Icon name="lock" size={14} />

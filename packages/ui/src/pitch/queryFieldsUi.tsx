@@ -7,7 +7,8 @@ import { mentionsThisRecord } from './filterMatch';
 import { fieldTypeLabel } from './fieldTypeLabel';
 import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
-import { PersonChip } from './people';
+import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
+import { PersonLink } from './people';
 import {
   defaultQuery,
   evaluateQuery,
@@ -24,9 +25,10 @@ import {
   linkBack,
   type SplitField,
 } from './queryEngine';
-import { relatedField } from './relatedFields';
-import { recordName, type AnyRecord } from './records';
-import { ChoicePill, isChoiceField } from './StatusPill';
+import { relatedField, withRelatedValues } from './relatedFields';
+import { nameKey, recordName, recordNameLabel, type AnyRecord } from './records';
+import { FitList } from './FitList';
+import { ChoicePill, isChoiceField, StatusPill } from './StatusPill';
 import type { SummaryResult } from './summaries';
 import { cellText } from './tablePage';
 
@@ -47,8 +49,8 @@ export const QuerySourceContext = createContext<QuerySource | null>(null);
 /** Open/closed overrides for query cells in one view. Cmd+click opens or closes every cell in that column. */
 type QueryExpandApi = {
   recordIds: string[];
-  isOpen: (fieldCode: string, recordId: string, fallback: boolean) => boolean;
-  toggle: (fieldCode: string, recordId: string, fallback: boolean, event: { metaKey: boolean; ctrlKey: boolean }) => void;
+  isOpen: (fieldCode: string, record_id: string, fallback: boolean) => boolean;
+  toggle: (fieldCode: string, record_id: string, fallback: boolean, event: { metaKey: boolean; ctrlKey: boolean }) => void;
 };
 
 const QueryExpandContext = createContext<QueryExpandApi | null>(null);
@@ -58,14 +60,14 @@ export function QueryExpandProvider({ recordIds, children }: { recordIds: string
   const idsKey = recordIds.join('\0');
   const api = useMemo<QueryExpandApi>(() => {
     const ids = idsKey ? idsKey.split('\0') : [];
-    const keyOf = (fieldCode: string, recordId: string) => `${fieldCode}\0${recordId}`;
+    const keyOf = (fieldCode: string, record_id: string) => `${fieldCode}\0${record_id}`;
     return {
       recordIds: ids,
-      isOpen: (fieldCode, recordId, fallback) => {
-        const key = keyOf(fieldCode, recordId);
+      isOpen: (fieldCode, record_id, fallback) => {
+        const key = keyOf(fieldCode, record_id);
         return overrides.has(key) ? overrides.get(key)! : fallback;
       },
-      toggle: (fieldCode, recordId, fallback, event) => {
+      toggle: (fieldCode, record_id, fallback, event) => {
         setOverrides((current) => {
           const next = new Map(current);
           const openOf = (id: string) => {
@@ -77,8 +79,8 @@ export function QueryExpandProvider({ recordIds, children }: { recordIds: string
             for (const id of ids) next.set(keyOf(fieldCode, id), open);
             return next;
           }
-          const key = keyOf(fieldCode, recordId);
-          next.set(key, !openOf(recordId));
+          const key = keyOf(fieldCode, record_id);
+          next.set(key, !openOf(record_id));
           return next;
         });
       },
@@ -110,6 +112,7 @@ function QueryDetailRow({
   shown,
   direction,
   statusDisplay,
+  projectId = null,
   onOpen,
 }: {
   table: string;
@@ -118,8 +121,19 @@ function QueryDetailRow({
   shown: string[];
   direction: Direction;
   statusDisplay: StatusDisplay;
+  projectId?: string | null;
   onOpen?: (table: string, id: string) => void;
 }) {
+  const linkRead = useContext(LinkReadContext);
+  if (linkRead && !linkRead(table, row.id)) {
+    return (
+      <li className="flex min-w-0 items-center gap-2 text-sm">
+        <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+          {RESTRICTED_LINK}
+        </span>
+      </li>
+    );
+  }
   const name = recordName(table, row);
   return (
     <li className="flex min-w-0 items-center gap-2 text-sm">
@@ -138,12 +152,14 @@ function QueryDetailRow({
         <span className="min-w-0 truncate">{name}</span>
       )}
       {shown.map((code) => {
-        const def = fields.find((item) => item.code === code);
+        // A field reached through a link (assigned_to.email) is read from the linked record.
+        const def = code.includes('.') ? relatedField(code, fields, projectId) : fields.find((item) => item.api_name === code);
         if (!def) return null;
-        const raw = row[code];
-        if (isChoiceField(def)) return <ChoicePill key={code} field={def} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
-        if (def.type === 'user' && typeof raw === 'string' && raw) return <PersonChip key={code} personId={raw} />;
-        const text = cellText(def, row, statusDisplay, fields);
+        const record = def.related ? withRelatedValues(row, [def]) : row;
+        const raw = record[code];
+        if (!Array.isArray(raw) && isChoiceField(def)) return <ChoicePill key={code} field={def} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
+        if (def.type === 'person' && typeof raw === 'string' && raw) return <PersonLink key={code} personId={raw} />;
+        const text = cellText(def, record, statusDisplay, fields);
         return text ? (
           <span key={code} className="shrink-0 truncate text-fg-muted" title={`${def.label}: ${text}`}>
             {text}
@@ -167,6 +183,66 @@ function SummaryFace({ summary, rows }: { summary: SummaryResult | null; rows: A
   return <span className="truncate font-mono text-xs font-semibold tabular-nums">{summary?.text ?? String(rows.length)}</span>;
 }
 
+function QueryList({
+  rows,
+  table,
+  fields,
+  shown,
+  direction,
+  statusDisplay,
+  projectId,
+  onOpen,
+  wrap,
+  noun,
+}: {
+  rows: AnyRecord[];
+  table: string;
+  fields: EffectiveField[];
+  shown: string[];
+  direction: Direction;
+  statusDisplay: StatusDisplay;
+  projectId?: string | null;
+  onOpen?: (table: string, id: string) => void;
+  wrap: boolean;
+  noun: string;
+}) {
+  const [loaded, setLoaded] = useState(10);
+  const linkRead = useContext(LinkReadContext);
+  const nameOf = (row: AnyRecord) => (linkRead && !linkRead(table, row.id) ? RESTRICTED_LINK : recordName(table, row));
+  const ordered = [...rows].sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true }));
+  if (!wrap) {
+    const names = ordered.map(nameOf);
+    return (
+      <span className="min-w-0" title={names.includes(RESTRICTED_LINK) ? RESTRICTED_LINK_TITLE : names.join(', ')}>
+        <FitList names={names} title={names.includes(RESTRICTED_LINK) ? RESTRICTED_LINK_TITLE : undefined} />
+      </span>
+    );
+  }
+  const visible = ordered.slice(0, loaded);
+  return (
+    <ul className="flex min-w-0 flex-col gap-0.5 py-1" aria-label={`Linked ${noun}`}>
+      {visible.map((row) => (
+        <QueryDetailRow key={row.id} table={table} row={row} fields={fields} shown={shown} direction={direction} statusDisplay={statusDisplay} projectId={projectId} onOpen={onOpen} />
+      ))}
+      {ordered.length > loaded && (
+        <li>
+          <button
+            type="button"
+            className="text-accent hover:underline"
+            title={`${Math.min(loaded, ordered.length)} of ${ordered.length} linked records are shown. Click to show 10 more.`}
+            onClick={(event) => {
+              event.stopPropagation();
+              setLoaded((count) => count + 10);
+            }}
+          >
+            {Math.min(loaded, ordered.length)} of {ordered.length}
+          </button>
+        </li>
+      )}
+    </ul>
+  );
+}
+
 interface QueryCellProps {
   field: EffectiveField;
   record: AnyRecord;
@@ -176,8 +252,9 @@ interface QueryCellProps {
 }
 
 /** A query field's value. A summary opens the records under it. One record links to that record. Zero reads 0. */
-export function QueryCell({ field, record, table, direction, statusDisplay }: QueryCellProps) {
+export function QueryCell({ field, record, table, direction, statusDisplay, wrap = true }: QueryCellProps & { wrap?: boolean }) {
   const source = useQuerySource(table);
+  const linkRead = useContext(LinkReadContext);
   const expand = useContext(QueryExpandContext);
   const [localOpen, setLocalOpen] = useState<boolean | null>(null);
   if (!source || !field.query?.show) return <span className="text-fg-subtle">-</span>;
@@ -187,6 +264,13 @@ export function QueryCell({ field, record, table, direction, statusDisplay }: Qu
   const described = queryDescription(field, source);
   if (show.kind === 'one_record') {
     if (!one) return <span className="text-fg-subtle" title={`No matching ${noun}. ${described}`}>–</span>;
+    if (linkRead && !linkRead(linkedTable, one.id)) {
+      return (
+        <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+          {RESTRICTED_LINK}
+        </span>
+      );
+    }
     const name = recordName(linkedTable, one);
     const media = linkedField?.type === 'media';
     const text = !media && show.showField && linkedField ? cellText(linkedField, one, statusDisplay, linkedFields) || name : name;
@@ -208,22 +292,16 @@ export function QueryCell({ field, record, table, direction, statusDisplay }: Qu
   if (show.kind === 'list') {
     if (rows.length === 0) return <span className="text-fg-subtle" title={`No matching ${noun}. ${described}`}>–</span>;
     const shown = field.query.detailFields ?? [];
-    return (
-      <ul className="flex min-w-0 flex-col gap-0.5 py-1" aria-label={`Linked ${noun}`}>
-        {rows.map((row) => (
-          <QueryDetailRow key={row.id} table={linkedTable} row={row} fields={linkedFields} shown={shown} direction={direction} statusDisplay={statusDisplay} onOpen={source.onOpen} />
-        ))}
-      </ul>
-    );
+    return <QueryList rows={rows} table={linkedTable} fields={linkedFields} shown={shown} direction={direction} statusDisplay={statusDisplay} projectId={source.projectId} onOpen={source.onOpen} wrap={wrap} noun={noun} />;
   }
   const countable = show.summary === 'record_count' || show.summary === 'percentage' || show.summary === 'breakdown';
   if (rows.length === 0 && !countable) return <span className="text-fg-subtle" title={`No matching ${noun}. ${described}`}>–</span>;
   const fallback = !!field.query.expanded;
-  const expanded = expand ? expand.isOpen(field.code, record.id, fallback) : (localOpen ?? fallback);
+  const expanded = expand ? expand.isOpen(field.api_name, record.id, fallback) : (localOpen ?? fallback);
   const shown = field.query.detailFields ?? [show.field];
   const toggle = (event: MouseEvent) => {
     event.stopPropagation();
-    if (expand) expand.toggle(field.code, record.id, fallback, event);
+    if (expand) expand.toggle(field.api_name, record.id, fallback, event);
     else setLocalOpen(!expanded);
   };
   return (
@@ -243,12 +321,21 @@ export function QueryCell({ field, record, table, direction, statusDisplay }: Qu
         <ul className="flex min-w-0 flex-col gap-0.5 border-l border-line pl-2" aria-label={`Linked ${noun}`}>
           {rows.length === 0 && <li className="text-sm text-fg-subtle">No matching {noun}.</li>}
           {rows.map((row) => (
-            <QueryDetailRow key={row.id} table={linkedTable} row={row} fields={linkedFields} shown={shown} direction={direction} statusDisplay={statusDisplay} onOpen={source.onOpen} />
+            <QueryDetailRow key={row.id} table={linkedTable} row={row} fields={linkedFields} shown={shown} direction={direction} statusDisplay={statusDisplay} projectId={source.projectId} onOpen={source.onOpen} />
           ))}
         </ul>
       )}
     </span>
   );
+}
+
+/**
+ * The header of one split column: the value it counts. Plain text by default; a Status or an icon List can show it as
+ * a pill (full or short name) or only its icon, set on the query field.
+ */
+export function SplitHeaderLabel({ splitOf, direction }: { splitOf: NonNullable<SplitField['splitOf']>; direction: Direction }) {
+  if (splitOf.header === 'name') return <span className="truncate">{splitOf.valueLabel}</span>;
+  return <StatusPill code={splitOf.valueCode} value={splitOf.look} pillStyle={direction.pillStyle} display={splitOf.header} />;
 }
 
 /** A split query field outside the table: one small summary per value, in a row. */
@@ -257,7 +344,7 @@ export function QueryStrip({ field, record, table, direction, statusDisplay }: Q
   const [opened, setOpened] = useState<string | null>(null);
   if (!source) return null;
   const columns = splitColumns(field, source, [record]);
-  const current = columns.find((column) => column.code === opened);
+  const current = columns.find((column) => column.api_name === opened);
   return (
     <span className="flex min-w-0 flex-col gap-1">
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -266,14 +353,14 @@ export function QueryStrip({ field, record, table, direction, statusDisplay }: Q
           const look = column.splitOf;
           return (
             <button
-              key={column.code}
+              key={column.api_name}
               type="button"
-              className={`flex items-center gap-1 rounded-sm px-0.5 text-xs hover:bg-row-hover ${opened === column.code ? 'bg-accent-subtle' : ''}`}
-              aria-expanded={opened === column.code}
-              title={`${look?.label ?? field.label}${look?.valueLabel ? `: ${look.valueLabel}` : ''}. Query field. ${summary?.title ?? `${rows.length} ${noun}.`} Click to ${opened === column.code ? 'hide' : 'show'} them.`}
+              className={`flex items-center gap-1 rounded-sm px-0.5 text-xs hover:bg-row-hover ${opened === column.api_name ? 'bg-accent-subtle' : ''}`}
+              aria-expanded={opened === column.api_name}
+              title={`${look?.label ?? field.label}${look?.valueLabel ? `: ${look.valueLabel}` : ''}. Query field. ${summary?.title ?? `${rows.length} ${noun}.`} Click to ${opened === column.api_name ? 'hide' : 'show'} them.`}
               onClick={(event) => {
                 event.stopPropagation();
-                setOpened(opened === column.code ? null : column.code);
+                setOpened(opened === column.api_name ? null : column.api_name);
               }}
             >
               <span title="Query field" className="flex shrink-0">
@@ -285,7 +372,7 @@ export function QueryStrip({ field, record, table, direction, statusDisplay }: Q
           );
         })}
       </span>
-      {current?.query && <QueryCell key={current.code} field={{ ...current, query: { ...current.query, expanded: true } }} record={record} table={table} direction={direction} statusDisplay={statusDisplay} />}
+      {current?.query && <QueryCell key={current.api_name} field={{ ...current, query: { ...current.query, expanded: true } }} record={record} table={table} direction={direction} statusDisplay={statusDisplay} />}
     </span>
   );
 }
@@ -321,10 +408,10 @@ export function QueryOptions({
   const linkedFields = fieldsFor(query.table, { table, projectId });
   const summaryShow = query.show.kind === 'summary' ? query.show : undefined;
   const summarized = summaryShow
-    ? linkedFields.find((field) => field.code === summaryShow.field) ?? (summaryShow.field.includes('.') ? relatedField(summaryShow.field, linkedFields, projectId) : undefined)
+    ? linkedFields.find((field) => field.api_name === summaryShow.field) ?? (summaryShow.field.includes('.') ? relatedField(summaryShow.field, linkedFields, projectId) : undefined)
     : undefined;
   const choiceFields = linkedFields.filter(isChoiceField);
-  const splitField = choiceFields.find((field) => field.code === query.splitBy);
+  const splitField = choiceFields.find((field) => field.api_name === query.splitBy);
   const who = thisRecordLabel(table);
   const locked = !canManage ? (disabledReason ?? 'Changing this needs permission to manage the schema') : undefined;
   const tabs = resolveTableConfig(table, projectId)?.detailTabs ?? [];
@@ -336,7 +423,7 @@ export function QueryOptions({
 
   return (
     <section className="flex flex-col gap-3" aria-label={`What ${label} shows`}>
-      <p className="text-sm text-fg">{queryDescription({ code: '', label, type: 'query', query, hidden: false }, { table, projectId })}</p>
+      <p className="text-sm text-fg">{queryDescription({ api_name: '', label, type: 'query', query, hidden: false }, { table, projectId })}</p>
       {sameOnEveryRow && <p className="text-sm text-fg-muted">This shows the same result on every row. Add a filter for This {who} so each row reads its own records.</p>}
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-fg-muted">Records from</span>
@@ -355,7 +442,7 @@ export function QueryOptions({
               table: nextTable,
               filterGroups: [{ id: `fg-q-${Date.now()}`, match: 'all', filters: back ? [back] : [] }],
               groupMatch: 'all',
-              show: { kind: 'summary', field: status?.code ?? 'id', summary: 'record_count' },
+              show: { kind: 'summary', field: status?.api_name ?? 'id', summary: 'record_count' },
             });
           }}
         >
@@ -415,12 +502,12 @@ export function QueryOptions({
             const next = event.target.value;
             if (next === 'one_record') {
               const date = linkedFields.find((field) => field.type === 'date');
-              setShow({ kind: 'one_record', sort: [{ field: date?.code ?? linkedFields[0]?.code ?? 'id', direction: 'desc' }] });
+              setShow({ kind: 'one_record', sort: [{ field: date?.api_name ?? linkedFields[0]?.api_name ?? 'id', direction: 'desc' }] });
             } else if (next === 'list') setShow({ kind: 'list' });
             else {
               const kind = next.slice('summary:'.length) as Exclude<SummaryKind, 'none'>;
-              const fieldCode = summarized?.code ?? linkedFields.find((item) => item.type === 'status')?.code ?? 'id';
-              const picked = linkedFields.find((item) => item.code === fieldCode);
+              const fieldCode = summarized?.api_name ?? linkedFields.find((item) => item.type === 'status')?.api_name ?? 'id';
+              const picked = linkedFields.find((item) => item.api_name === fieldCode);
               const value = kind === 'percentage' && picked && isChoiceField(picked) ? choiceOptions(picked).at(-1)?.code : undefined;
               setShow({ kind: 'summary', field: fieldCode, summary: kind, value });
             }
@@ -450,7 +537,7 @@ export function QueryOptions({
             title={locked ?? 'The field this summary reads. Open a link to use one of its fields.'}
             leaf={(field) => field.type !== 'query'}
             onChange={(code) => {
-              const next = linkedFields.find((field) => field.code === code) ?? relatedField(code, linkedFields, projectId);
+              const next = linkedFields.find((field) => field.api_name === code) ?? relatedField(code, linkedFields, projectId);
               const allowed = next ? summaryKinds(next, linkedFields).some((option) => query.show.kind === 'summary' && option.kind === query.show.summary) : false;
               const summary = query.show.kind === 'summary' && allowed ? query.show.summary : 'record_count';
               const value = summary === 'percentage' && next && isChoiceField(next) ? choiceOptions(next).at(-1)?.code : undefined;
@@ -522,7 +609,7 @@ export function QueryOptions({
             <HopSelect
               fields={linkedFields}
               projectId={projectId}
-              value={query.show.showField ?? linkedFields.find((field) => field.code === 'code' || field.code === 'name')?.code ?? ''}
+              value={query.show.showField ?? linkedFields.find((field) => field.api_name === 'name' || field.api_name === 'code')?.api_name ?? ''}
               ariaLabel="Field of the one record"
               className={`${control} w-full`}
               disabled={!!locked}
@@ -547,25 +634,27 @@ export function QueryOptions({
         >
           <option value="">No split: one column</option>
           {choiceFields.map((field) => (
-            <option key={field.code} value={field.code}>
+            <option key={field.api_name} value={field.api_name}>
               {field.label} {fieldTypeLabel(field)}
             </option>
           ))}
         </select>
       </label>
-      {splitField && <p className="text-sm text-fg-muted">A column shows for each {splitField.label} value the linked records use, in this project&apos;s order of {splitField.label}.</p>}
+      {splitField && <p className="text-sm text-fg-muted">A column shows for each {splitField.label} value the linked records use, in the order of {splitField.label}.</p>}
       {query.show.kind !== 'one_record' && (
         <fieldset className="flex flex-col gap-1 text-sm" disabled={!!locked}>
-          <legend className="mb-1 text-fg-muted">Listed when it opens</legend>
-          {linkedFields.map((field) => {
-              const on = shown.includes(field.code);
+          <legend className="mb-1 text-fg-muted">Listed when it opens. {recordNameLabel(query.table)} is always listed.</legend>
+          {linkedFields
+            .filter((field) => field.api_name !== nameKey(query.table))
+            .map((field) => {
+              const on = shown.includes(field.api_name);
               return (
-                <label key={field.code} className="flex items-center gap-2" title={locked ?? (on ? `${field.label} shows in the list. Click to leave it out.` : `Click to show ${field.label} in the list.`)}>
+                <label key={field.api_name} className="flex items-center gap-2" title={locked ?? (on ? `${field.label} shows in the list. Click to leave it out.` : `Click to show ${field.label} in the list.`)}>
                   <input
                     type="checkbox"
-                    className="accent-accent"
+                    className="accent-[var(--sgp-color-accent)]"
                     checked={on}
-                    onChange={() => onChange({ ...query, detailFields: on ? shown.filter((code) => code !== field.code) : [...shown, field.code] })}
+                    onChange={() => onChange({ ...query, detailFields: on ? shown.filter((code) => code !== field.api_name) : [...shown, field.api_name] })}
                   />
                   {field.label}
                   <span className="text-fg-subtle">{fieldTypeLabel(field)}</span>
@@ -581,7 +670,7 @@ export function QueryOptions({
             <HopSelect
               fields={linkedFields}
               projectId={projectId}
-              value={sortLevel?.field ?? linkedFields[0]?.code ?? ''}
+              value={sortLevel?.field ?? linkedFields[0]?.api_name ?? ''}
               ariaLabel="List order"
               className={`${control} w-full`}
               disabled={!!locked}

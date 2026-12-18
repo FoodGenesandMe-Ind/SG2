@@ -1,4 +1,4 @@
-import { Circle, icons, type LucideProps } from 'lucide-react';
+import { Circle, House, icons, type LucideProps } from 'lucide-react';
 import type { ComponentType } from 'react';
 
 function toPascal(name: string) {
@@ -17,6 +17,9 @@ const registered = new Map<string, { Component: IconComponent; tabler: boolean }
 export function registerIcon(name: string, Component: IconComponent, tabler = false) {
   registered.set(name, { Component, tabler });
 }
+
+/** Lucide dropped `Home` from the icons map; keep the familiar name pointing at `House`. */
+registerIcon('home', House as IconComponent);
 
 /**
  * Renders an icon by its stored name, as kept in client data (tables, status values).

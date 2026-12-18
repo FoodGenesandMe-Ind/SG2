@@ -209,7 +209,7 @@ export function ThreadedDetail({ record, direction }: { record: ThreadedRecord; 
                       {open && m.toId && (
                         <>
                           <Icon name="arrow-right" size={12} className="text-fg-subtle" />
-                          <span className="text-fg-muted">{personName(m.toId)}</span>
+                          <span className="text-fg-muted">{m.toId}</span>
                         </>
                       )}
                       {m.internal && (

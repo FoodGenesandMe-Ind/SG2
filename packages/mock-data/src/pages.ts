@@ -4,15 +4,13 @@ const LMP = 'prj01';
 const TSR = 'prj02';
 
 /**
- * User-created folders. My Pages (every level) and Multi-project pages
- * (Company level) are system folders built by the navigation, so they are not listed here.
- * Inbox, Tasks, and Timecards are system destinations, also built by the navigation.
+ * User-created folders. My Pages is a system folder built by the navigation, so it is not listed here.
+ * Home is a system destination, also built by the navigation (Notes live under Home).
  */
 export const folders: Folder[] = [
   { id: 'f-wiki', name: 'Company Wiki', scope: { level: 'company' } },
-  { id: 'f-assets', name: 'Asset Library', scope: { level: 'company' } },
   { id: 'f-company-pages', name: 'Company Pages', scope: { level: 'company' } },
-  { id: 'f-studio', name: 'Studio admin', scope: { level: 'company' } },
+  { id: 'f-studio', name: 'Admin', scope: { level: 'company' } },
   { id: 'f-lmp-production', name: 'Production', scope: { level: 'project', projectId: LMP } },
   { id: 'f-lmp-review', name: 'Review', scope: { level: 'project', projectId: LMP } },
   { id: 'f-lmp-budget', name: 'Budget', scope: { level: 'project', projectId: LMP } },
@@ -20,12 +18,21 @@ export const folders: Folder[] = [
 
 /** Tables appear directly in the navigation; clients may file them into folders like pages. */
 export const tablePlacements: TablePlacement[] = [
+  { table: 'Issue', scope: { level: 'company' }, folderId: 'f-company-pages' },
+  { table: 'Sequence', scope: { level: 'company' }, folderId: 'f-company-pages' },
+  { table: 'Shot', scope: { level: 'company' }, folderId: 'f-company-pages' },
+  { table: 'Asset', scope: { level: 'company' }, folderId: 'f-company-pages' },
+  { table: 'Task', scope: { level: 'company' }, folderId: 'f-company-pages' },
+  { table: 'Version', scope: { level: 'company' }, folderId: 'f-company-pages' },
+  { table: 'Note', scope: { level: 'company' }, folderId: 'f-company-pages' },
+  { table: 'Reel', scope: { level: 'company' }, folderId: 'f-company-pages' },
+  { table: 'Project', scope: { level: 'company' }, folderId: 'f-studio' },
+  { table: 'Event', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'Person', scope: { level: 'company' }, folderId: 'f-studio' },
-  { table: 'PermissionSet', scope: { level: 'company' }, folderId: 'f-studio' },
+  { table: 'Permission', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'Template', scope: { level: 'company' }, folderId: 'f-studio' },
   { table: 'Table', scope: { level: 'company' }, folderId: 'f-studio' },
-  { table: 'Bid', scope: { level: 'project', projectId: LMP }, folderId: 'f-lmp-budget' },
-  { table: 'SubBid', scope: { level: 'project', projectId: LMP }, folderId: 'f-lmp-budget' },
+  { table: 'Team', scope: { level: 'company' }, folderId: 'f-studio' },
 ];
 
 /**
@@ -33,7 +40,7 @@ export const tablePlacements: TablePlacement[] = [
  * (see resolvePageScope); the folder within that level is the user's choice.
  */
 export const pages: Page[] = [
-  // Company level: multi-project pages (live in the Multi-project pages folder)
+  // Company level pages
   {
     id: 'pg-all-shots',
     name: 'All shots by project',
@@ -41,11 +48,12 @@ export const pages: Page[] = [
     view: 'table',
     ownerId: 'p01',
     shared: true,
+    folderId: 'f-company-pages',
     query: {
       table: 'Shot',
       filters: [],
-      groupBy: 'projectId',
-      columns: ['code', 'status', 'description', 'dueDate'],
+      groupBy: 'project',
+      columns: ['name', 'status', 'description', 'due_date'],
     },
   },
   {
@@ -54,13 +62,19 @@ export const pages: Page[] = [
     type: 'dashboard',
     ownerId: 'p03',
     shared: true,
-    rows: 2,
+    folderId: 'f-company-pages',
+    rows: 3,
     cols: 3,
     widgets: [
-      { id: 'w1', kind: 'bar', title: 'Shots by status, per project', query: { table: 'Shot', filters: [], groupBy: 'projectId' }, dimension: 'status', row: 1, col: 1, colSpan: 2 },
-      { id: 'w2', kind: 'number', title: 'Open issues', query: { table: 'Issue', filters: [{ field: 'status', op: 'is', value: 'open' }] }, row: 1, col: 3 },
-      { id: 'w3', kind: 'pie', title: 'Tasks by status', query: { table: 'Task', filters: [] }, dimension: 'status', row: 2, col: 1 },
-      { id: 'w4', kind: 'bar', title: 'Total bid per project', query: { table: 'Bid', filters: [] }, dimension: 'totalBid', row: 2, col: 2, colSpan: 2 },
+      { id: 'w1', kind: 'pie', title: 'Shots by status', query: { table: 'Shot', filters: [] }, dimension: 'status', row: 1, col: 1 },
+      { id: 'w2', kind: 'pie', title: 'Tasks by status', query: { table: 'Task', filters: [] }, dimension: 'status', row: 1, col: 2 },
+      { id: 'w3', kind: 'bar', title: 'Bid vs logged days by stage', query: { table: 'Task', filters: [], groupBy: 'stage' }, dimension: 'logged_days', row: 1, col: 3 },
+      { id: 'w4', kind: 'bar', title: 'Total frames per sequence', query: { table: 'Shot', filters: [], groupBy: 'sequence' }, dimension: 'total_frames', row: 2, col: 1 },
+      { id: 'w5', kind: 'bar', title: 'Open to-dos by artist', query: { table: 'Task', filters: [] }, dimension: 'assigned_to', row: 2, col: 2 },
+      { id: 'w6', kind: 'heatmap', title: 'Task status by stage', query: { table: 'Task', filters: [], groupBy: 'stage' }, dimension: 'status', row: 2, col: 3 },
+      { id: 'w7', kind: 'histogram', title: 'Versions submitted per week', query: { table: 'Version', filters: [] }, row: 3, col: 1 },
+      { id: 'w8', kind: 'histogram', title: 'Approved versions, cumulative', query: { table: 'Version', filters: [{ field: 'status', op: 'is', value: 'apr' }] }, row: 3, col: 2 },
+      { id: 'w9', kind: 'heatmap', title: 'Approval by stage and sequence', query: { table: 'Task', filters: [], groupBy: 'stage' }, dimension: 'status', row: 3, col: 3 },
     ],
   },
   {
@@ -75,10 +89,10 @@ export const pages: Page[] = [
     query: {
       table: 'Task',
       filters: [
-        { field: 'projectId', op: 'is', value: LMP },
+        { field: 'project', op: 'is', value: LMP },
         { field: 'stage', op: 'is', value: 'animation' },
       ],
-      columns: ['entityId', 'assigneeId', 'status', 'dueDate'],
+      columns: ['link', 'assigned_to', 'status', 'due_date'],
     },
   },
   {
@@ -89,23 +103,6 @@ export const pages: Page[] = [
     ownerId: 'p04',
     shared: true,
     query: { table: 'Issue', filters: [{ field: 'status', op: 'is_not', value: 'closed' }] },
-  },
-  {
-    id: 'pg-character-library',
-    name: 'Character library',
-    type: 'table',
-    view: 'thumb',
-    ownerId: 'p02',
-    shared: true,
-    folderId: 'f-assets',
-    query: {
-      table: 'Asset',
-      filters: [
-        { field: 'projectId', op: 'is_null' },
-        { field: 'type', op: 'is', value: 'character' },
-      ],
-    },
-    cardSettings: { titleFields: ['name', 'status'], expandedFields: ['code', 'description'] },
   },
   {
     id: 'pg-wiki-home',
@@ -128,16 +125,47 @@ export const pages: Page[] = [
     ownerId: 'p01',
     shared: true,
     folderId: 'f-company-pages',
-    query: { table: 'Issue', filters: [{ field: 'status', op: 'is', value: 'closed' }], columns: ['title', 'status'] },
+    query: { table: 'Issue', filters: [{ field: 'status', op: 'is', value: 'closed' }], columns: ['name', 'status'] },
   },
   {
-    id: 'pg-events',
-    name: 'Recent events',
+    id: 'pg-people',
+    name: 'People',
     type: 'table',
     view: 'table',
     ownerId: 'p01',
     shared: true,
-    query: { table: 'Event', filters: [], columns: ['id', 'at', 'userId', 'kind', 'table', 'description'] },
+    folderId: 'f-studio',
+    query: { table: 'Person', filters: [], columns: ['name', 'email', 'company_permission', 'project_permissions'] },
+  },
+  {
+    id: 'pg-teams',
+    name: 'Teams',
+    type: 'table',
+    view: 'table',
+    ownerId: 'p01',
+    shared: true,
+    folderId: 'f-studio',
+    query: { table: 'Team', filters: [], columns: ['name', 'members', 'at_company', 'projects'] },
+  },
+  {
+    id: 'pg-events',
+    name: 'Events',
+    type: 'table',
+    view: 'table',
+    ownerId: 'p01',
+    shared: true,
+    folderId: 'f-studio',
+    query: { table: 'Event', filters: [], columns: ['id', 'at', 'who', 'kind', 'table', 'description'] },
+  },
+  {
+    id: 'pg-projects',
+    name: 'Projects',
+    type: 'table',
+    view: 'table',
+    ownerId: 'p01',
+    shared: true,
+    folderId: 'f-studio',
+    query: { table: 'Project', filters: [], columns: ['icon', 'code', 'name', 'started_from'] },
   },
   {
     id: 'pg-funder-overview',
@@ -146,10 +174,9 @@ export const pages: Page[] = [
     ownerId: 'p17',
     shared: false,
     rows: 1,
-    cols: 2,
+    cols: 1,
     widgets: [
-      { id: 'w1', kind: 'number', title: 'Total bid, all projects', query: { table: 'Bid', filters: [] }, dimension: 'totalBid', row: 1, col: 1 },
-      { id: 'w2', kind: 'bar', title: 'Shots complete per project', query: { table: 'Shot', filters: [], groupBy: 'projectId' }, dimension: 'status', row: 1, col: 2 },
+      { id: 'w2', kind: 'bar', title: 'Shots complete per project', query: { table: 'Shot', filters: [], groupBy: 'project' }, dimension: 'status', row: 1, col: 1 },
     ],
   },
 
@@ -164,22 +191,22 @@ export const pages: Page[] = [
     folderId: 'f-lmp-production',
     query: {
       table: 'Shot',
-      filters: [{ field: 'projectId', op: 'is', value: LMP }],
-      groupBy: 'sequenceId',
-      sort: [{ field: 'code', direction: 'asc' }],
-      columns: ['image', 'code', 'status', 'description', 'frameIn', 'frameOut', 'totalFrames', 'dueDate', 'animationDue', 'animationDept', 'latestApproved', 'stageApproved', 'assetIds', 'assetStatus'],
+      filters: [{ field: 'project', op: 'is', value: LMP }],
+      groupBy: 'sequence',
+      sort: [{ field: 'name', direction: 'asc' }],
+      columns: ['image', 'name', 'status', 'description', 'frame_in', 'frame_out', 'total_frames', 'due_date', 'animation_due', 'animation_dept', 'latest_approved', 'stage_approved', 'assets', 'asset_status'],
     },
     columnSettings: {
       status: { statusDisplay: 'long' },
-      totalFrames: { summary: 'sum' },
+      total_frames: { summary: 'sum' },
     },
     cardSettings: {
-      titleFields: ['code', 'status'],
-      expandedFields: ['description', 'frameIn', 'frameOut', 'totalFrames', 'dueDate', 'assetIds'],
+      titleFields: ['name', 'status'],
+      expandedFields: ['description', 'frame_in', 'frame_out', 'total_frames', 'due_date', 'assets'],
       columns: 4,
     },
-    thumbSettings: { captionFields: ['code', 'status'], overlayFields: ['totalFrames'], size: 192 },
-    ganttSettings: { startField: 'animationDue', endField: 'dueDate', zoom: 55 },
+    thumbSettings: { captionFields: ['name', 'status'], overlayFields: ['total_frames'], size: 192 },
+    ganttSettings: { startField: 'animation_due', endField: 'due_date', zoom: 55 },
   },
   {
     id: 'pg-lmp-assets',
@@ -189,8 +216,10 @@ export const pages: Page[] = [
     ownerId: 'p04',
     shared: true,
     folderId: 'f-lmp-production',
-    query: { table: 'Asset', filters: [{ field: 'projectId', op: 'is', value: LMP }], groupBy: 'type' },
-    cardSettings: { titleFields: ['name', 'status'], expandedFields: ['code', 'type', 'description'] },
+    query: { table: 'Asset', filters: [{ field: 'project', op: 'is', value: LMP }], groupBy: 'type', columns: ['name', 'code', 'type', 'status', 'shot_assets_reverse'] },
+    wrapFields: { table: ['shot_assets_reverse'] },
+    viewDisplay: { card: { linkDisplay: { shot_assets_reverse: { countOnly: true } } } },
+    cardSettings: { titleFields: ['name', 'status'], expandedFields: ['code', 'type', 'description', 'shot_assets_reverse'] },
   },
   {
     id: 'pg-lmp-tasks',
@@ -202,12 +231,12 @@ export const pages: Page[] = [
     folderId: 'f-lmp-production',
     query: {
       table: 'Task',
-      filters: [{ field: 'projectId', op: 'is', value: LMP }],
+      filters: [{ field: 'project', op: 'is', value: LMP }],
       groupBy: 'stage',
-      columns: ['name', 'entityId', 'stage', 'assigneeId', 'status', 'startDate', 'dueDate', 'bidDays', 'loggedDays', 'todos'],
+      columns: ['name', 'link', 'stage', 'assigned_to', 'status', 'start_date', 'due_date', 'bid_days', 'logged_days', 'todos'],
     },
     columnSettings: { status: { statusDisplay: 'long' } },
-    ganttSettings: { startField: 'startDate', endField: 'dueDate', zoom: 30 },
+    ganttSettings: { startField: 'start_date', endField: 'due_date', zoom: 30 },
   },
   {
     id: 'pg-lmp-pending-review',
@@ -220,20 +249,10 @@ export const pages: Page[] = [
     query: {
       table: 'Version',
       filters: [
-        { field: 'projectId', op: 'is', value: LMP },
+        { field: 'project', op: 'is', value: LMP },
         { field: 'status', op: 'is', value: 'rev' },
       ],
     },
-  },
-  {
-    id: 'pg-lmp-bids',
-    name: 'Bids',
-    type: 'table',
-    view: 'table',
-    ownerId: 'p14',
-    shared: true,
-    folderId: 'f-lmp-budget',
-    query: { table: 'SubBid', filters: [{ field: 'projectId', op: 'is', value: LMP }], groupBy: 'bidId' },
   },
   {
     id: 'pg-lmp-producer-dashboard',
@@ -245,10 +264,10 @@ export const pages: Page[] = [
     rows: 2,
     cols: 2,
     widgets: [
-      { id: 'w1', kind: 'pie', title: 'Shots by status', query: { table: 'Shot', filters: [{ field: 'projectId', op: 'is', value: LMP }] }, dimension: 'status', row: 1, col: 1 },
-      { id: 'w2', kind: 'heatmap', title: 'Task status by stage', query: { table: 'Task', filters: [{ field: 'projectId', op: 'is', value: LMP }], groupBy: 'stage' }, dimension: 'status', row: 1, col: 2 },
-      { id: 'w3', kind: 'bar', title: 'Bid vs logged days by stage', query: { table: 'Task', filters: [{ field: 'projectId', op: 'is', value: LMP }], groupBy: 'stage' }, dimension: 'loggedDays', row: 2, col: 1 },
-      { id: 'w4', kind: 'histogram', title: 'Versions per task', query: { table: 'Version', filters: [{ field: 'projectId', op: 'is', value: LMP }], groupBy: 'taskId' }, row: 2, col: 2 },
+      { id: 'w1', kind: 'pie', title: 'Shots by status', query: { table: 'Shot', filters: [{ field: 'project', op: 'is', value: LMP }] }, dimension: 'status', row: 1, col: 1 },
+      { id: 'w2', kind: 'heatmap', title: 'Task status by stage', query: { table: 'Task', filters: [{ field: 'project', op: 'is', value: LMP }], groupBy: 'stage' }, dimension: 'status', row: 1, col: 2 },
+      { id: 'w3', kind: 'bar', title: 'Bid vs logged days by stage', query: { table: 'Task', filters: [{ field: 'project', op: 'is', value: LMP }], groupBy: 'stage' }, dimension: 'logged_days', row: 2, col: 1 },
+      { id: 'w4', kind: 'histogram', title: 'Versions per task', query: { table: 'Version', filters: [{ field: 'project', op: 'is', value: LMP }], groupBy: 'task' }, row: 2, col: 2 },
     ],
   },
   {
@@ -261,8 +280,8 @@ export const pages: Page[] = [
     query: {
       table: 'Task',
       filters: [
-        { field: 'projectId', op: 'is', value: LMP },
-        { field: 'assigneeId', op: 'is', value: 'p09' },
+        { field: 'project', op: 'is', value: LMP },
+        { field: 'assigned_to', op: 'is', value: 'p09' },
       ],
     },
   },
@@ -277,8 +296,8 @@ export const pages: Page[] = [
     shared: true,
     query: {
       table: 'Shot',
-      filters: [{ field: 'projectId', op: 'in', value: [TSR] }],
-      columns: ['code', 'status', 'description', 'frameIn', 'frameOut', 'cameraRoll', 'dueDate'],
+      filters: [{ field: 'project', op: 'in', value: [TSR] }],
+      columns: ['name', 'status', 'description', 'frame_in', 'frame_out', 'camera_roll', 'due_date'],
     },
   },
   {
@@ -288,7 +307,7 @@ export const pages: Page[] = [
     view: 'table',
     ownerId: 'p03',
     shared: true,
-    query: { table: 'Reel', filters: [{ field: 'projectId', op: 'is', value: TSR }] },
+    query: { table: 'Reel', filters: [{ field: 'project', op: 'is', value: TSR }] },
   },
 ];
 
@@ -311,7 +330,7 @@ export const exampleConditionalFormats: ConditionalFormat[] = [
     name: 'Animation due within 30 days',
     enabled: true,
     match: 'all',
-    conditions: [{ field: 'animationDue', op: 'lte', value: { kind: 'today', offsetDays: 30 } }],
+    conditions: [{ field: 'animation_due', op: 'lte', value: { kind: 'today', offsetDays: 30 } }],
     applyTo: 'row',
     style: { text: 'var(--sgp-palette-red)', bold: true },
   },
@@ -324,8 +343,8 @@ export const exampleProjectFormats: ConditionalFormat[] = [
     name: 'Long shots',
     enabled: true,
     match: 'all',
-    conditions: [{ field: 'totalFrames', op: 'gte', value: { kind: 'value', value: 130 } }],
-    applyTo: 'totalFrames',
+    conditions: [{ field: 'total_frames', op: 'gte', value: { kind: 'value', value: 130 } }],
+    applyTo: 'total_frames',
     style: { border: 'var(--sgp-palette-amber)', text: 'var(--sgp-palette-amber)' },
   },
 ];

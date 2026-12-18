@@ -1,7 +1,7 @@
 import type { WorldBible } from './types';
 
 export const worldBible: WorldBible = {
-  projectId: 'prj01',
+  project: 'prj01',
   tone: 'Warm, wistful, quietly funny. A goodbye that feels like a gift, not a loss.',
   era: 'An unnamed European-flavored city around 1910, at the moment gas gives way to electricity.',
   palette:

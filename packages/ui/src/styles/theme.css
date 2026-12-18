@@ -157,6 +157,27 @@
   pointer-events: none;
 }
 
+/** Closed left-nav folder that holds the page you are on. */
+@keyframes sgp-nav-folder-here {
+  0%,
+  100% {
+    background-color: var(--sgp-color-nav-active);
+  }
+  50% {
+    background-color: var(--sgp-color-accent-subtle);
+  }
+}
+
+.sgp-nav-folder-here {
+  animation: sgp-nav-folder-here 2.4s var(--sgp-ease) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sgp-nav-folder-here {
+    animation: none;
+  }
+}
+
 .sgp-perm-remove :is(button, span) {
   color: var(--sgp-color-danger);
 }

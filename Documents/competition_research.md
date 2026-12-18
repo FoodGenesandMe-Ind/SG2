@@ -1,7 +1,7 @@
 # Competition research
 
 **Date:** 26 November 2026  
-**Product context:** SGPipeline — customizable production-tracking platform (Company → Projects → entities/pages/permissions/events), free-to-start, unlimited users, usage-based metering (storage / bandwidth / agents), paid support bands, single-tenant and local install. See [Business_model.md](Business_model.md), [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [roadmap.md](../roadmap.md).
+**Product context:** SGPipeline — customizable production-tracking platform (Company → Projects → entities/pages/permissions/events), free-to-start, unlimited users, usage-based metering (storage / bandwidth / agents), paid support bands, single-tenant and local install. See [Business_model.md](Business_model.md), [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [Product_roadmap.md](../Product_roadmap.md), [Business_roadmap.md](../Business_roadmap.md).
 
 **Method:** Public pricing pages, vendor IR / Sacra estimates, Autodesk Q3 FY26 results, industry write-ups, community threads. Figures marked *estimate* are third-party (mostly Sacra) unless from a company’s own filing. Markets move; refresh before fundraising or pricing launches.
 
@@ -118,7 +118,7 @@
 | **SyncSketch** | Unity | Free Light; Indie ~$9–12/user/mo; Team ~$19–25 | Best-in-class frame drawovers for animation; per-seat scales painfully |
 | **Flow Capture** | Autodesk (ex-Moxion) | Bundle / Autodesk sales | On-set / dailies; complementary to Flow PT, not a tracker |
 
-**Implication:** Do not try to out-Frame.io Frame.io on day one. Ship “good enough” browser review + Open RV path (roadmap Phase 3); treat Frame/SyncSketch as integration or “bring your review” options later. Per-seat review tools reinforce our thesis that **headcount billing punishes collaboration**.
+**Implication:** Frame.io is the bar for easy external review; RV / Open RV is the bar for picture-critical review. Our browser player aims at Frame.io-ish shareability; Open RV covers the high end ([Product_roadmap](../Product_roadmap.md) Phase 3). Treat Frame/SyncSketch as integration or “bring your review” options later. Per-seat review tools reinforce our thesis that **headcount billing punishes collaboration**.
 
 ---
 
@@ -290,6 +290,45 @@ These are not ShotGrid clones. They **are** how many small studios and design te
 - Baserow 2.0 / Kuma — baserow.io (Nov 2025)  
 - NocoDB / Retool pricing — vendor pricing pages  
 - ShotGrid community support friction — community.shotgridsoftware.com threads (2026)
+
+---
+
+## Permissions in leading trackers
+
+Research date: 14 December 2026. Sources are vendor help pages, Autodesk support articles, vendor community forums, and public review pages.
+
+### Autodesk Flow Production Tracking (ShotGrid)
+
+One person has one permission role for the whole site. Roles control entity access (see, create, edit, retire), field access (see, edit), app access, and advanced settings such as seeing all projects or saving pages. Default roles are Admin, Manager, Artist, and Vendor. Artist and Vendor roles include conditional rules, for example an Artist can edit a Note they wrote, and a Vendor sees only assigned tasks. Project visibility is either all projects or assigned projects only, plus membership on the project's People field.
+
+Admins cannot assign a different role per project. Autodesk Support says permission groups are site-wide, and the workaround is a second site or a second account. Conditional permissions that ship with the default roles are greyed out; changing them requires Autodesk Support.
+
+Community reaction is mixed. The role model is understood well enough that admins can lock a Manager copy to assigned projects. The recurring complaints are that the permission tree is too deep to compare, that a person cannot be a manager on one project and an artist on another, that NDA projects cannot be hidden from people who can see all projects, and that conditional rules cannot be edited by the studio. A 2019 thread calls the permissions view "a glaring pain-point" and asks for a spreadsheet or CSV of the defaults.
+
+### ftrack
+
+ftrack uses roles, and a person can hold more than one role. Each role is given project access: all open projects, named private projects, or only projects the person is added to. That is how one person can be a lead on one project and a restricted artist on another. Role types are Assigned (only assigned tasks, and only projects that contain those tasks), Project (project-wide actions on specified projects), and API. Permissions cover global settings, project actions, object create/update/delete, and custom attributes. Status permissions can limit which status a role may move a task or version to.
+
+Public reviews praise access and collaboration more than they discuss permissions. Capterra reviews mention ease of access and, from one reviewer, that multiple ways of reaching a project confuse casual users. The help pages themselves warn that a role cannot be reset to its defaults, and recommend cloning a role before editing it. Forum complaint volume about ftrack permissions is thinner than ShotGrid's.
+
+### Airtable
+
+Access is a ladder: workspace role, then base role (Owner, Creator, Editor, Commenter, Read-only). The higher of the two applies. Field and table editing permissions limit who can change values or create records. They do not hide a field from someone who can open the base. Views and filters are not a security boundary.
+
+Row and field visibility for other people is done with interfaces: share an interface without base access, show only chosen fields, and optionally show only the viewer's own records. Field visibility rules on a record detail page are documented as display rules, not access control. Community threads repeatedly ask for real row-level and field-level read permissions, and the usual answer is to split bases or use interface-only access. People who like Airtable like that sharing is simple. People who need confidentiality dislike that a base collaborator can see every record and field.
+
+### Jira, as another project tracker
+
+Jira permission schemes grant project actions to project roles, and each project assigns its own people to those roles. That is the per-project role model ShotGrid lacks. Jira does not support field-level permissions. Community and Reddit threads treat permission schemes as powerful and easy to misconfigure: too many roles, users named directly in schemes, and cleanup work after years of ad hoc grants. The advice that comes up most is to keep a few roles and reuse a few schemes.
+
+### What users like and dislike
+
+| Product | Liked | Disliked |
+| --- | --- | --- |
+| Flow / ShotGrid | Entity and field control; assigned-project visibility | One role for the whole site; deep permission tree; conditional rules need Support; cannot hide one NDA project from people who see all projects |
+| ftrack | Different roles on different projects; status-change limits | Role setup is detailed; defaults cannot be reset in the UI |
+| Airtable | Simple share levels; interfaces can narrow what a page shows | No true read restriction by field or row for base collaborators |
+| Jira | Per-project roles through reusable schemes | Complexity grows into schemes that nobody can audit; no field-level permissions |
 
 ---
 

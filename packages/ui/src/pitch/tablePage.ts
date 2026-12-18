@@ -3,22 +3,31 @@ import {
   flattenFilters,
   pages,
   resolveTableConfig,
+  permissions,
+  projects,
+  tables,
+  tableHasProject,
   choiceOf,
+  type Project,
+  type TablePage,
   type ColumnSettings,
   type EffectiveField,
   type GroupLevel,
   type StatusDisplay,
   type SummarySetting,
-  type TablePage,
   type TableView,
 } from '@sgp/mock-data';
 import { formatDate } from './dates';
+import { reverseIdsOf } from './reverseLinks';
 import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { formatNumber } from './numberDisplay';
 import { personName } from './people';
 import { groupByLevels, groupingFromQuery, type DataGroup, type GroupBucket } from './grouping';
 import { querySortValue, splitParent } from './queryEngine';
-import { findRecord, recordName, recordsOf, type AnyRecord } from './records';
+import { findRecord, readsInSpace, recordName, recordsOf, type AnyRecord } from './records';
+import { isProjectArchived } from './archiveStore';
+import { recycledProjectIds } from './recycleStore';
+import { getMemberships, getSessionProjects } from './roleStore';
 import { defaultColumns, kindOf, tableKind, type TableKind } from './tableKind';
 
 export const VIEW_ICON: Record<TableView, string> = {
@@ -39,7 +48,7 @@ export const VIEW_LABEL: Record<TableView, string> = {
 
 /**
  * Table, Cards, Thumbnails, and Kanban for every table; Gantt only for the Tasks table and for tables whose
- * has_tasks trait is on in this project (every gantt is a gantt of tasks).
+ * has_tasks trait is on (every gantt is a gantt of tasks).
  */
 export function viewsFor(tableCode: string, projectId: string | null): TableView[] {
   return tableKind(tableCode, projectId)?.views ?? ['table', 'card', 'thumb', 'kanban'];
@@ -53,7 +62,7 @@ export interface TablePageModel {
   kind: TableKind;
   projectId: string | null;
   columns: EffectiveField[];
-  /** Every visible field of the table in this project (for conditions and formats). */
+  /** Every visible field of the table (for conditions and formats). */
   fields: EffectiveField[];
   fieldByCode: (code: string) => EffectiveField | undefined;
   settings: Record<string, ColumnSettings>;
@@ -66,7 +75,52 @@ export interface TablePageModel {
 
 /** The project a page's query is scoped to, if any. */
 export function pageProject(page: TablePage): string | null {
-  return (flattenFilters(page.query).find((f) => f.field === 'projectId')?.value as string | undefined) ?? null;
+  const filter = flattenFilters(page.query).find((f) => f.field === 'project');
+  if (filter?.op === 'is' && typeof filter.value === 'string') return filter.value;
+  if (filter?.op === 'in' && Array.isArray(filter.value) && filter.value.length === 1) return String(filter.value[0]);
+  return null;
+}
+
+/**
+ * Default table pages for tables that have no saved page yet.
+ * Every table gets a Company page with no project filter.
+ * Each visible project also gets a page for each project table that has none.
+ */
+export function defaultTablePages(extraProjects: Project[] = []): TablePage[] {
+  const known = pages.filter((page): page is TablePage => page.type === 'table' && page.shared);
+  const deleted = new Set(recycledProjectIds());
+  // Template projects get pages too: people design them there.
+  const visibleProjects = [...projects, ...extraProjects].filter((project) => !isProjectArchived(project.id, project.archived_at) && !deleted.has(project.id));
+  const created: TablePage[] = [];
+  const hasPage = (table: string, projectId: string | null) =>
+    [...known, ...created].some((page) => page.query.table === table && pageProject(page) === projectId);
+
+  const make = (tableCode: string, projectId: string | null): TablePage => {
+    const config = resolveTableConfig(tableCode, projectId)!;
+    return {
+      id: projectId ? `pg-default-${tableCode}-${projectId}` : `pg-default-${tableCode}`,
+      name: config.label,
+      type: 'table',
+      view: 'table',
+      ownerId: 'p01',
+      shared: true,
+      query: {
+        table: tableCode,
+        filters: projectId ? [{ field: 'project', op: 'is', value: projectId }] : [],
+        columns: undefined,
+      },
+    };
+  };
+
+  for (const table of tables) {
+    if (table.api_name === 'Permission') continue;
+    if (!hasPage(table.api_name, null)) created.push(make(table.api_name, null));
+    if (!tableHasProject(table)) continue;
+    for (const project of visibleProjects) {
+      if (!hasPage(table.api_name, project.id)) created.push(make(table.api_name, project.id));
+    }
+  }
+  return created;
 }
 
 /** A table page: its saved query, columns, column settings, and grouped records, for any table. */
@@ -74,9 +128,15 @@ export function getTablePage(page: TablePage): TablePageModel {
   const projectId = pageProject(page);
   const table = page.query.table;
   const config = resolveTableConfig(table, projectId)!;
-  const fieldByCode = (code: string) => config.fields.find((f) => f.code === code && !f.hidden);
+  const fieldByCode = (code: string) => config.fields.find((f) => f.api_name === code && !f.hidden);
   const columns = (page.query.columns ?? defaultColumns(config)).map(fieldByCode).filter((f): f is EffectiveField => !!f);
-  const allRecords = recordsOf(table).filter((record) => !projectId || record.projectId == null || record.projectId === projectId);
+  const allRecords = recordsOf(table).filter((record) => {
+    if (projectId && record.project !== projectId) return false;
+    if (!readsInSpace(record, projectId)) return false;
+    // Archived projects leave the live Projects page and appear in Archived.
+    if (table === 'Project' && record.archived_at) return false;
+    return true;
+  });
   const fields = config.fields.filter((f) => !f.hidden);
   const grouping = groupingFromQuery(page.query);
   const base: TablePageModel = {
@@ -109,12 +169,12 @@ function linkedOrder(field: EffectiveField, id: string): number {
 }
 
 function recordBucket(record: AnyRecord, field: EffectiveField): GroupBucket {
-  const raw = record[field.code];
+  const raw = record[field.api_name];
   if (Array.isArray(raw)) {
     const label = cellText(field, record);
     return label ? { key: label, label, detail: '', sort: label.toLowerCase() } : NONE;
   }
-  if (field.type === 'entity') {
+  if (field.type === 'link') {
     if (raw == null || raw === '') return NONE;
     const found = findRecord(field.linkTo ?? [], String(raw));
     if (!found) return { key: String(raw), label: String(raw), detail: '', sort: Number.MAX_SAFE_INTEGER };
@@ -141,19 +201,19 @@ function recordBucket(record: AnyRecord, field: EffectiveField): GroupBucket {
 function sortKey(record: AnyRecord, field: EffectiveField, fields: EffectiveField[], table?: string, projectId?: string | null): string | number | null {
   if (field.type === 'query' && table) return querySortValue(field, record, table, projectId ?? null);
   if (field.related) {
-    const raw = record[field.code];
+    const raw = record[field.api_name];
     if (Array.isArray(raw)) return raw.length ? raw.map((item) => String(item)).join(', ').toLowerCase() : null;
     if (typeof raw === 'number') return raw;
     if (raw == null || raw === '') return null;
     return String(raw).toLowerCase();
   }
-  if (field.type === 'multi-entity') return linkedNameList(field, linkIdsOf(record, field)).join(', ').toLowerCase() || null;
+  if (field.type === 'multi_link') return linkedNameList(field, linkIdsOf(record, field), record).join(', ').toLowerCase() || null;
   if (field.type === 'calculated') {
     const value = calculateField(field, record, fields);
     return typeof value === 'number' || typeof value === 'string' ? value : null;
   }
-  const raw = record[field.code];
-  if (field.type === 'entity') return raw == null || raw === '' ? null : linkedName(field, String(raw)).toLowerCase();
+  const raw = record[field.api_name];
+  if (field.type === 'link') return raw == null || raw === '' ? null : linkedName(field, String(raw)).toLowerCase();
   if (field.type === 'status' || field.type === 'list') {
     const order = field.validValues?.indexOf(String(raw ?? '')) ?? -1;
     return order < 0 ? null : order;
@@ -164,9 +224,9 @@ function sortKey(record: AnyRecord, field: EffectiveField, fields: EffectiveFiel
   return String(raw).toLowerCase();
 }
 
-/** Any field of the table in this project, including ones the project hides: grouping and sorting can use them all. */
+/** Any field of the table, including hidden ones: grouping and sorting can use them all. */
 export function anyField(table: string, code: string, projectId: string | null): EffectiveField | undefined {
-  return resolveTableConfig(table, projectId)?.fields.find((field) => field.code === code);
+  return resolveTableConfig(table, projectId)?.fields.find((field) => field.api_name === code);
 }
 
 /**
@@ -198,15 +258,15 @@ export function withSubRows(records: AnyRecord[], parentField: string | undefine
 }
 
 function queryFieldForSort(code: string, fields: EffectiveField[], fieldByCode: (code: string) => EffectiveField | undefined): EffectiveField | undefined {
-  const direct = fields.find((item) => item.code === code) ?? fieldByCode(code);
+  const direct = fields.find((item) => item.api_name === code) ?? fieldByCode(code);
   if (direct) return direct;
   if (!code.includes('~')) return undefined;
-  const parent = fields.find((item) => item.code === splitParent(code)) ?? fieldByCode(splitParent(code));
+  const parent = fields.find((item) => item.api_name === splitParent(code)) ?? fieldByCode(splitParent(code));
   if (!parent?.query) return undefined;
-  return { ...parent, code, query: { ...parent.query, splitValue: code.slice(code.indexOf('~') + 1) } };
+  return { ...parent, api_name: code, query: { ...parent.query, splitValue: code.slice(code.indexOf('~') + 1) } };
 }
 
-/** Sorts by each level in turn; empty values go last either way. Sub-rows stay under their parent. */
+/** Sorts by each level in turn. Empty values sort low: first when ascending, last when descending. Sub-rows stay under their parent. */
 export function sortRecords(
   records: AnyRecord[],
   sort: GroupLevel[],
@@ -227,8 +287,8 @@ export function sortRecords(
       const left = sortKey(a, field, fields, kind?.table, projectId);
       const right = sortKey(b, field, fields, kind?.table, projectId);
       if (left === right) continue;
-      if (left === null) return 1;
-      if (right === null) return -1;
+      if (left === null) return level.direction === 'asc' ? -1 : 1;
+      if (right === null) return level.direction === 'asc' ? 1 : -1;
       const order = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'en', { numeric: true });
       if (order !== 0) return level.direction === 'desc' ? -order : order;
     }
@@ -245,7 +305,7 @@ export function withSort(page: TablePageModel, sort: GroupLevel[], fields: Effec
 /** Groups the page's records. A level by a link follows the linked table's order; groups with no records are omitted. */
 export function withGrouping(page: TablePageModel, grouping: GroupLevel[]): TablePageModel {
   const valueOf = (record: AnyRecord, code: string) => {
-    const field = page.fields.find((item) => item.code === code) ?? page.fieldByCode(code) ?? anyField(page.kind.table, code, page.projectId);
+    const field = page.fields.find((item) => item.api_name === code) ?? page.fieldByCode(code) ?? anyField(page.kind.table, code, page.projectId);
     return field ? recordBucket(record, field) : NONE;
   };
   const groups = groupByLevels(page.allRecords, grouping, valueOf).filter((group) => group.rows.length > 0);
@@ -265,7 +325,7 @@ export function withRecordPatches(page: TablePageModel, patches: Record<string, 
 export function withRecordEdits(page: TablePageModel, added: AnyRecord[], removedIds: string[]): TablePageModel {
   if (added.length === 0 && removedIds.length === 0) return page;
   const removed = new Set(removedIds);
-  const extras = added.filter((s) => !removed.has(s.id));
+  const extras = added.filter((s) => !removed.has(s.id) && readsInSpace(s, page.projectId));
   const allRecords = [...page.allRecords.filter((s) => !removed.has(s.id)), ...extras];
   return withGrouping({ ...page, allRecords }, page.grouping);
 }
@@ -285,7 +345,7 @@ export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: 
     if (typeof value === 'number' && field.display) return formatNumber(value, field.display);
     return formulaText(value);
   }
-  const raw = shot[field.code];
+  const raw = shot[field.api_name];
   if (Array.isArray(raw)) {
     return raw
       .map((item) => {
@@ -309,13 +369,13 @@ export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: 
     const { open, total } = todoCounts(raw);
     return total === 0 ? '' : open === 0 ? 'All done' : `${open} of ${total} open`;
   }
-  if (field.type === 'multi-entity') {
-    const names = linkedNameList(field, linkIdsOf(shot, field));
+  if (field.type === 'multi_link') {
+    const names = linkedNameList(field, linkIdsOf(shot, field), shot);
     return names.length > 20 ? `${names.slice(0, 20).join(', ')} +${names.length - 20}` : names.join(', ');
   }
   if (raw == null || raw === '') return '';
-  if (field.type === 'user') return personName(String(raw));
-  if (field.type === 'entity') return linkedName(field, String(raw));
+  if (field.type === 'person') return personName(String(raw));
+  if (field.type === 'link') return linkedName(field, String(raw));
   if (field.type === 'checkbox') return raw ? 'Yes' : '';
   if (field.type === 'duration' && typeof raw === 'number') return `${raw}d`;
   if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) return formatDate(raw.slice(0, 10), field.dateFormat);
@@ -337,7 +397,9 @@ export function assetNameList(ids: string[]) {
 
 /** Ids a multiple-links field holds on a shot (Assets, Tasks, or a custom field). */
 export function linkIdsOf(shot: AnyRecord, field: EffectiveField): string[] {
-  const raw = shot[field.code];
+  if (field.reverseOf) return reverseIdsOf(shot, field);
+  const raw = shot[field.api_name];
+  if (field.type === 'link' || field.type === 'person') return raw == null || raw === '' ? [] : [String(raw)];
   return Array.isArray(raw) ? raw.map(String).filter(Boolean) : [];
 }
 
@@ -347,8 +409,29 @@ export function linkedName(field: EffectiveField, id: string): string {
   return found ? recordName(found.table, found.record) : id;
 }
 
-export function linkedNameList(field: EffectiveField, ids: string[]) {
+export function linkedNameList(field: EffectiveField, ids: string[], owner?: AnyRecord) {
+  if (field.api_name === 'project_permissions' && owner) {
+    return projectPermissionNames(owner.id);
+  }
   return ids.map((id) => linkedName(field, id));
+}
+
+/** Each project permission with the project it applies to. */
+export function projectPermissionLinks(personId: string): Array<{ id: string; name: string }> {
+  return getMemberships()
+    .filter((item) => item.personId === personId)
+    .map((item) => {
+      const permission = permissions.find((itemPermission) => itemPermission.id === item.roleId)?.name ?? item.roleId;
+      const project =
+        projects.find((row) => row.id === item.projectId)?.name ??
+        getSessionProjects().find((row) => row.id === item.projectId)?.name ??
+        item.projectId;
+      return { id: `${item.projectId}:${item.roleId}`, name: `${permission} · ${project}` };
+    });
+}
+
+function projectPermissionNames(personId: string) {
+  return projectPermissionLinks(personId).map((item) => item.name);
 }
 
 /** The table a linked id belongs to, for its icon. */

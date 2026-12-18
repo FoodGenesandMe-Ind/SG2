@@ -19,7 +19,7 @@ export const ruleSummary = (rule: ConditionalFormat, fields: EffectiveField[]) =
   rule.conditions.map((condition) => describeCondition(condition, fields)).join(rule.match === 'all' ? ' and ' : ' or ');
 
 const paints = (rule: ConditionalFormat, fields: EffectiveField[]) =>
-  rule.applyTo === 'row' ? 'Paints the whole record' : `Paints only ${fields.find((field) => field.code === rule.applyTo)?.label ?? rule.applyTo}`;
+  rule.applyTo === 'row' ? 'Paints the whole record' : `Paints only ${fields.find((field) => field.api_name === rule.applyTo)?.label ?? rule.applyTo}`;
 
 const viewsText = (rule: ConditionalFormat, enabled: TableView[]) => {
   const shown = enabled.filter((view) => !rule.views || rule.views.includes(view));
@@ -97,7 +97,7 @@ const freshRule = (target: EffectiveField, fields: EffectiveField[]): Conditiona
   enabled: true,
   match: 'all',
   conditions: [newCondition(target, fields)],
-  applyTo: target.code,
+  applyTo: target.api_name,
   style: { text: 'var(--sgp-palette-red)' },
 });
 
@@ -121,7 +121,7 @@ export function FieldFormats({
   enabled?: TableView[];
   onRules: (rules: ConditionalFormat[]) => void;
 }) {
-  const mine = rulesFormatting(rules, field.code);
+  const mine = rulesFormatting(rules, field.api_name);
   const [editing, setEditing] = useState<ConditionalFormat | null>(null);
   const adding = !!editing && !rules.some((rule) => rule.id === editing.id);
   return (
@@ -310,7 +310,7 @@ function RuleForm({
   const ready = rule.conditions.length > 0 && rule.conditions.every((condition) => conditionReady(condition, fields));
   const views = rule.views ?? ALL_VIEWS;
   const single = targets.length === 1 ? targets[0] : undefined;
-  const firstTarget = targets.find((target) => target.code === rule.applyTo) ?? targets[0];
+  const firstTarget = targets.find((target) => target.api_name === rule.applyTo) ?? targets[0];
   const matching = records ? records.filter((record) => ready && ruleMatches({ ...rule, enabled: true }, record, fields)).length : undefined;
   return (
     <div className="flex flex-col gap-3 rounded-md border border-line-strong p-3" role="group" aria-label={adding ? 'New rule' : `Edit ${ruleSummary(initial, fields)}`}>
@@ -345,12 +345,12 @@ function RuleForm({
       <div className="flex flex-wrap items-center gap-3" role="radiogroup" aria-label="Paint">
         <span className="w-24 shrink-0 text-fg-muted">Paint</span>
         <label className="flex items-center gap-1.5">
-          <input type="radio" checked={rule.applyTo !== 'row'} onChange={() => update({ applyTo: firstTarget?.code ?? 'row' })} className="accent-[var(--sgp-color-accent)]" />
+          <input type="radio" checked={rule.applyTo !== 'row'} onChange={() => update({ applyTo: firstTarget?.api_name ?? 'row' })} className="accent-[var(--sgp-color-accent)]" />
           Only {single ? single.label : 'the'}
           {!single && (
-            <select aria-label="Field to paint" className={control} style={height} disabled={rule.applyTo === 'row'} value={rule.applyTo === 'row' ? firstTarget?.code : rule.applyTo} onChange={(event) => update({ applyTo: event.target.value })}>
+            <select aria-label="Field to paint" className={control} style={height} disabled={rule.applyTo === 'row'} value={rule.applyTo === 'row' ? firstTarget?.api_name : rule.applyTo} onChange={(event) => update({ applyTo: event.target.value })}>
               {targets.map((target) => (
-                <option key={target.code} value={target.code}>
+                <option key={target.api_name} value={target.api_name}>
                   {target.label}
                 </option>
               ))}
@@ -398,7 +398,7 @@ function RuleForm({
           </label>
           <label
             className={`flex items-center gap-1.5 ${scopeOption.canEditProject ? '' : 'opacity-50'}`}
-            title={scopeOption.canEditProject ? undefined : 'Project-wide rules need a permission set that manages the schema.'}
+            title={scopeOption.canEditProject ? undefined : 'Project-wide rules need a permission role that manages the schema.'}
           >
             <input type="radio" disabled={!scopeOption.canEditProject} checked={scope === 'project'} onChange={() => setScope('project')} className="accent-[var(--sgp-color-accent)]" />
             Project-wide, {scopeOption.projectLabel}

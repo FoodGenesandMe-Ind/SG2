@@ -1,10 +1,28 @@
 import { people, projects, tables } from '@sgp/mock-data';
+import { isProjectArchived } from './archiveStore';
+import { reverseFieldsFor } from './reverseLinks';
 
 /**
  * Hidden and Read only are exclusive modes.
  * Create, Edit, and Delete can be combined (any non-empty subset).
  */
 export type AccessColumn = 'hidden' | 'read' | 'create' | 'edit' | 'delete';
+
+/** Events are a system table. Nobody, including admins, can create or delete an event. */
+export const EVENTS_READ_ONLY = 'Nobody can create or delete an event. The platform writes events.';
+/** System Event fields stay platform-written. Custom Event fields can be edited. */
+export const EVENT_SYSTEM_FIELDS_READ_ONLY = 'Event fields written by the platform cannot be edited.';
+
+export function eventWritesLocked(tableCode: string) {
+  return tableCode === 'Event';
+}
+
+const EVENT_SYSTEM_FIELDS = new Set(tables.find((table) => table.api_name === 'Event')?.fields.map((field) => field.api_name) ?? []);
+
+/** True when this Event field is platform-written. Custom Event fields are not. */
+export function eventSystemFieldLocked(tableCode: string, fieldCode: string) {
+  return tableCode === 'Event' && EVENT_SYSTEM_FIELDS.has(fieldCode);
+}
 
 export type FieldAccess =
   | { kind: 'hidden' }
@@ -93,6 +111,12 @@ export interface RoleDraft {
   config: Record<string, FieldAccess>;
   tables: Record<string, Record<string, FieldAccess>>;
   conditions?: Record<string, Record<string, FieldCondition>>;
+  /**
+   * Company permission only. When on, each newly created project gives every
+   * person with this permission the Read only project permission, unless they
+   * are already on the project's access list.
+   */
+  grantReadOnlyOnNewProjects?: boolean;
 }
 
 export interface Membership {
@@ -111,19 +135,28 @@ export const PROJECT_CONFIG_ITEMS: ConfigItem[] = [
   { id: 'configure', label: 'Configure pages', hint: 'Open Configure and save changes to a shared page' },
   { id: 'manageSharedPages', label: 'Manage shared pages', hint: 'Edit or delete any page in Shared pages' },
   { id: 'manageRoles', label: 'Manage permissions and members', hint: 'Change who is on the project and which permission they have' },
-  { id: 'manageFields', label: 'Manage fields', hint: 'Add, hide, and configure fields on tables' },
+  { id: 'manageFields', label: 'Manage fields', hint: 'Field changes need Company permission. A project admin configures pages and views.' },
+  {
+    id: 'manageStatusFields',
+    label: 'Manage status fields',
+    hint: "Choose which statuses this project shows on each Status field, and their order, and add the project's own statuses",
+  },
   { id: 'approve', label: 'Approve', hint: 'Approve versions and other review work' },
   { id: 'shareByLink', label: 'Share by link', hint: 'Publish a view-only link: snapshot or live data' },
 ];
 
 /**
  * Company access. Every user has a company permission.
- * Baseline items are on by default (Default permission): Inbox, Tasks, Timecards, My Pages, Agent panel.
+ * Baseline items are on by default (Default permission): Home, My Pages, Agent panel.
+ * Notes addressed to you live under Home → Notes, not as a separate left-nav destination.
  */
 export const COMPANY_NAV_ITEMS: Array<ConfigItem & { baseline?: boolean; folderId?: string }> = [
-  { id: 'inbox', label: 'Inbox', hint: 'Notes addressed to you', baseline: true },
-  { id: 'tasks', label: 'Tasks', hint: 'Your tasks across projects', baseline: true },
-  { id: 'timecards', label: 'Timecards', hint: 'Your timecards', baseline: true },
+  {
+    id: 'home',
+    label: 'Home',
+    hint: 'Your home page: Notes, Tasks, Timecards, and Activity',
+    baseline: true,
+  },
   { id: 'myPages', label: 'My Pages', hint: 'Your personal pages', baseline: true },
   {
     id: 'agentPanel',
@@ -132,13 +165,12 @@ export const COMPANY_NAV_ITEMS: Array<ConfigItem & { baseline?: boolean; folderI
     baseline: true,
   },
   { id: 'companyWiki', label: 'Company Wiki', hint: 'Company wiki folder in the left nav', folderId: 'f-wiki' },
-  { id: 'assetLibrary', label: 'Asset Library', hint: 'Shared asset library folder in the left nav', folderId: 'f-assets' },
   { id: 'companyPages', label: 'Company Pages', hint: 'Shared company pages folder in the left nav', folderId: 'f-company-pages' },
-  { id: 'projects', label: 'Projects', hint: 'Projects list in the left nav' },
-  { id: 'users', label: 'Users', hint: 'Studio admin → Users' },
-  { id: 'events', label: 'Events', hint: 'Company Events in the left nav' },
-  { id: 'issues', label: 'Issues', hint: 'Company Issues in the left nav' },
-  { id: 'tables', label: 'Tables', hint: 'Studio admin → Tables' },
+  { id: 'projects', label: 'Projects', hint: 'Admin → Projects, and the Projects section in the left nav' },
+  { id: 'people', label: 'People', hint: 'Admin → People' },
+  { id: 'events', label: 'Events', hint: 'Admin → Events' },
+  { id: 'issues', label: 'Issues', hint: 'Company Pages → Issues in the left nav' },
+  { id: 'tables', label: 'Tables', hint: 'Admin → Tables' },
 ];
 
 /** @deprecated Prefer configItemsFor(scope). Kept for call sites that mean project config. */
@@ -148,48 +180,56 @@ export function configItemsFor(scope: RoleScope): ConfigItem[] {
   return scope === 'company' ? COMPANY_NAV_ITEMS : PROJECT_CONFIG_ITEMS;
 }
 
-const DEMO_TABLES: Array<{ code: string; label: string; fields: Array<{ code: string; label: string }> }> = [
+const DEMO_TABLES: Array<{ api_name: string; label: string; fields: Array<{ api_name: string; label: string }> }> = [
   {
-    code: 'Job',
+    api_name: 'Job',
     label: 'Jobs',
     fields: [
-      { code: 'name', label: 'Job' },
-      { code: 'subcontractor', label: 'Subcontractor' },
-      { code: 'awarded', label: 'Awarded' },
+      { api_name: 'name', label: 'Job' },
+      { api_name: 'subcontractor', label: 'Subcontractor' },
+      { api_name: 'awarded', label: 'Awarded' },
     ],
   },
 ];
 
-const DEMO_FIELDS: Record<string, Array<{ code: string; label: string }>> = {
+const DEMO_FIELDS: Record<string, Array<{ api_name: string; label: string }>> = {
   Shot: [
-    { code: 'guest', label: 'Guest' },
-    { code: 'hide_from_execs', label: 'Hide from executives' },
+    { api_name: 'guest', label: 'Guest' },
+    { api_name: 'hide_from_execs', label: 'Hide from executives' },
   ],
 };
 
 export function roleTables(scope: RoleScope = 'project') {
   const fromSchema = tables
-    .filter((table) => (scope === 'project' ? table.scope === 'project' : table.scope === 'company'))
+    .filter((table) => (scope === 'project' ? table.fields.some((field) => field.api_name === 'project') : true))
     .map((table) => ({
-      code: table.code,
+      api_name: table.api_name,
       label: table.label,
-      fields: table.fields.map((field) => ({ code: field.code, label: field.label })),
+      fields: table.fields.map((field) => ({ api_name: field.api_name, label: field.label, reverseOf: field.reverseOf })),
     }));
   if (scope === 'project') {
     return [
       ...fromSchema,
       ...DEMO_TABLES.map((table) => ({ ...table, fields: table.fields })),
     ].map((table) => {
-      const extras = DEMO_FIELDS[table.code] ?? [];
-      const seen = new Set(table.fields.map((field) => field.code));
-      return { ...table, fields: [...table.fields, ...extras.filter((field) => !seen.has(field.code))] };
-    });
+      const extras = DEMO_FIELDS[table.api_name] ?? [];
+      const seen = new Set(table.fields.map((field) => field.api_name));
+      return { ...table, fields: [...table.fields, ...extras.filter((field) => !seen.has(field.api_name))] };
+    }).map(withRoleReverses);
   }
-  return fromSchema;
+  return fromSchema.map(withRoleReverses);
+}
+
+function withRoleReverses<T extends { api_name: string; fields: Array<{ api_name: string; label: string; reverseOf?: string }> }>(table: T): T {
+  const seen = new Set(table.fields.map((field) => field.api_name));
+  const reverses = reverseFieldsFor(table.api_name, null)
+    .filter((field) => !seen.has(field.api_name))
+    .map((field) => ({ api_name: field.api_name, label: field.label, reverseOf: field.reverseOf }));
+  return { ...table, fields: [...table.fields, ...reverses] };
 }
 
 export function fieldsOf(tableCode: string, scope: RoleScope = 'project') {
-  return roleTables(scope).find((table) => table.code === tableCode)?.fields ?? [];
+  return roleTables(scope).find((table) => table.api_name === tableCode)?.fields ?? [];
 }
 
 function fillAccess(items: string[], access: FieldAccess): Record<string, FieldAccess> {
@@ -203,7 +243,7 @@ function allConfig(scope: RoleScope, access: FieldAccess): Record<string, FieldA
   );
 }
 
-/** Default company permission: see Inbox, Tasks, Timecards, and My Pages only. */
+/** Default company permission: see Home, My Pages, and Agent panel only. */
 export function defaultCompanyConfig(): Record<string, FieldAccess> {
   const config = allConfig('company', HIDDEN);
   for (const item of COMPANY_NAV_ITEMS) {
@@ -234,14 +274,15 @@ export function permissionApiPayload(role: RoleDraft) {
     config: role.config,
     tables: role.tables,
     ...(conditions && Object.keys(conditions).length ? { conditions } : {}),
+    ...(role.scope === 'company' ? { grantReadOnlyOnNewProjects: !!role.grantReadOnlyOnNewProjects } : {}),
   };
 }
 
 function allFields(scope: RoleScope, access: FieldAccess): RoleDraft['tables'] {
   const out: RoleDraft['tables'] = {};
   for (const table of roleTables(scope)) {
-    out[table.code] = fillAccess(
-      table.fields.map((field) => field.code),
+    out[table.api_name] = fillAccess(
+      table.fields.map((field) => field.api_name),
       access,
     );
   }
@@ -268,7 +309,7 @@ export function columnState(accesses: FieldAccess[], column: AccessColumn): Head
 export function accessesForTable(role: RoleDraft, tableCode: string, scope: RoleScope): FieldAccess[] {
   const fields = fieldsOf(tableCode, scope);
   const map = role.tables[tableCode] ?? {};
-  return fields.map((field) => map[field.code] ?? HIDDEN);
+  return fields.map((field) => map[field.api_name] ?? HIDDEN);
 }
 
 export function accessesForConfig(role: RoleDraft): FieldAccess[] {
@@ -301,21 +342,22 @@ function clearFieldCondition(role: RoleDraft, tableCode: string, fieldCode: stri
 
 /** Set every field in a table for one header column (select all / clear). */
 export function setTableColumn(role: RoleDraft, tableCode: string, column: AccessColumn, scope: RoleScope): RoleDraft {
+  if (eventWritesLocked(tableCode) && (column === 'create' || column === 'edit' || column === 'delete')) return role;
   const fields = fieldsOf(tableCode, scope);
   const current = accessesForTable(role, tableCode, scope);
   const allOn = columnState(current, column) === 'all';
   const next: Record<string, FieldAccess> = {};
   for (const field of fields) {
-    const access = role.tables[tableCode]?.[field.code] ?? HIDDEN;
-    if (column === 'hidden') next[field.code] = allOn ? READ : HIDDEN;
-    else if (column === 'read') next[field.code] = allOn ? HIDDEN : READ;
+    const access = role.tables[tableCode]?.[field.api_name] ?? HIDDEN;
+    if (column === 'hidden') next[field.api_name] = allOn ? READ : HIDDEN;
+    else if (column === 'read') next[field.api_name] = allOn ? HIDDEN : READ;
     else {
       const base =
         access.kind === 'write'
           ? { create: access.create, edit: access.edit, delete: access.delete }
           : { create: false, edit: false, delete: false };
       base[column] = !allOn;
-      next[field.code] = writeAccess(base);
+      next[field.api_name] = writeAccess(base);
     }
   }
   return clearTableConditions({ ...role, tables: { ...role.tables, [tableCode]: next } }, tableCode);
@@ -342,6 +384,8 @@ export function setConfigColumn(role: RoleDraft, column: AccessColumn): RoleDraf
 }
 
 export function setFieldAccess(role: RoleDraft, tableCode: string, fieldCode: string, column: AccessColumn): RoleDraft {
+  if (eventWritesLocked(tableCode) && (column === 'create' || column === 'delete')) return role;
+  if (eventSystemFieldLocked(tableCode, fieldCode) && column === 'edit') return role;
   const current = accessOf(role, tableCode, fieldCode);
   const nextAccess = toggleAccess(current, column);
   const next = { ...role, tables: setField(role.tables, tableCode, fieldCode, nextAccess) };
@@ -398,7 +442,7 @@ function exceptionPhrase(label: string, access: FieldAccess, condition?: FieldCo
 
 function summarizeItems(
   subject: string,
-  items: Array<{ code: string; label: string; access: FieldAccess; condition?: FieldCondition }>,
+  items: Array<{ api_name: string; label: string; access: FieldAccess; condition?: FieldCondition }>,
 ): RoleSummaryBlock | null {
   if (!items.length) return null;
   const isConfig = subject === 'Configuration' || subject === 'Company access';
@@ -496,7 +540,7 @@ export function summarizeRoleBlocks(role: RoleDraft): RoleSummaryBlock[] {
   const configBlock = summarizeItems(
     role.scope === 'company' ? 'Company access' : 'Configuration',
     configItemsFor(role.scope).map((item) => ({
-      code: item.id,
+      api_name: item.id,
       label: item.label,
       access: role.config[item.id] ?? HIDDEN,
     })),
@@ -506,15 +550,15 @@ export function summarizeRoleBlocks(role: RoleDraft): RoleSummaryBlock[] {
   }
 
   for (const table of roleTables(scope)) {
-    const map = role.tables[table.code] ?? {};
-    const conds = role.conditions?.[table.code] ?? {};
+    const map = role.tables[table.api_name] ?? {};
+    const conds = role.conditions?.[table.api_name] ?? {};
     const block = summarizeItems(
       table.label,
       table.fields.map((field) => ({
-        code: field.code,
+        api_name: field.api_name,
         label: field.label,
-        access: map[field.code] ?? HIDDEN,
-        condition: conds[field.code],
+        access: map[field.api_name] ?? HIDDEN,
+        condition: conds[field.api_name],
       })),
     );
     if (!block) continue;
@@ -639,7 +683,14 @@ function companyRole(
 }
 
 const projectFull = allFields('project', FULL_WRITE);
-const companyFull = allFields('company', FULL_WRITE);
+/** Company admin writes everywhere except Event records and the platform-written Event fields. */
+const companyFull = {
+  ...allFields('company', FULL_WRITE),
+  Event: fillAccess(
+    fieldsOf('Event', 'company').map((field) => field.api_name),
+    READ,
+  ),
+};
 const companyRead = allFields('company', READ);
 
 function artistTables(): RoleDraft['tables'] {
@@ -648,14 +699,14 @@ function artistTables(): RoleDraft['tables'] {
     next = setField(
       next,
       'Task',
-      field.code,
-      field.code === 'status' ? writeAccess({ edit: true }) : READ,
+      field.api_name,
+      field.api_name === 'status' ? writeAccess({ edit: true }) : READ,
     );
   }
   next = {
     ...next,
     Version: fillAccess(
-      fieldsOf('Version', 'project').map((field) => field.code),
+      fieldsOf('Version', 'project').map((field) => field.api_name),
       writeAccess({ edit: true }),
     ),
   };
@@ -663,7 +714,7 @@ function artistTables(): RoleDraft['tables'] {
 }
 
 function artistConditions(): RoleDraft['conditions'] {
-  const assigned = "'Assigned to' is the current user";
+  const assigned = "'Assigned to' is the current person";
   return {
     Task: {
       status: {
@@ -673,9 +724,9 @@ function artistConditions(): RoleDraft['conditions'] {
       },
     },
     Version: conditionsOn(
-      fieldsOf('Version', 'project').map((field) => field.code),
+      fieldsOf('Version', 'project').map((field) => field.api_name),
       'edit',
-      "'Artist' is the current user",
+      "'Created by' is the current person",
     ),
   };
 }
@@ -684,13 +735,13 @@ function guestTables(): RoleDraft['tables'] {
   const next = allFields('project', HIDDEN);
   return {
     ...next,
-    Shot: fillAccess(fieldsOf('Shot', 'project').map((field) => field.code), READ),
+    Shot: fillAccess(fieldsOf('Shot', 'project').map((field) => field.api_name), READ),
   };
 }
 
 function guestConditions(): RoleDraft['conditions'] {
   return {
-    Shot: conditionsOn(fieldsOf('Shot', 'project').map((field) => field.code), 'read', "'Guest' is the current user"),
+    Shot: conditionsOn(fieldsOf('Shot', 'project').map((field) => field.api_name), 'read', "'Guest' is the current person"),
   };
 }
 
@@ -698,15 +749,15 @@ function execTables(): RoleDraft['tables'] {
   const next = allFields('project', HIDDEN);
   return {
     ...next,
-    Shot: fillAccess(fieldsOf('Shot', 'project').map((field) => field.code), READ),
-    Asset: fillAccess(fieldsOf('Asset', 'project').map((field) => field.code), READ),
+    Shot: fillAccess(fieldsOf('Shot', 'project').map((field) => field.api_name), READ),
+    Asset: fillAccess(fieldsOf('Asset', 'project').map((field) => field.api_name), READ),
   };
 }
 
 function execConditions(): RoleDraft['conditions'] {
   return {
     Shot: conditionsOn(
-      fieldsOf('Shot', 'project').map((field) => field.code),
+      fieldsOf('Shot', 'project').map((field) => field.api_name),
       'read',
       "'Hide from executives' is false",
     ),
@@ -717,23 +768,27 @@ function subTables(): RoleDraft['tables'] {
   const next = allFields('project', HIDDEN);
   return {
     ...next,
-    Job: fillAccess(fieldsOf('Job', 'project').map((field) => field.code), READ),
+    Job: fillAccess(fieldsOf('Job', 'project').map((field) => field.api_name), READ),
   };
 }
 
 function subConditions(): RoleDraft['conditions'] {
   return {
     Job: conditionsOn(
-      fieldsOf('Job', 'project').map((field) => field.code),
+      fieldsOf('Job', 'project').map((field) => field.api_name),
       'read',
-      "'Subcontractor' is the current user and 'Awarded' is true",
+      "'Subcontractor' is the current person and 'Awarded' is true",
     ),
   };
 }
 
+/** Starter project permission used when a Company permission grants read-only access to new projects. */
+export const READ_ONLY_PROJECT_ROLE_ID = 'role-readonly';
+
 export const PROJECT_ROLES: RoleDraft[] = [
   projectRole('role-admin', 'Admin', allConfig('project', FULL_WRITE), projectFull),
   projectRole('role-manager', 'Manager', allConfig('project', READ), projectFull),
+  projectRole(READ_ONLY_PROJECT_ROLE_ID, 'Read only', allConfig('project', HIDDEN), allFields('project', READ)),
   projectRole('role-artist', 'Artist', allConfig('project', HIDDEN), artistTables(), true, artistConditions()),
   projectRole('role-guest', 'Guest', allConfig('project', HIDDEN), guestTables(), false, guestConditions()),
   projectRole('role-exec', 'Studio executive', allConfig('project', HIDDEN), execTables(), false, execConditions()),
@@ -742,7 +797,7 @@ export const PROJECT_ROLES: RoleDraft[] = [
 
 function execCompanyConfig(): Record<string, FieldAccess> {
   const config = defaultCompanyConfig();
-  for (const id of ['companyWiki', 'assetLibrary', 'companyPages', 'projects', 'events', 'issues'] as const) {
+  for (const id of ['companyWiki', 'companyPages', 'projects', 'events', 'issues'] as const) {
     config[id] = READ;
   }
   return config;
@@ -750,7 +805,7 @@ function execCompanyConfig(): Record<string, FieldAccess> {
 
 function accountingCompanyConfig(): Record<string, FieldAccess> {
   const config = defaultCompanyConfig();
-  for (const id of ['projects', 'timecards', 'events'] as const) {
+  for (const id of ['projects', 'events'] as const) {
     config[id] = READ;
   }
   return config;
@@ -758,16 +813,16 @@ function accountingCompanyConfig(): Record<string, FieldAccess> {
 
 export const COMPANY_ROLES: RoleDraft[] = [
   companyRole('co-admin', 'Company admin', allConfig('company', FULL_WRITE), companyFull),
-  companyRole('co-exec', 'Executive', execCompanyConfig(), companyRead),
+  { ...companyRole('co-exec', 'Executive', execCompanyConfig(), companyRead), grantReadOnlyOnNewProjects: true },
   companyRole('co-accounting', 'Accounting', accountingCompanyConfig(), companyRead),
-  companyRole('co-default', 'Default', defaultCompanyConfig(), allFields('company', HIDDEN), true),
+  companyRole('co-default', 'Default', defaultCompanyConfig(), setField(allFields('company', HIDDEN), 'Person', 'name', READ), true),
 ];
 
+// Template projects have members too: people who design the template's pages and sample records.
 export const MEMBERSHIPS: Membership[] = [
   ...projects
-    .filter((project) => !project.isTemplate)
     .flatMap((project) =>
-      project.memberIds.map((personId) => {
+      project.member_ids.map((personId) => {
         let roleId = 'role-artist';
         if (personId === 'p01') roleId = 'role-admin';
         else if (personId === 'p03' || personId === 'p04') roleId = 'role-manager';
@@ -777,24 +832,52 @@ export const MEMBERSHIPS: Membership[] = [
         return { personId, projectId: project.id, roleId };
       }),
     ),
+  { personId: 'p19', projectId: 'prj01', roleId: 'role-admin' },
+  { personId: 'p20', projectId: 'prj01', roleId: 'role-artist' },
 ];
 
-export const COMPANY_ASSIGNMENTS: CompanyAssignment[] = people.map((person) => {
-  if (person.id === 'p01') return { personId: person.id, roleId: 'co-admin' };
-  if (person.id === 'p14') return { personId: person.id, roleId: 'co-accounting' };
-  if (person.id === 'p15' || person.id === 'p17') return { personId: person.id, roleId: 'co-default' };
-  if (person.id === 'p16') return { personId: person.id, roleId: 'co-exec' };
-  return { personId: person.id, roleId: 'co-exec' };
-});
+export const COMPANY_ASSIGNMENTS: CompanyAssignment[] = people.map((person) => ({
+  personId: person.id,
+  roleId: person.company_permission,
+}));
 
-export function companyNavAccess(personId: string, navId: string): FieldAccess {
-  const roleId = COMPANY_ASSIGNMENTS.find((item) => item.personId === personId)?.roleId ?? 'co-default';
-  const role = COMPANY_ROLES.find((item) => item.id === roleId);
+export function companyNavAccess(
+  personId: string,
+  navId: string,
+  assignments: CompanyAssignment[] = COMPANY_ASSIGNMENTS,
+  roles: RoleDraft[] = COMPANY_ROLES,
+): FieldAccess {
+  const roleId = assignments.find((item) => item.personId === personId)?.roleId ?? 'co-default';
+  const role = roles.find((item) => item.id === roleId);
   return role?.config[navId] ?? (COMPANY_NAV_ITEMS.find((item) => item.id === navId)?.baseline ? READ : HIDDEN);
 }
 
-export function companyNavVisible(personId: string, navId: string): boolean {
-  return companyNavAccess(personId, navId).kind !== 'hidden';
+/** Whether this person's permission on the project can change a Configuration permissions item ("manageStatusFields"). */
+export function projectConfigWrites(
+  personId: string,
+  projectId: string,
+  itemId: string,
+  memberships: Membership[] = MEMBERSHIPS,
+  roles: RoleDraft[] = PROJECT_ROLES,
+): boolean {
+  const roleId = memberships.find((item) => item.personId === personId && item.projectId === projectId)?.roleId;
+  // Permissions saved before an item existed fall back to their starter's setting for it.
+  const access = roles.find((item) => item.id === roleId)?.config[itemId] ?? PROJECT_ROLES.find((item) => item.id === roleId)?.config[itemId];
+  return access?.kind === 'write';
+}
+
+export function companyNavVisible(
+  personId: string,
+  navId: string,
+  assignments: CompanyAssignment[] = COMPANY_ASSIGNMENTS,
+  roles: RoleDraft[] = COMPANY_ROLES,
+): boolean {
+  return companyNavAccess(personId, navId, assignments, roles).kind !== 'hidden';
+}
+
+/** Project ids this person has a role on. No membership means the project stays out of their navigation. */
+export function projectIdsFor(personId: string, memberships: Membership[] = MEMBERSHIPS): string[] {
+  return memberships.filter((item) => item.personId === personId).map((item) => item.projectId);
 }
 
 /** Folder id → company nav permission id. */
@@ -811,10 +894,10 @@ export function personName(id: string) {
 }
 
 export function activeProjects() {
-  return projects.filter((project) => !project.isTemplate);
+  return projects.filter((project) => !project.is_template && !isProjectArchived(project.id));
 }
 
 export const describeField = (table: string, field: string, scope: RoleScope) =>
-  fieldsOf(table, scope).find((item) => item.code === field)?.label ?? field;
+  fieldsOf(table, scope).find((item) => item.api_name === field)?.label ?? field;
 export const describeTable = (code: string, scope: RoleScope) =>
-  roleTables(scope).find((table) => table.code === code)?.label ?? code;
+  roleTables(scope).find((table) => table.api_name === code)?.label ?? code;

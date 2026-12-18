@@ -16,7 +16,7 @@ isProject: false
 
 # Business and infrastructure plan
 
-Living document. Companions: [Business_model.md](Business_model.md) (pricing), [product_master_plan.md](product_master_plan.md) (vision), [roadmap.md](../roadmap.md) (product build), [architecture.md](architecture.md) (tech), [api_plan.md](api_plan.md), [all_app_actions.md](all_app_actions.md).
+Living document. Companions: [Business_model.md](Business_model.md) (pricing), [product_master_plan.md](product_master_plan.md) (vision), [Product_roadmap.md](../Product_roadmap.md) (software build), [Business_roadmap.md](../Business_roadmap.md) (company checklist), [architecture.md](architecture.md) (tech), [api_plan.md](api_plan.md), [all_app_actions.md](all_app_actions.md).
 
 Working product name: **SGPipeline**. Company legal name TBD.
 
@@ -29,6 +29,8 @@ Working product name: **SGPipeline**. Company legal name TBD.
 Build the production-tracking platform independents and studios wish Shotgun still were: excellent product, **excellent service**, fair pricing ([Business_model.md](Business_model.md)), and a company people are proud to work for—**fully remote**, no office theater.
 
 Adoption first. Thin margins on usage. Real money on support bands, single-tenant / local installs, and enterprise SLAs. Culture of **excellence, civility, and service** to clients *and* to each other.
+
+**Eat our own dogfood.** We will use this application to run our business. That was one of the keys to Shotgun's success: the people building it lived in the same product their clients used, so gaps showed up in daily work instead of only in support tickets. Company work that the product can hold—projects, tasks, notes, people, permissions, and later finance—runs in SGPipeline itself. Friend productions and private beta are part of that practice, and so is the company's own operation.
 
 ---
 
@@ -54,7 +56,7 @@ Gates are **outcome-based**, not calendar-based. Dates below are order-of-magnit
 | **E — Broader availability** | Free-to-start public cloud + support tiers | After D proves service load | Pricing live; docs; hire plan funded; legal terms public |
 | **F — Steady state** | Iterate product + culture; optional raise or stay independent | Ongoing | See §8 Investment |
 
-Product detail stays in [roadmap.md](../roadmap.md). This file owns **company, people, money, culture, and ops readiness** around that product.
+Product detail stays in [Product_roadmap.md](../Product_roadmap.md). Ordered business checklist: [Business_roadmap.md](../Business_roadmap.md). This file owns **company, people, money, culture, and ops readiness** narrative around that product.
 
 ---
 
@@ -62,7 +64,7 @@ Product detail stays in [roadmap.md](../roadmap.md). This file owns **company, p
 
 ### 3.1 Product (pointer)
 
-Follow [roadmap.md](../roadmap.md) Phase 0–1 and the Permissions / Configure work already in Storybook. Do not invent a second roadmap here.
+Follow [Product_roadmap.md](../Product_roadmap.md) Phase 0–1 and the Permissions / Configure work already in Storybook. Business parallel work: [Business_roadmap.md](../Business_roadmap.md). Do not invent a third roadmap here.
 
 ### 3.2 Company shell (even before “real” customers)
 

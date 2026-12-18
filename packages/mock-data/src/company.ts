@@ -3,7 +3,7 @@ import type {
   ChangeDecision,
   Company,
   FieldConfigLayer,
-  PermissionSet,
+  Permission,
   RenderAdapter,
   StatusValue,
   Template,
@@ -17,45 +17,45 @@ export const company: Company = {
 };
 
 export const templates: Template[] = [
-  { id: 'tpl-3d', name: '3D Animation', description: 'Story through final render for CG animated work.', projectId: 'tprj-3d', currentVersion: 2 },
-  { id: 'tpl-live', name: 'Live action / VFX', description: 'Plates, VFX shots, and final renders for live-action work.', projectId: 'tprj-live', currentVersion: 1 },
-  { id: 'tpl-2d', name: '2D Animation', description: 'Boards, layout, animation, ink and paint, comp.', projectId: 'tprj-2d', currentVersion: 1 },
-  { id: 'tpl-manga', name: 'Manga', description: 'Chapters, pages, and panels from script to lettering.', projectId: 'tprj-manga', currentVersion: 1 },
-  { id: 'tpl-games', name: 'Video games', description: 'Levels, characters, and builds for game production.', projectId: 'tprj-games', currentVersion: 1 },
+  { id: 'tpl-3d', name: '3D Animation', description: 'Story through final render for CG animated work.', template_project: 'tprj-3d', current_version: 2 },
+  { id: 'tpl-live', name: 'Live action / VFX', description: 'Plates, VFX shots, and final renders for live-action work.', template_project: 'tprj-live', current_version: 1 },
+  { id: 'tpl-2d', name: '2D Animation', description: 'Boards, layout, animation, ink and paint, comp.', template_project: 'tprj-2d', current_version: 1 },
+  { id: 'tpl-manga', name: 'Manga', description: 'Chapters, pages, and panels from script to lettering.', template_project: 'tprj-manga', current_version: 1 },
+  { id: 'tpl-games', name: 'Video games', description: 'Levels, characters, and builds for game production.', template_project: 'tprj-games', current_version: 1 },
 ];
 
 export const templateVersions: TemplateVersion[] = [
-  { templateId: 'tpl-3d', version: 1, at: '2026-08-20T10:00:00Z', authorId: 'p01', summary: 'Initial 3D Animation pipeline.' },
+  { template: 'tpl-3d', version: 1, at: '2026-08-20T10:00:00Z', author: 'p01', summary: 'Initial 3D Animation pipeline.' },
   {
-    templateId: 'tpl-3d',
+    template: 'tpl-3d',
     version: 2,
     at: '2026-10-20T10:00:00Z',
-    authorId: 'p01',
+    author: 'p01',
     summary: 'Add "In Previs" to the Shot status list; rename Sequence description to Synopsis; rename Shot due date to Delivery due.',
   },
-  { templateId: 'tpl-live', version: 1, at: '2026-09-25T10:00:00Z', authorId: 'p01', summary: 'Initial Live action / VFX pipeline.' },
-  { templateId: 'tpl-2d', version: 1, at: '2026-08-20T10:00:00Z', authorId: 'p01', summary: 'Initial 2D Animation pipeline.' },
-  { templateId: 'tpl-manga', version: 1, at: '2026-08-20T10:00:00Z', authorId: 'p01', summary: 'Initial Manga pipeline.' },
-  { templateId: 'tpl-games', version: 1, at: '2026-08-20T10:00:00Z', authorId: 'p01', summary: 'Initial Video games pipeline.' },
+  { template: 'tpl-live', version: 1, at: '2026-09-25T10:00:00Z', author: 'p01', summary: 'Initial Live action / VFX pipeline.' },
+  { template: 'tpl-2d', version: 1, at: '2026-08-20T10:00:00Z', author: 'p01', summary: 'Initial 2D Animation pipeline.' },
+  { template: 'tpl-manga', version: 1, at: '2026-08-20T10:00:00Z', author: 'p01', summary: 'Initial Manga pipeline.' },
+  { template: 'tpl-games', version: 1, at: '2026-08-20T10:00:00Z', author: 'p01', summary: 'Initial Video games pipeline.' },
 ];
 
-export const permissionSets: PermissionSet[] = [
-  { id: 'ps-admin', name: 'Admin', starter: true, canApprove: true, seesFinancials: true, managesSchema: true, createsSharedPages: true, readOnly: false },
-  { id: 'ps-producer', name: 'Producer', starter: true, canApprove: false, seesFinancials: true, managesSchema: false, createsSharedPages: true, readOnly: false },
-  { id: 'ps-manager', name: 'Manager', starter: true, canApprove: false, seesFinancials: false, managesSchema: false, createsSharedPages: true, readOnly: false },
-  { id: 'ps-director', name: 'Director', starter: true, canApprove: true, seesFinancials: false, managesSchema: false, createsSharedPages: true, readOnly: false },
-  { id: 'ps-lead', name: 'Lead', starter: true, canApprove: true, seesFinancials: false, managesSchema: false, createsSharedPages: true, readOnly: false },
-  { id: 'ps-artist', name: 'Artist', starter: true, canApprove: false, seesFinancials: false, managesSchema: false, createsSharedPages: false, readOnly: false },
-  { id: 'ps-accounting', name: 'Accounting', starter: true, canApprove: false, seesFinancials: true, managesSchema: false, createsSharedPages: true, readOnly: false },
-  { id: 'ps-executive', name: 'Executive', starter: true, canApprove: false, seesFinancials: true, managesSchema: false, createsSharedPages: false, readOnly: true },
-  { id: 'ps-funder', name: 'Funder', starter: true, canApprove: false, seesFinancials: true, managesSchema: false, createsSharedPages: false, readOnly: true },
-  { id: 'ps-client', name: 'Client reviewer', starter: true, canApprove: false, seesFinancials: false, managesSchema: false, createsSharedPages: false, readOnly: true },
-  { id: 'ps-story', name: 'Story room', starter: false, canApprove: false, seesFinancials: false, managesSchema: false, createsSharedPages: true, readOnly: false },
+export const permissions: Permission[] = [
+  { id: 'co-admin', name: 'Company admin', starter: true, can_approve: true, sees_financials: true, manages_schema: true, creates_shared_pages: true, read_only: false },
+  { id: 'co-exec', name: 'Executive', starter: true, can_approve: false, sees_financials: true, manages_schema: false, creates_shared_pages: false, read_only: true },
+  { id: 'co-accounting', name: 'Accounting', starter: true, can_approve: false, sees_financials: true, manages_schema: false, creates_shared_pages: true, read_only: false },
+  { id: 'co-default', name: 'Default', starter: true, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: false, read_only: true },
+  { id: 'role-admin', name: 'Admin', starter: true, can_approve: true, sees_financials: true, manages_schema: true, creates_shared_pages: true, read_only: false },
+  { id: 'role-manager', name: 'Manager', starter: true, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: true, read_only: false },
+  { id: 'role-readonly', name: 'Read only', starter: true, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: false, read_only: true },
+  { id: 'role-artist', name: 'Artist', starter: true, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: false, read_only: false },
+  { id: 'role-guest', name: 'Guest', starter: false, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: false, read_only: true },
+  { id: 'role-exec', name: 'Studio executive', starter: false, can_approve: false, sees_financials: true, manages_schema: false, creates_shared_pages: false, read_only: true },
+  { id: 'role-sub', name: 'Subcontractor', starter: false, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: false, read_only: false },
 ];
 
 /**
- * The studio's starter statuses. Each project gets its own copy, through its template, and changes it freely; this
- * list only seeds new projects. Colors and icons are client data.
+ * Every status the studio has. A Status field lists the ones Company shows, in order; a project may show its own pick,
+ * in its own order (`FieldDef.projectValues`). Colors and icons are client data.
  */
 export const statusValues: StatusValue[] = [
   // Task, version, and asset workflow
@@ -82,73 +82,72 @@ export const statusValues: StatusValue[] = [
 ];
 
 /**
- * Configuration above the company-wide field definitions.
- * A project resolves: field definition, then its template's layers up to the version it started from
- * (later versions override earlier ones), then its own local changes, then incoming template
- * changes it accepted (then permissions).
+ * Template-branch mock of former field and table layers.
+ * Position 7 keeps field and table configuration at Company, so `resolveTableConfig` does not apply these.
+ * They remain so Incoming changes and local-change counts in the prototype still have data.
  */
 export const fieldConfigLayers: FieldConfigLayer[] = [
   // 3D Animation template: Shots and Assets carry tasks
-  { id: 'cfg-3d-shot-traits', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Shot', traits: { hasTasks: true } },
-  { id: 'cfg-3d-asset-traits', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Asset', traits: { hasTasks: true } },
+  { id: 'cfg-3d-shot-traits', layer: 'template', target: 'tpl-3d', version: 1, table: 'Shot', traits: { hasTasks: true } },
+  { id: 'cfg-3d-asset-traits', layer: 'template', target: 'tpl-3d', version: 1, table: 'Asset', traits: { hasTasks: true } },
   {
     id: 'cfg-3d-shot-status-v1',
     layer: 'template',
-    targetId: 'tpl-3d',
+    target: 'tpl-3d',
     version: 1,
     table: 'Shot',
     field: 'status',
     validValues: ['nrdy', 'rdy', 'story', 'layout', 'anim', 'complight', 'final'],
   },
-  { id: 'cfg-3d-task-link', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Task', field: 'entityId', linkTo: ['Shot', 'Asset'] },
+  { id: 'cfg-3d-task-link', layer: 'template', target: 'tpl-3d', version: 1, table: 'Task', field: 'link', linkTo: ['Shot', 'Asset'] },
   {
     id: 'cfg-3d-task-stage',
     layer: 'template',
-    targetId: 'tpl-3d',
+    target: 'tpl-3d',
     version: 1,
     table: 'Task',
     field: 'stage',
     validValues: ['design', 'build', 'rigging', 'story', 'layout', 'animation', 'finaling'],
   },
-  { id: 'cfg-3d-camera-roll', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Shot', field: 'cameraRoll', hidden: true },
-  { id: 'cfg-3d-reels', layer: 'template', targetId: 'tpl-3d', version: 1, table: 'Reel', hidden: true },
+  { id: 'cfg-3d-camera-roll', layer: 'template', target: 'tpl-3d', version: 1, table: 'Shot', field: 'camera_roll', hidden: true },
+  { id: 'cfg-3d-reels', layer: 'template', target: 'tpl-3d', version: 1, table: 'Reel', hidden: true },
   {
     id: 'cfg-3d-shot-status-v2',
     layer: 'template',
-    targetId: 'tpl-3d',
+    target: 'tpl-3d',
     version: 2,
     table: 'Shot',
     field: 'status',
     validValues: ['nrdy', 'rdy', 'story', 'previs', 'layout', 'anim', 'complight', 'final'],
   },
-  { id: 'cfg-3d-sequence-synopsis-v2', layer: 'template', targetId: 'tpl-3d', version: 2, table: 'Sequence', field: 'description', label: 'Synopsis' },
-  { id: 'cfg-3d-delivery-due-v2', layer: 'template', targetId: 'tpl-3d', version: 2, table: 'Shot', field: 'dueDate', label: 'Delivery due' },
+  { id: 'cfg-3d-sequence-synopsis-v2', layer: 'template', target: 'tpl-3d', version: 2, table: 'Sequence', field: 'description', label: 'Synopsis' },
+  { id: 'cfg-3d-delivery-due-v2', layer: 'template', target: 'tpl-3d', version: 2, table: 'Shot', field: 'due_date', label: 'Delivery due' },
   // Live action / VFX template: shots without tasks (the teaser tracks status only)
   {
     id: 'cfg-live-shot-status',
     layer: 'template',
-    targetId: 'tpl-live',
+    target: 'tpl-live',
     version: 1,
     table: 'Shot',
     field: 'status',
     validValues: ['rdy', 'ip', 'frc'],
   },
-  { id: 'cfg-live-animation-due', layer: 'template', targetId: 'tpl-live', version: 1, table: 'Shot', field: 'animationDue', hidden: true },
-  { id: 'cfg-live-task-stage', layer: 'template', targetId: 'tpl-live', version: 1, table: 'Task', field: 'stage', validValues: ['shoot', 'vfx', 'finaling'] },
-  { id: 'cfg-live-tasks', layer: 'template', targetId: 'tpl-live', version: 1, table: 'Task', hidden: true },
+  { id: 'cfg-live-animation-due', layer: 'template', target: 'tpl-live', version: 1, table: 'Shot', field: 'animation_due', hidden: true },
+  { id: 'cfg-live-task-stage', layer: 'template', target: 'tpl-live', version: 1, table: 'Task', field: 'stage', validValues: ['shoot', 'vfx', 'finaling'] },
+  { id: 'cfg-live-tasks', layer: 'template', target: 'tpl-live', version: 1, table: 'Task', hidden: true },
   // The Last Lamplighter: local change that conflicts with 3D Animation v2 (both edit the Shot status list)
   {
     id: 'cfg-lmp-shot-status',
     layer: 'project',
-    targetId: 'prj01',
+    target: 'prj01',
     table: 'Shot',
     field: 'status',
     validValues: ['nrdy', 'rdy', 'story', 'layout', 'anim', 'complight', 'final', 'omt'],
   },
   // Lamplighter Teaser: local changes on its branch (candidates for the template to adopt)
-  { id: 'cfg-tsr-plate-in', layer: 'project', targetId: 'prj02', table: 'Shot', field: 'frameIn', label: 'Plate in' },
-  { id: 'cfg-tsr-plate-out', layer: 'project', targetId: 'prj02', table: 'Shot', field: 'frameOut', label: 'Plate out' },
-  { id: 'cfg-tsr-reels-label', layer: 'project', targetId: 'prj02', table: 'Reel', label: 'Client reels' },
+  { id: 'cfg-tsr-plate-in', layer: 'project', target: 'prj02', table: 'Shot', field: 'frame_in', label: 'Plate in' },
+  { id: 'cfg-tsr-plate-out', layer: 'project', target: 'prj02', table: 'Shot', field: 'frame_out', label: 'Plate out' },
+  { id: 'cfg-tsr-reels-label', layer: 'project', target: 'prj02', table: 'Reel', label: 'Client reels' },
 ];
 
 /**
@@ -156,8 +155,8 @@ export const fieldConfigLayers: FieldConfigLayer[] = [
  * the project accepts or dismisses it. The In Previs status change is still queued for LMP.
  */
 export const changeDecisions: ChangeDecision[] = [
-  { projectId: 'prj01', layerId: 'cfg-3d-sequence-synopsis-v2', decision: 'accepted', decidedById: 'p04', at: '2026-10-22T09:30:00Z' },
-  { projectId: 'prj01', layerId: 'cfg-3d-delivery-due-v2', decision: 'dismissed', decidedById: 'p04', at: '2026-10-22T09:31:00Z' },
+  { project: 'prj01', layer: 'cfg-3d-sequence-synopsis-v2', decision: 'accepted', decided_by: 'p04', at: '2026-10-22T09:30:00Z' },
+  { project: 'prj01', layer: 'cfg-3d-delivery-due-v2', decision: 'dismissed', decided_by: 'p04', at: '2026-10-22T09:31:00Z' },
 ];
 
 /** Provider switches are a company cost control; Auto only routes to providers that are on. */

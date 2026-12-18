@@ -1,8 +1,12 @@
+import type { ReactNode } from 'react';
 import { Icon } from './Icon';
 import { ACCESS_COLUMNS, accessHas, type AccessColumn, type FieldAccess, type FieldCondition } from './roles';
 
 /** Label column + Hidden / Read / Create / Edit / Delete (fixed width, no wrap). */
 export const MATRIX_COLS = 'grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem_2.75rem_2.75rem]';
+/** Label + condition link + Hidden / Read / Create / Edit / Delete — used when a row offers Add condition. */
+export const MATRIX_COLS_WITH_CONDITION =
+  'grid-cols-[minmax(0,1fr)_minmax(6.5rem,max-content)_2.75rem_2.75rem_2.75rem_2.75rem_2.75rem]';
 
 const height = { height: 'var(--sgp-row-compact)' };
 
@@ -12,6 +16,8 @@ export function AccessRow({
   rowLabel,
   condition,
   disabledReason,
+  lockedColumns,
+  conditionAction,
 }: {
   access: FieldAccess;
   onToggle: (column: AccessColumn) => void;
@@ -19,21 +25,26 @@ export function AccessRow({
   condition?: FieldCondition;
   /** When set, the row is read-only and every cell says why. */
   disabledReason?: string;
+  /** Columns that stay locked, each with the reason shown on hover. */
+  lockedColumns?: Partial<Record<AccessColumn, string>>;
+  /** Optional control left of Hidden (Add condition). Widens the grid so checkboxes stay under their headers. */
+  conditionAction?: ReactNode;
 }) {
   const cell = (column: AccessColumn, title: string) => {
     const on = accessHas(access, column);
     const conditional = condition && condition.column === column && on;
+    const locked = disabledReason ?? lockedColumns?.[column];
     const stateTitle = `${rowLabel}: ${title}. ${on ? 'On. Click to turn it off.' : 'Off. Click to turn it on.'}`;
     if (conditional) {
-      const tip = disabledReason ?? `${condition.summary}. Changing this clears the condition.`;
+      const tip = locked ?? `${condition.summary}. Changing this clears the condition.`;
       return (
         <button
           type="button"
-          className={`flex size-3.5 items-center justify-center ${disabledReason ? 'cursor-default opacity-60' : ''}`}
+          className={`flex size-3.5 items-center justify-center ${locked ? 'cursor-default opacity-60' : ''}`}
           title={tip}
           aria-label={`${rowLabel}: ${tip}`}
           aria-pressed="true"
-          disabled={!!disabledReason}
+          disabled={!!locked}
           onClick={() => onToggle(column)}
         >
           <span
@@ -47,23 +58,24 @@ export function AccessRow({
     }
     return (
       <label
-        className={`flex size-3.5 items-center justify-center ${disabledReason ? 'cursor-default opacity-60' : 'cursor-pointer'}`}
-        title={disabledReason ?? stateTitle}
+        className={`flex size-3.5 items-center justify-center ${locked ? 'cursor-default opacity-60' : 'cursor-pointer'}`}
+        title={locked ?? stateTitle}
       >
         <input
           type="checkbox"
           className="size-3.5 accent-[var(--sgp-color-accent)]"
-          aria-label={disabledReason ? `${rowLabel}: ${disabledReason}` : stateTitle}
+          aria-label={locked ? `${rowLabel}: ${locked}` : stateTitle}
           checked={on}
-          disabled={!!disabledReason}
+          disabled={!!locked}
           onChange={() => onToggle(column)}
         />
       </label>
     );
   };
   const condOn = condition && accessHas(access, condition.column);
+  const cols = conditionAction ? MATRIX_COLS_WITH_CONDITION : MATRIX_COLS;
   return (
-    <div className={`grid ${MATRIX_COLS} items-center gap-1 px-2`} style={height}>
+    <div className={`grid ${cols} items-center gap-1 px-2`} style={height}>
       <span className="truncate text-sm text-fg" title={condOn ? condition.summary : rowLabel}>
         {rowLabel}
         {condOn && (
@@ -72,6 +84,7 @@ export function AccessRow({
           </span>
         )}
       </span>
+      {conditionAction}
       {ACCESS_COLUMNS.map((column) => (
         <div key={column.column} className="flex items-center justify-center">
           {cell(column.column, column.title)}
@@ -82,10 +95,18 @@ export function AccessRow({
 }
 
 /** Locked matrix column labels; stays at the top of the access scroll. Title names the first column. */
-export function MatrixLockHeader({ permissionName }: { permissionName: string }) {
+export function MatrixLockHeader({
+  permissionName,
+  conditionColumn,
+}: {
+  permissionName: string;
+  /** When true, reserves the condition column so headers line up with Add condition rows. */
+  conditionColumn?: boolean;
+}) {
+  const cols = conditionColumn ? MATRIX_COLS_WITH_CONDITION : MATRIX_COLS;
   return (
     <div
-      className={`sticky top-0 z-20 grid ${MATRIX_COLS} items-center gap-1 border-b border-line-strong bg-surface-raised px-2`}
+      className={`sticky top-0 z-20 grid ${cols} items-center gap-1 border-b border-line-strong bg-surface-raised px-2`}
       style={height}
       role="row"
       aria-label={`${permissionName} access columns`}
@@ -93,6 +114,11 @@ export function MatrixLockHeader({ permissionName }: { permissionName: string })
       <span className="truncate text-xs font-semibold uppercase tracking-wide text-fg-subtle" title={permissionName}>
         {permissionName}
       </span>
+      {conditionColumn && (
+        <span className="truncate text-[0.65rem] leading-none text-fg-muted" title="Limit access with a condition">
+          Condition
+        </span>
+      )}
       {ACCESS_COLUMNS.map((column) => (
         <span key={column.column} className="text-center text-[0.65rem] leading-none text-fg-muted" title={column.title}>
           {column.short}

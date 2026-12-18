@@ -1,6 +1,7 @@
 import type { EffectiveField, Filter, FilterGroup, FilterMatch, QueryToken } from '@sgp/mock-data';
 import { readHop, relatedField } from './relatedFields';
 import { idsOfValue, type AnyRecord } from './records';
+import { reverseFieldByCode, reverseIdsOf } from './reverseLinks';
 
 export function isQueryToken(value: unknown): value is QueryToken {
   return !!value && typeof value === 'object' && !Array.isArray(value) && (value as QueryToken).token === 'this_record';
@@ -16,6 +17,8 @@ export interface MatchContext {
 }
 
 function rawOf(record: AnyRecord, filter: Filter, ctx?: MatchContext): unknown {
+  const reverse = ctx?.fields?.find((field) => field.api_name === filter.field && field.reverseOf) ?? reverseFieldByCode(filter.field);
+  if (reverse?.reverseOf && !filter.field.includes('.')) return reverseIdsOf(record, reverse);
   if (!filter.field.includes('.') || !ctx?.fields) return record[filter.field];
   const hop = relatedField(filter.field, ctx.fields, ctx.projectId ?? null);
   return hop ? readHop(record, hop, ctx.overrides) : record[filter.field];
@@ -67,7 +70,7 @@ export function recordMatchesFilter(record: AnyRecord, filter: Filter, ctx?: Mat
 
 /** True when this filter is the single-project binding that places a page. */
 export function isProjectBinding(filter: Filter): boolean {
-  if (filter.field !== 'projectId') return false;
+  if (filter.field !== 'project') return false;
   if (filter.op === 'is' && typeof filter.value === 'string') return true;
   return filter.op === 'in' && Array.isArray(filter.value) && filter.value.length === 1;
 }

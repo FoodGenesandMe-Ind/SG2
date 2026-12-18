@@ -1,14 +1,11 @@
-import { people } from '@sgp/mock-data';
+import { people, tables as schemaTables } from '@sgp/mock-data';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiJson } from './ApiJson';
 import { Icon } from './Icon';
 import { PaneResizeHandle, useThreePaneSplits } from './paneResize';
-import { UserDetail, type PersonViewContext } from './UserDetail';
+import { PersonDetail, type PersonViewContext } from './PersonDetail';
 import {
   ACCESS_COLUMNS,
-  COMPANY_ASSIGNMENTS,
-  COMPANY_ROLES,
-  MEMBERSHIPS,
   accessOf,
   accessesForConfig,
   accessesForTable,
@@ -18,6 +15,10 @@ import {
   conditionOf,
   configItemsFor,
   copyRole,
+  EVENTS_READ_ONLY,
+  EVENT_SYSTEM_FIELDS_READ_ONLY,
+  eventSystemFieldLocked,
+  eventWritesLocked,
   fieldsOf,
   personName,
   projectName,
@@ -36,13 +37,19 @@ import {
   type RoleScope,
 } from './roles';
 import { AccessRow, MATRIX_COLS, MatrixLockHeader } from './accessMatrix';
-import { useProjectRoles } from './roleStore';
+import { isProjectArchived } from './archiveStore';
+import { tableIcon } from './records';
+import { useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
+
+function isApiUser(personId: string) {
+  return people.find((person) => person.id === personId)?.person_type === 'api_user';
+}
 
 const height = { height: 'var(--sgp-row-compact)' };
 const control =
   'min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent';
 
-type TopTab = 'project' | 'company' | 'users';
+type TopTab = 'project' | 'company' | 'people' | 'apiUsers';
 
 /** Same file-folder tabs as Configure views: selected tab joins the panel outline. */
 const fileTab = (selected: boolean) =>
@@ -84,6 +91,7 @@ function TriState({
   title,
   onToggle,
   showLabel = false,
+  disabled = false,
 }: {
   state: HeaderState;
   label: string;
@@ -91,17 +99,19 @@ function TriState({
   onToggle: () => void;
   /** Labels live on the locked matrix header; section rows only show the tick. */
   showLabel?: boolean;
+  disabled?: boolean;
 }) {
   const checked = state === 'all';
   const mixed = state === 'some';
   return (
     <button
       type="button"
-      className={`flex items-center justify-center rounded-sm px-0.5 py-0.5 hover:bg-row-hover ${
+      className={`flex items-center justify-center rounded-sm px-0.5 py-0.5 ${disabled ? 'cursor-default opacity-60' : 'hover:bg-row-hover'} ${
         showLabel ? 'flex-col gap-0.5' : ''
       }`}
       aria-label={title}
       title={title}
+      disabled={disabled}
       onClick={onToggle}
     >
       {showLabel && <span className="whitespace-nowrap text-[0.65rem] leading-none text-fg-muted">{label}</span>}
@@ -125,6 +135,7 @@ function AccessSection({
   onToggleAll,
   accesses,
   onSetColumn,
+  lockedColumns,
   children,
 }: {
   title: string;
@@ -133,6 +144,7 @@ function AccessSection({
   onToggleAll: () => void;
   accesses: FieldAccess[];
   onSetColumn: (column: AccessColumn) => void;
+  lockedColumns?: Partial<Record<AccessColumn, string>>;
   children: ReactNode;
 }) {
   const summary = () => {
@@ -179,12 +191,14 @@ function AccessSection({
               state={state}
               label={column.short}
               title={
-                state === 'all'
+                lockedColumns?.[column.column] ??
+                (state === 'all'
                   ? `All have ${column.label}. Click to clear.`
                   : state === 'some'
                     ? `Some have ${column.label}. Click to set all.`
-                    : `None have ${column.label}. Click to set all.`
+                    : `None have ${column.label}. Click to set all.`)
               }
+              disabled={!!lockedColumns?.[column.column]}
               onToggle={() => onSetColumn(column.column)}
             />
           );
@@ -339,7 +353,7 @@ function ConfirmDialog({
             type="button"
             className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
             style={height}
-            title="Change the permission for all users who have this permission"
+            title="Change the permission for all people who have this permission"
             onClick={onConfirm}
           >
             Proceed
@@ -363,7 +377,7 @@ function RoleDetail({
   const [openPods, setOpenPods] = useState<Record<string, boolean>>({ configuration: false });
   const [pending, setPending] = useState<RoleDraft | null>(null);
   const tables = roleTables(role.scope);
-  const podIds = ['configuration', ...tables.map((table) => table.code)];
+  const podIds = ['configuration', ...tables.map((table) => table.api_name)];
 
   const apply = (next: RoleDraft) => {
     if (confirmEdits) setPending(next);
@@ -380,6 +394,25 @@ function RoleDetail({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="min-h-0 flex-1 overflow-auto" aria-label={`${role.name} access`}>
         <MatrixLockHeader permissionName={role.name} />
+
+        {role.scope === 'company' && (
+          <label
+            className="flex items-start gap-2 border-b border-line px-3 py-2 text-sm"
+            title={
+              role.grantReadOnlyOnNewProjects
+                ? 'On. Each new project gives people with this company permission the Read only project permission. Click to turn it off.'
+                : 'Off. People with this company permission are not added to new projects automatically. Click to turn it on.'
+            }
+          >
+            <input
+              type="checkbox"
+              className="mt-0.5 size-3.5 accent-[var(--sgp-color-accent)]"
+              checked={!!role.grantReadOnlyOnNewProjects}
+              onChange={() => apply({ ...role, grantReadOnlyOnNewProjects: !role.grantReadOnlyOnNewProjects })}
+            />
+            <span>Grant read-only access to all new projects</span>
+          </label>
+        )}
 
         <AccessSection
           title={role.scope === 'company' ? 'Company access' : 'Configuration permissions'}
@@ -401,30 +434,55 @@ function RoleDetail({
 
         {tables.map((table) => (
           <AccessSection
-            key={table.code}
+            key={table.api_name}
             title={table.label}
-            open={!!openPods[table.code]}
-            onToggle={() => togglePod(table.code)}
+            open={!!openPods[table.api_name]}
+            onToggle={() => togglePod(table.api_name)}
             onToggleAll={toggleAllPods}
-            accesses={accessesForTable(role, table.code, role.scope)}
-            onSetColumn={(column) => apply(setTableColumn(role, table.code, column, role.scope))}
+            accesses={accessesForTable(role, table.api_name, role.scope)}
+            onSetColumn={(column) => apply(setTableColumn(role, table.api_name, column, role.scope))}
+            lockedColumns={
+              eventWritesLocked(table.api_name)
+                ? { create: EVENTS_READ_ONLY, edit: EVENTS_READ_ONLY, delete: EVENTS_READ_ONLY }
+                : undefined
+            }
           >
-            {fieldsOf(table.code, role.scope).map((field) => (
-              <AccessRow
-                key={field.code}
-                rowLabel={field.label}
-                access={accessOf(role, table.code, field.code)}
-                condition={conditionOf(role, table.code, field.code)}
-                onToggle={(column) => apply(setFieldAccess(role, table.code, field.code, column))}
-              />
-            ))}
+            {fieldsOf(table.api_name, role.scope).map((field) => {
+              const reverseOf = (('reverseOf' in field ? field.reverseOf : undefined) as string | undefined) ?? schemaTables.find((item) => item.api_name === table.api_name)?.fields.find((item) => item.api_name === field.api_name)?.reverseOf;
+              const ownerTable = reverseOf?.split('.')[0];
+              const ownerField = reverseOf?.split('.')[1];
+              const follows = !!reverseOf;
+              const ownerLabel = ownerTable === 'links' ? 'every table that has it' : (schemaTables.find((item) => item.api_name === ownerTable)?.label ?? ownerTable);
+              const ownerFieldLabel = fieldsOf(ownerTable ?? '', role.scope).find((item) => item.api_name === ownerField)?.label ?? ownerField;
+              const eventFieldLock = eventWritesLocked(table.api_name)
+                ? {
+                    create: EVENTS_READ_ONLY,
+                    delete: EVENTS_READ_ONLY,
+                    ...(eventSystemFieldLocked(table.api_name, field.api_name) ? { edit: EVENT_SYSTEM_FIELDS_READ_ONLY } : {}),
+                  }
+                : undefined;
+              return (
+                <AccessRow
+                  key={field.api_name}
+                  rowLabel={field.label}
+                  access={follows && ownerTable !== 'links' ? accessOf(role, ownerTable ?? '', ownerField ?? '') : accessOf(role, table.api_name, field.api_name)}
+                  condition={follows && ownerTable !== 'links' ? conditionOf(role, ownerTable ?? '', ownerField ?? '') : conditionOf(role, table.api_name, field.api_name)}
+                  disabledReason={follows ? (ownerTable === 'links' ? `${field.label} uses the permissions of its owning field on each linked record.` : `${field.label} uses the permissions of ${ownerLabel} > ${ownerFieldLabel}. Change them on that field.`) : undefined}
+                  lockedColumns={!follows ? eventFieldLock : undefined}
+                  onToggle={(column) => {
+                    if (follows) return;
+                    apply(setFieldAccess(role, table.api_name, field.api_name, column));
+                  }}
+                />
+              );
+            })}
           </AccessSection>
         ))}
       </div>
 
       {pending && (
         <ConfirmDialog
-          message="This will change permissions for all users. Proceed?"
+          message="This will change permissions for all people. Proceed?"
           onCancel={() => setPending(null)}
           onConfirm={() => {
             onChange(pending);
@@ -551,13 +609,13 @@ function PersonAutocomplete({
           className="absolute left-0 z-30 mt-1 max-h-56 min-w-full overflow-auto rounded-md border border-line-strong bg-surface-raised py-1 shadow-md"
           style={{ width: showProjectPermission ? 'max(100%, 22rem)' : 'max(100%, 16rem)' }}
           role="listbox"
-          aria-label="Matching users"
+          aria-label="Matching people"
         >
           <li
             className={`grid ${rowGrid} gap-2 border-b border-line px-2 py-1 text-[0.65rem] font-semibold uppercase tracking-wide text-fg-subtle`}
             aria-hidden
           >
-            <span>User</span>
+            <span>Person</span>
             <span title="Current company permission">Company</span>
             {showProjectPermission && (
               <span title="Permission on the selected project">Project</span>
@@ -600,7 +658,7 @@ function PersonAutocomplete({
         </ul>
       )}
       {q && matches.length === 0 && (
-        <p className="mt-1 px-1 text-xs text-fg-muted">No matching users.</p>
+        <p className="mt-1 px-1 text-xs text-fg-muted">No matching people.</p>
       )}
     </div>
   );
@@ -620,7 +678,7 @@ function PermissionApiJson({ role }: { role: RoleDraft }) {
 }
 
 /**
- * Peers for cycling from a permission: same order as the Users list for that permission.
+ * Peers for cycling from a permission: same order as the People list for that permission.
  * Project permissions keep one entry per assignment (person × project), matching the
  * "Users by project" rows — not unique people — so Artist is 12 when the list shows 12.
  */
@@ -772,6 +830,7 @@ function UsersWithRole({
 }) {
   const [addingFor, setAddingFor] = useState<string | null>(null);
   const [motion, setMotion] = useState<UserMotion | null>(null);
+  const sessionProjects = useSessionProjects();
   const roleId = role.id;
   const scope = role.scope;
   const busy = !!motion;
@@ -837,9 +896,11 @@ function UsersWithRole({
   };
 
   if (scope === 'company') {
-    const list = companyAssignments.filter((item) => item.roleId === roleId);
-    const available = people.filter((person) => !list.some((item) => item.personId === person.id));
-    const heading = `Users with ${role.name} permission`;
+    const list = companyAssignments.filter((item) => item.roleId === roleId && !isApiUser(item.personId));
+    const available = people.filter(
+      (person) => person.person_type !== 'api_user' && !list.some((item) => item.personId === person.id),
+    );
+    const heading = `People with ${role.name} permission`;
     const alternatives = roles.filter((item) => item.id !== roleId);
     return (
       <div className="flex h-full min-h-0 flex-col" aria-label={heading}>
@@ -851,16 +912,16 @@ function UsersWithRole({
             <button
               type="button"
               className="shrink-0 text-sm text-accent hover:underline"
-              title={`Add a user to ${role.name}`}
+              title={`Add a person to ${role.name}`}
               onClick={() => setAddingFor('company')}
             >
-              + Add user
+              + Add person
             </button>
           </div>
           {addingFor === 'company' && (
             <PersonAutocomplete
               candidates={available}
-              label="Find a user to add"
+              label="Find a person to add"
               companyPermissionOf={companyPermissionOf}
               showProjectPermission={false}
               onCancel={() => setAddingFor(null)}
@@ -874,7 +935,7 @@ function UsersWithRole({
             />
           )}
           {list.length === 0 ? (
-            <p className="text-sm text-fg-muted">No users have this permission.</p>
+            <p className="text-sm text-fg-muted">No people have this permission.</p>
           ) : (
             <ul className="flex flex-col gap-0.5">
               {list.map((item) => {
@@ -908,12 +969,15 @@ function UsersWithRole({
     );
   }
 
-  const list = memberships.filter((item) => item.roleId === roleId);
-  const byProject = activeProjects().map((project) => ({
+  const list = memberships.filter((item) => item.roleId === roleId && !isApiUser(item.personId));
+  const byProject = [
+    ...activeProjects(),
+    ...sessionProjects.filter((project) => !project.is_template && !isProjectArchived(project.id)),
+  ].map((project) => ({
     project,
     people: list.filter((item) => item.projectId === project.id),
   }));
-  const heading = `Users with Project ${role.name} permission`;
+  const heading = `People with Project ${role.name} permission`;
   const alternatives = roles.filter((item) => item.id !== roleId);
 
   return (
@@ -925,7 +989,9 @@ function UsersWithRole({
         {byProject.map((group) => {
           const onProject = memberships.filter((item) => item.projectId === group.project.id);
           const available = people.filter(
-            (person) => !onProject.some((item) => item.personId === person.id && item.roleId === roleId),
+            (person) =>
+              person.person_type !== 'api_user' &&
+              !onProject.some((item) => item.personId === person.id && item.roleId === roleId),
           );
           return (
             <div key={group.project.id} className="mb-3">
@@ -934,17 +1000,17 @@ function UsersWithRole({
                 <button
                   type="button"
                   className="text-sm text-accent hover:underline"
-                  title={`Add a user to ${group.project.name} with this permission`}
+                  title={`Add a person to ${group.project.name} with this permission`}
                   onClick={() => setAddingFor(group.project.id)}
                 >
-                  + Add user
+                  + Add person
                 </button>
               </div>
               {addingFor === group.project.id && (
                 <div className="px-2">
                   <PersonAutocomplete
                     candidates={available}
-                    label={`Find a user to add to ${group.project.name}`}
+                    label={`Find a person to add to ${group.project.name}`}
                     companyPermissionOf={companyPermissionOf}
                     projectPermissionOf={(personId) => projectPermissionOf(personId, group.project.id)}
                     onCancel={() => setAddingFor(null)}
@@ -961,7 +1027,7 @@ function UsersWithRole({
                 </div>
               )}
               {group.people.length === 0 ? (
-                <p className="px-2 text-sm text-fg-muted">No users with this permission.</p>
+                <p className="px-2 text-sm text-fg-muted">No people with this permission.</p>
               ) : (
                 <ul className="flex flex-col gap-0.5">
                   {group.people.map((item) => {
@@ -1215,11 +1281,11 @@ function RolesTab({
               type="button"
               className="flex w-full items-center justify-center gap-1 rounded-md border border-line-strong text-sm hover:bg-row-hover"
               style={height}
-              title="Create a new permission"
+              title={scope === 'company' ? 'Create a new company permission' : 'Create a new project permission'}
               onClick={() => setCreating(true)}
             >
               <Icon name="plus" />
-              New permission
+              {scope === 'company' ? 'New company permission' : 'New project permission'}
             </button>
           </div>
         </div>
@@ -1251,7 +1317,7 @@ function RolesTab({
           onDoubleClick={() => panes.setSplits({ left: panes.splits.left, mid: panes.defaults.mid })}
         />
       </div>
-      <aside className="relative min-h-0 min-w-0 overflow-hidden" aria-label="Users with this permission">
+      <aside className="relative min-h-0 min-w-0 overflow-hidden" aria-label="People with this permission">
         <div className="absolute inset-0">
           {selected && (
             <UsersWithRole
@@ -1294,44 +1360,45 @@ function UsersTab({
   setProjectRoles,
   setCompanyRoles,
   onOpenPerson,
+  apiUsers = false,
 }: {
   projectRoles: RoleDraft[];
   companyRoles: RoleDraft[];
-  memberships: typeof MEMBERSHIPS;
-  setMemberships: (next: typeof MEMBERSHIPS | ((prev: typeof MEMBERSHIPS) => typeof MEMBERSHIPS)) => void;
-  companyAssignments: typeof COMPANY_ASSIGNMENTS;
-  setCompanyAssignments: (next: typeof COMPANY_ASSIGNMENTS | ((prev: typeof COMPANY_ASSIGNMENTS) => typeof COMPANY_ASSIGNMENTS)) => void;
+  memberships: Membership[];
+  setMemberships: (next: Membership[] | ((prev: Membership[]) => Membership[])) => void;
+  companyAssignments: CompanyAssignment[];
+  setCompanyAssignments: (next: CompanyAssignment[] | ((prev: CompanyAssignment[]) => CompanyAssignment[])) => void;
   setProjectRoles: (next: RoleDraft[] | ((prev: RoleDraft[]) => RoleDraft[])) => void;
   setCompanyRoles: (next: RoleDraft[] | ((prev: RoleDraft[]) => RoleDraft[])) => void;
   onOpenPerson: (view: PersonViewContext) => void;
+  apiUsers?: boolean;
 }) {
+  const pool = people.filter((person) => (apiUsers ? person.person_type === 'api_user' : person.person_type !== 'api_user'));
   const [query, setQuery] = useState('');
-  const [selectedPersonId, setSelectedPersonId] = useState(people[0]?.id ?? '');
+  const [selectedPersonId, setSelectedPersonId] = useState(pool[0]?.id ?? '');
   const [inspectedRoleId, setInspectedRoleId] = useState<string | null>(null);
 
   const openFromUsers = (personId: string) => {
-    const peerIds = people.map((person) => person.id);
+    const peerIds = pool.map((person) => person.id);
     onOpenPerson({
       personId,
       peerIds,
       peerIndex: Math.max(0, peerIds.indexOf(personId)),
-      tab: 'users',
+      tab: apiUsers ? 'apiUsers' : 'people',
     });
   };
   const panes = useThreePaneSplits({ left: 0.22, mid: 0.38 });
 
   const q = query.trim().toLowerCase();
-  const groups = useMemo(() => {
-    return activeProjects()
-      .map((project) => {
-        const members = project.memberIds
-          .map((id) => people.find((person) => person.id === id))
-          .filter((person): person is (typeof people)[number] => !!person)
-          .filter((person) => !q || person.name.toLowerCase().includes(q) || person.email.toLowerCase().includes(q));
-        return { project, members };
-      })
-      .filter((group) => group.members.length > 0);
-  }, [q]);
+  const sessionProjects = useSessionProjects();
+  const listedPeople = useMemo(() => {
+    return pool.filter((person) => !q || person.name.toLowerCase().includes(q) || person.email.toLowerCase().includes(q));
+  }, [q, pool]);
+  const listedProjects = [
+    ...activeProjects(),
+    ...sessionProjects.filter((project) => !project.is_template && !isProjectArchived(project.id)),
+  ];
+  const listedProjectName = (id: string) => listedProjects.find((project) => project.id === id)?.name ?? projectName(id);
 
   const person = people.find((item) => item.id === selectedPersonId);
   const personMemberships = memberships.filter((item) => item.personId === selectedPersonId);
@@ -1343,61 +1410,56 @@ function UsersTab({
 
   return (
     <div ref={panes.rowRef} className="grid min-h-0 flex-1 overflow-hidden" style={panes.gridStyle}>
-      <aside className="relative min-h-0 border-r border-line" aria-label="Users">
+      <aside className="relative min-h-0 border-r border-line" aria-label={apiUsers ? 'API Users' : 'People'}>
         <div className="absolute inset-0 flex flex-col">
           <div className="border-b border-line p-2">
             <label className="block">
-              <span className="sr-only">Search users</span>
+              <span className="sr-only">{apiUsers ? 'Search API Users' : 'Search people'}</span>
               <input
                 className={`${control} w-full`}
                 style={height}
                 value={query}
-                placeholder="Search users…"
-                aria-label="Search users"
-                title="Search users by name or email"
+                placeholder={apiUsers ? 'Search API Users…' : 'Search people…'}
+                aria-label={apiUsers ? 'Search API Users' : 'Search people'}
+                title={apiUsers ? 'Search API Users by name or email' : 'Search people by name or email'}
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
           </div>
           <div className="min-h-0 flex-1 overflow-auto p-2">
-            {groups.map((group) => (
-              <div key={group.project.id} className="mb-3">
-                <h4 className="mb-1 px-2 text-xs font-medium text-fg-muted">{group.project.name}</h4>
-                <ul className="flex flex-col gap-0.5">
-                  {group.members.map((member) => {
-                    const on = member.id === selectedPersonId;
-                    return (
-                      <li key={`${group.project.id}-${member.id}`}>
-                        <div
-                          className={`flex items-center rounded-md px-2 py-1.5 text-sm ${on ? 'bg-row-selected' : 'hover:bg-row-hover'}`}
-                        >
-                          <PersonLink
-                            personId={member.id}
-                            className="min-w-0 flex-1 text-sm font-normal"
-                            onOpen={(id) => {
-                              setSelectedPersonId(id);
-                              setInspectedRoleId(null);
-                              openFromUsers(id);
-                            }}
-                          />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
+            <ul className="flex flex-col gap-0.5">
+              {listedPeople.map((member) => {
+                const on = member.id === selectedPersonId;
+                return (
+                  <li key={member.id}>
+                    <div
+                      className={`flex items-center rounded-md px-2 py-1.5 text-sm ${on ? 'bg-row-selected' : 'hover:bg-row-hover'}`}
+                    >
+                      <PersonLink
+                        personId={member.id}
+                        className="min-w-0 flex-1 text-sm font-normal"
+                        onOpen={(id) => {
+                          setSelectedPersonId(id);
+                          setInspectedRoleId(null);
+                          openFromUsers(id);
+                        }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         </div>
         <PaneResizeHandle
-          label="Resize the user list"
-          title="Drag to resize the user list, double-click to reset"
+          label="Resize the people list"
+          title="Drag to resize the people list, double-click to reset"
           onPointerDown={(event) => panes.startResize('left', event)}
           onDoubleClick={() => panes.setSplits({ left: panes.defaults.left, mid: panes.splits.mid })}
         />
       </aside>
 
-      <div className="relative min-h-0 border-r border-line" aria-label="User permissions">
+      <div className="relative min-h-0 border-r border-line" aria-label="Person permissions">
         <div className="absolute inset-0 flex min-h-0 flex-col gap-4 overflow-auto p-4">
           {person ? (
             <>
@@ -1455,12 +1517,12 @@ function UsersTab({
                       key={`${item.projectId}-${item.personId}`}
                       className="flex flex-wrap items-center gap-2 rounded-md border border-line px-2 py-2"
                     >
-                      <span className="min-w-[8rem] flex-1 text-sm">{projectName(item.projectId)}</span>
+                      <span className="min-w-[8rem] flex-1 text-sm">{listedProjectName(item.projectId)}</span>
                       <select
                         className={control}
                         style={height}
-                        aria-label={`Permission on ${projectName(item.projectId)}`}
-                        title={`Permission on ${projectName(item.projectId)}. One permission per project.`}
+                        aria-label={`Permission on ${listedProjectName(item.projectId)}`}
+                        title={`Permission on ${listedProjectName(item.projectId)}. One permission per project.`}
                         value={item.roleId}
                         onChange={(event) => {
                           const roleId = event.target.value;
@@ -1494,12 +1556,12 @@ function UsersTab({
               </section>
             </>
           ) : (
-            <p className="text-sm text-fg-muted">Select a user.</p>
+            <p className="text-sm text-fg-muted">Select a person.</p>
           )}
         </div>
         <PaneResizeHandle
-          label="Resize user permissions"
-          title="Drag to resize user permissions, double-click to reset"
+          label="Resize person permissions"
+          title="Drag to resize person permissions, double-click to reset"
           onPointerDown={(event) => panes.startResize('mid', event)}
           onDoubleClick={() => panes.setSplits({ left: panes.splits.left, mid: panes.defaults.mid })}
         />
@@ -1521,7 +1583,7 @@ function UsersTab({
             />
           ) : (
             <p className="p-4 text-sm text-fg-muted">
-              Select View permission to see and edit it here. Changes affect every user with that permission.
+              Select View permission to see and edit it here. Changes affect every person with that permission.
             </p>
           )}
         </div>
@@ -1530,13 +1592,13 @@ function UsersTab({
   );
 }
 
-/** Permissions admin: Project permissions, Company permissions, and Users. */
-export function RoleEditor() {
+/** Permissions admin: Project permissions, Company permissions, and People. */
+export function RoleEditor({ fill = false }: { fill?: boolean }) {
   const [tab, setTab] = useState<TopTab>('project');
   const [projectRoles, setProjectRoles] = useProjectRoles();
-  const [companyRoles, setCompanyRoles] = useState(() => structuredClone(COMPANY_ROLES));
-  const [memberships, setMemberships] = useState(() => [...MEMBERSHIPS]);
-  const [companyAssignments, setCompanyAssignments] = useState(() => [...COMPANY_ASSIGNMENTS]);
+  const [companyRoles, setCompanyRoles] = useCompanyRoles();
+  const [memberships, setMemberships] = useMemberships();
+  const [companyAssignments, setCompanyAssignments] = useCompanyAssignments();
   const [viewing, setViewing] = useState<PersonViewContext | null>(null);
   const [resumeRoleId, setResumeRoleId] = useState<string | undefined>();
 
@@ -1545,7 +1607,7 @@ export function RoleEditor() {
   if (viewing) {
     const person = people.find((item) => item.id === viewing.personId);
     const tabLabel =
-      viewing.tab === 'project' ? 'Project permissions' : viewing.tab === 'company' ? 'Company permissions' : 'Users';
+      viewing.tab === 'project' ? 'Project permissions' : viewing.tab === 'company' ? 'Company permissions' : viewing.tab === 'apiUsers' ? 'API Users' : 'People';
     const breadcrumbs = [
       {
         label: 'Permissions',
@@ -1582,11 +1644,11 @@ export function RoleEditor() {
 
     return (
       <div
-        className="flex h-[40rem] flex-col overflow-hidden rounded-lg border border-line-strong bg-surface-raised text-fg"
+        className={`flex flex-col overflow-hidden bg-surface-raised text-fg ${fill ? 'min-h-0 flex-1' : 'h-[40rem] rounded-lg border border-line-strong'}`}
         role="region"
         aria-label="Permissions"
       >
-        <UserDetail
+        <PersonDetail
           personId={viewing.personId}
           breadcrumbs={breadcrumbs}
           peerIds={viewing.peerIds}
@@ -1604,7 +1666,7 @@ export function RoleEditor() {
 
   return (
     <div
-      className="flex h-[40rem] flex-col overflow-hidden rounded-lg border border-line-strong bg-surface-raised text-fg"
+      className={`flex flex-col overflow-hidden bg-surface-raised text-fg ${fill ? 'min-h-0 flex-1' : 'h-[40rem] rounded-lg border border-line-strong'}`}
       role="region"
       aria-label="Permissions"
     >
@@ -1621,10 +1683,11 @@ export function RoleEditor() {
               [
                 'company',
                 'Company permissions',
-                'building-2',
+                'building',
                 'Permissions that apply at company level. One company permission per person.',
               ],
-              ['users', 'Users', 'users', 'Users and the permissions they hold. Search and switch permissions here.'],
+              ['people', 'People', tableIcon('Person'), 'People and the permissions they hold. Search and switch permissions here.'],
+              ['apiUsers', 'API Users', 'key', 'API Users and the Permission roles they hold. Same Permission roles as People.'],
             ] as const
           ).map(([id, label, icon, about]) => (
             <button
@@ -1646,7 +1709,7 @@ export function RoleEditor() {
           className={filePanel}
           role="tabpanel"
           aria-label={
-            tab === 'project' ? 'Project permissions' : tab === 'company' ? 'Company permissions' : 'Users'
+            tab === 'project' ? 'Project permissions' : tab === 'company' ? 'Company permissions' : tab === 'apiUsers' ? 'API Users' : 'People'
           }
         >
           {tab === 'project' && (
@@ -1679,8 +1742,22 @@ export function RoleEditor() {
               initialSelectedId={resumeRoleId}
             />
           )}
-          {tab === 'users' && (
+          {tab === 'people' && (
             <UsersTab
+              projectRoles={projectRoles}
+              companyRoles={companyRoles}
+              memberships={memberships}
+              setMemberships={setMemberships}
+              companyAssignments={companyAssignments}
+              setCompanyAssignments={setCompanyAssignments}
+              setProjectRoles={setProjectRoles}
+              setCompanyRoles={setCompanyRoles}
+              onOpenPerson={setViewing}
+            />
+          )}
+          {tab === 'apiUsers' && (
+            <UsersTab
+              apiUsers
               projectRoles={projectRoles}
               companyRoles={companyRoles}
               memberships={memberships}

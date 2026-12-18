@@ -11,15 +11,16 @@ const LABELS: Record<FieldType, string> = {
   list: 'List',
   status: 'Status',
   query: 'Query',
-  entity: 'Link',
-  'multi-entity': 'Multiple links',
-  user: 'User',
+  link: 'Link',
+  multi_link: 'Multiple links',
+  person: 'Person',
   media: 'Media',
   url: 'Web link',
   color: 'Color',
   calculated: 'Calculated',
   summary: 'Summary',
   todos: 'To do',
+  icon: 'Icon',
 };
 
 /** The type named beside a field in every field menu. */

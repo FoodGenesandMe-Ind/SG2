@@ -1,7 +1,6 @@
 import {
   choiceLabel,
   choiceOptions as fieldChoices,
-  projects,
   sequences,
   type EffectiveField,
   type Filter,
@@ -13,7 +12,14 @@ import { isQueryToken } from './filterMatch';
 import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
 import { relatedField } from './relatedFields';
+import { recordsOf } from './records';
+import { recycledProjectIds } from './recycleStore';
 import { useState } from 'react';
+
+function liveProjects() {
+  const deleted = new Set(recycledProjectIds());
+  return recordsOf('Project').filter((item) => !item.is_template && !item.archived_at && !deleted.has(item.id));
+}
 
 const height = { height: 'var(--sgp-row-compact)' };
 export const filterControl = 'min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent disabled:cursor-default disabled:opacity-60';
@@ -34,14 +40,14 @@ export function filterOpLabel(op: FilterOp) {
 
 function resolveField(fields: EffectiveField[], code: string, projectId: string | null): EffectiveField | undefined {
   if (code.includes('.')) return relatedField(code, fields, projectId);
-  return fields.find((field) => field.code === code);
+  return fields.find((field) => field.api_name === code);
 }
 
 export function defaultFilterValue(field: EffectiveField | undefined, projectId: string | null): Filter['value'] {
   if (!field) return '';
-  if (field.code === 'projectId') return projectId ?? projects.find((item) => !item.isTemplate && !item.archivedAt)?.id ?? '';
-  if (field.code === 'sequenceId' || field.related?.field === 'sequenceId') {
-    const list = sequences.filter((item) => !projectId || item.projectId === projectId);
+  if (field.api_name === 'project') return projectId ?? liveProjects()[0]?.id ?? '';
+  if (field.api_name === 'sequence' || field.related?.field === 'sequence') {
+    const list = sequences.filter((item) => !projectId || item.project === projectId);
     return list[0]?.id ?? '';
   }
   if (field.type === 'status' || field.type === 'list') return fieldChoices(field)[0]?.code ?? '';
@@ -93,7 +99,7 @@ export function FilterGroupsEditor({
   const opKey = (groupId: string, index: number) => `${groupId}:${index}`;
   const blankFilter = (): Filter => ({ field: '', op: 'is' });
   const roots = [
-    ...(fields.some((field) => field.code === 'id') ? [] : [{ code: 'id', label: 'Id', type: 'text' as const, hidden: false }]),
+    ...(fields.some((field) => field.api_name === 'id') ? [] : [{ api_name: 'id', label: 'Id', type: 'text' as const, hidden: false }]),
     ...fields.filter((field) => !field.related),
   ];
   const setGroups = (next: FilterGroup[]) => onChange({ groupMatch: match, groups: next });
@@ -129,7 +135,7 @@ export function FilterGroupsEditor({
           title={match === 'all' ? 'Add a filter group. With Match all, a record must match every group.' : 'Add a filter group. With Match any, a record must match at least one group.'}
           onClick={() => {
             const field = roots[0];
-            setGroups([...groups, { id: newGroupId(), match: 'all', filters: guided ? [blankFilter()] : field ? [{ field: field.code, op: 'is', value: defaultFilterValue(field, projectId) }] : [] }]);
+            setGroups([...groups, { id: newGroupId(), match: 'all', filters: guided ? [blankFilter()] : field ? [{ field: field.api_name, op: 'is', value: defaultFilterValue(field, projectId) }] : [] }]);
           }}
         >
           <Icon name="plus" size={14} />
@@ -171,7 +177,7 @@ export function FilterGroupsEditor({
                 onClick={() => {
                   const first = roots[0];
                   if (!guided && !first) return;
-                  const next = guided || !first ? blankFilter() : { field: first.code, op: 'is' as const, value: defaultFilterValue(first, projectId) };
+                  const next = guided || !first ? blankFilter() : { field: first.api_name, op: 'is' as const, value: defaultFilterValue(first, projectId) };
                   patchGroup(groupIndex, { filters: [...group.filters, next] });
                 }}
               >
@@ -268,7 +274,7 @@ export function FilterGroupsEditor({
                         pending={guided && filter.value === undefined}
                         onChange={(value) => {
                           if (isQueryToken(value) && value.field) setFilter(groupIndex, filterIndex, { value, op: 'in' });
-                          else if (isQueryToken(value)) setFilter(groupIndex, filterIndex, { value, op: field?.type === 'multi-entity' ? 'in' : 'is' });
+                          else if (isQueryToken(value)) setFilter(groupIndex, filterIndex, { value, op: field?.type === 'multi_link' ? 'in' : 'is' });
                           else setFilter(groupIndex, filterIndex, { value });
                         }}
                       />
@@ -321,11 +327,11 @@ function FilterValue({
 }) {
   const title = `Value for ${label}`;
   const multi = filter.op === 'in' || filter.op === 'not_in';
-  const linkish = field?.type === 'entity' || field?.type === 'user' || field?.type === 'multi-entity' || field?.code === 'id';
+  const linkish = field?.type === 'link' || field?.type === 'person' || field?.type === 'multi_link' || field?.api_name === 'id';
   if (thisRecord && linkish) {
     const token = isQueryToken(filter.value) ? filter.value : undefined;
     const tokenKey = pending ? '__unset' : token ? (token.field ? `field:${token.field}` : 'this') : '';
-    const links = field?.code === 'id' ? thisRecord.fields.filter((item) => (item.type === 'entity' || item.type === 'multi-entity' || item.type === 'user') && !item.related) : [];
+    const links = field?.api_name === 'id' ? thisRecord.fields.filter((item) => (item.type === 'link' || item.type === 'multi_link' || item.type === 'person') && !item.related) : [];
     return (
       <span className="flex min-w-0 flex-wrap items-center gap-1">
         <select
@@ -347,7 +353,7 @@ function FilterValue({
           <option value="">A value</option>
           <option value="this">This {thisRecord.label}</option>
           {links.map((item) => (
-            <option key={item.code} value={`field:${item.code}`}>
+            <option key={item.api_name} value={`field:${item.api_name}`}>
               This {thisRecord.label}&apos;s {item.label}
             </option>
           ))}
@@ -380,26 +386,26 @@ function ScalarValue({
   pending?: boolean;
   onChange: (value: Filter['value']) => void;
 }) {
-  const leafCode = field?.related?.field || field?.code;
-  if (leafCode === 'projectId') {
-    const list = projects.filter((item) => !item.isTemplate && !item.archivedAt);
+  const leafCode = field?.related?.field || field?.api_name;
+  if (leafCode === 'project') {
+    const list = liveProjects();
     return (
       <select className={`${filterControl} w-[14rem]`} style={height} value={typeof filter.value === 'string' ? filter.value : ''} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(multi ? [event.target.value] : event.target.value)}>
         {list.map((item) => (
           <option key={item.id} value={item.id}>
-            {item.name}
+            {String(item.name ?? item.id)}
           </option>
         ))}
       </select>
     );
   }
-  if (leafCode === 'sequenceId') {
-    const list = sequences.filter((item) => !projectId || item.projectId === projectId);
+  if (leafCode === 'sequence') {
+    const list = sequences.filter((item) => !projectId || item.project === projectId);
     return (
       <select className={`${filterControl} w-[14rem]`} style={height} value={typeof filter.value === 'string' ? filter.value : ''} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(multi ? [event.target.value] : event.target.value)}>
         {list.map((item) => (
           <option key={item.id} value={item.id}>
-            {item.code} — {item.name}
+            {item.name} — {item.full_name}
           </option>
         ))}
       </select>

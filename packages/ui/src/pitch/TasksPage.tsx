@@ -15,7 +15,8 @@ import {
   type TablePage,
   type Task,
 } from '@sgp/mock-data';
-import { useContext, useRef, useState, type MouseEvent } from 'react';
+import { useContext, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { PAGE_SIZE, RecordPager } from './recordPages';
 import { groupByLevels, idsAtDepth, type DataGroup, type GroupBucket } from './grouping';
 import { nextSort } from './columns';
 import type { Direction } from './directions';
@@ -25,6 +26,7 @@ import { Avatar, personName } from './people';
 import { relatedField, withRelatedValues } from './relatedFields';
 import type { AnyRecord } from './records';
 import { EditableCell, RecordCell, RecordNameLink, useInlineEdit } from './TableGrid';
+import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { useRecordNav } from './recordNav';
 import { ChoicePill } from './StatusPill';
 import { ProjectFieldsContext } from './projectFields';
@@ -35,14 +37,14 @@ export const TASKS_PAGE_ID = 'pg-lmp-tasks';
 
 export function getTasksPage() {
   const page = pages.find((p): p is TablePage => p.id === TASKS_PAGE_ID && p.type === 'table')!;
-  const projectId = flattenFilters(page.query).find((f) => f.field === 'projectId')!.value as string;
-  return { page, projectTasks: tasks.filter((t) => t.projectId === projectId) };
+  const projectId = flattenFilters(page.query).find((f) => f.field === 'project')!.value as string;
+  return { page, projectTasks: tasks.filter((t) => t.project === projectId) };
 }
 
-export function entityCode(task: Task) {
-  return task.entityType === 'Shot'
-    ? shots.find((s) => s.id === task.entityId)?.code ?? task.entityId
-    : assets.find((a) => a.id === task.entityId)?.code ?? task.entityId;
+export function linkName(task: Task) {
+  return task.link_table === 'Shot'
+    ? shots.find((s) => s.id === task.link)?.name ?? task.link
+    : assets.find((a) => a.id === task.link)?.code ?? task.link;
 }
 
 export function openTodos(task: Task) {
@@ -72,8 +74,8 @@ interface TaskGroup {
 }
 
 function span(list: Task[]) {
-  const starts = list.map((t) => t.startDate).sort();
-  const ends = list.map((t) => t.dueDate).sort();
+  const starts = list.map((t) => t.start_date).sort();
+  const ends = list.map((t) => t.due_date).sort();
   return { start: starts[0], end: ends[ends.length - 1] };
 }
 
@@ -86,7 +88,7 @@ function GroupLabel({
   expanded: boolean;
   onToggle: (event: MouseEvent) => void;
 }) {
-  const topLevel = group.tasks.filter((t) => !t.parentTaskId).length;
+  const topLevel = group.tasks.filter((t) => !t.parent_task).length;
   return (
     <span className="flex min-w-0 items-center gap-2" style={{ paddingLeft: `${group.depth * 0.875}rem` }}>
       <button
@@ -135,13 +137,13 @@ function useCollapsed(initial: string[]) {
 function ordered(list: Task[], sort: GroupLevel[] = [], fields?: EffectiveField[]) {
   const sorted = sort.length ? [...list].sort((a, b) => compareTasks(a, b, sort, fields)) : list;
   return sorted
-    .filter((t) => !t.parentTaskId)
-    .flatMap((t) => [t, ...sorted.filter((s) => s.parentTaskId === t.id)]);
+    .filter((t) => !t.parent_task)
+    .flatMap((t) => [t, ...sorted.filter((s) => s.parent_task === t.id)]);
 }
 
 function taskSortKey(task: Task, field: string, fields?: EffectiveField[]): string | number {
   if (field === 'todos') return openTodos(task);
-  if (field === 'bidDays' || field === 'loggedDays') return task[field] ?? 0;
+  if (field === 'bid_days' || field === 'logged_days') return task[field] ?? 0;
   if (field === 'name') return task.name.toLowerCase();
   return taskBucket(task, field, 'long', fields).sort;
 }
@@ -166,16 +168,16 @@ export const TASK_LABEL_OPTIONS: GanttLabelOption[] = [
 
 /** Every gantt in SGPipeline is a gantt of tasks; only the grouping changes. `fields`: the Task fields of the task's project, when the caller has them. */
 export function taskBucket(task: Task, field: string, statusDisplay: StatusDisplay, fields?: EffectiveField[]): GroupBucket {
-  if (field === 'entityId') {
-    const label = entityCode(task);
-    return { key: task.entityId || 'none', label, detail: '', sort: label };
+  if (field === 'link') {
+    const label = linkName(task);
+    return { key: task.link || 'none', label, detail: '', sort: label };
   }
-  if (field === 'assigneeId') {
-    const label = personName(task.assigneeId);
-    return { key: task.assigneeId || 'none', label, detail: '', sort: label };
+  if (field === 'assigned_to') {
+    const label = personName(task.assigned_to);
+    return { key: task.assigned_to || 'none', label, detail: '', sort: label };
   }
-  const all = fields ?? resolveTableConfig('Task', task.projectId)?.fields;
-  const def = all?.find((item) => item.code === field);
+  const all = fields ?? resolveTableConfig('Task', task.project)?.fields;
+  const def = all?.find((item) => item.api_name === field);
   // A calculated field has no stored value; its formula gives it one.
   const raw = def?.type === 'calculated' ? calculateField(def, task as unknown as Record<string, unknown>, all) : task[field as keyof Task];
   if (raw == null || raw === '') return { key: 'none', label: 'None', detail: '', sort: '\uffff' };
@@ -191,20 +193,20 @@ export function taskBucket(task: Task, field: string, statusDisplay: StatusDispl
 }
 
 /** Task columns to the left of the chart when a page has not chosen its own. */
-export const DEFAULT_GANTT_COLUMNS = ['name', 'assigneeId', 'status', 'todos'];
+export const DEFAULT_GANTT_COLUMNS = ['name', 'assigned_to', 'status', 'todos'];
 
-const GANTT_WIDTH: Record<string, string> = { name: '12rem', assigneeId: '4.5rem', todos: '7rem', startDate: '6.5rem', dueDate: '6.5rem', bidDays: '4rem', loggedDays: '4.5rem' };
-const GANTT_LABEL: Record<string, string> = { assigneeId: 'Assigned' };
+const GANTT_WIDTH: Record<string, string> = { name: '12rem', assigned_to: '4.5rem', todos: '7rem', start_date: '6.5rem', due_date: '6.5rem', bid_days: '4rem', logged_days: '4.5rem' };
+const GANTT_LABEL: Record<string, string> = { assigned_to: 'Assigned' };
 
 /** Any Task field as plain text, for a gantt column. */
 function taskFieldText(task: Task, code: string, statusDisplay: StatusDisplay, fields: EffectiveField[]): string {
-  const def = fields.find((field) => field.code === code);
+  const def = fields.find((field) => field.api_name === code);
   if (def?.type === 'calculated') return cellText(def, task as unknown as AnyRecord, statusDisplay, fields);
   const raw = task[code as keyof Task];
-  if (code === 'bidDays' || code === 'loggedDays') return typeof raw === 'number' ? `${raw}d` : '';
-  if (code === 'parentTaskId') return tasks.find((item) => item.id === task.parentTaskId)?.name ?? '';
-  if (code === 'dependencies') return (task.dependencies ?? []).map((dep) => tasks.find((item) => item.id === dep.predecessorId)?.name ?? dep.predecessorId).join(', ');
-  if (code === 'projectId') return projects.find((project) => project.id === task.projectId)?.name ?? '';
+  if (code === 'bid_days' || code === 'logged_days') return typeof raw === 'number' ? `${raw}d` : '';
+  if (code === 'parent_task') return tasks.find((item) => item.id === task.parent_task)?.name ?? '';
+  if (code === 'depends_on') return (task.depends_on ?? []).map((dep) => tasks.find((item) => item.id === dep.predecessor)?.name ?? dep.predecessor).join(', ');
+  if (code === 'project') return projects.find((project) => project.id === task.project)?.name ?? '';
   if (raw == null || raw === '') return '';
   return taskBucket(task, code, statusDisplay, fields).label;
 }
@@ -230,10 +232,10 @@ export function TasksGantt({
   levels?: GroupLevel[];
   layout?: GanttLayout;
   onLayout?: (layout: GanttLayout) => void;
-  onColumnContextMenu?: (event: MouseEvent, column: { code: string; label: string }) => void;
+  onColumnContextMenu?: (event: MouseEvent, column: { api_name: string; label: string }) => void;
   /** The eye after the last task column: opens Page > Configure > Display for the Gantt view. */
   onAddFields?: () => void;
-  /** The Task fields of this project, with the session's schema edits. Absent: read from the project's fields. */
+  /** The Task fields, with the session's schema edits. Absent: read from the Company fields. */
   fields?: EffectiveField[];
   /** Saves one task's edited values. Absent for viewers who can only read tasks. */
   onEditTask?: (taskId: string, patch: Partial<AnyRecord>) => void;
@@ -244,45 +246,56 @@ export function TasksGantt({
   const fieldsOf = useContext(ProjectFieldsContext);
   const nav = useRecordNav();
 
-  const projectId = source[0]?.projectId ?? null;
+  const projectId = source[0]?.project ?? null;
   const taskFields = fields ?? fieldsOf('Task', projectId);
-  const statusField = taskFields.find((field) => field.code === 'status') ?? { type: 'status' as const };
+  const statusField = taskFields.find((field) => field.api_name === 'status') ?? { type: 'status' as const };
   const shownCodes = layout?.shown ?? DEFAULT_GANTT_COLUMNS;
   const hopFields = shownCodes.map((code) => relatedField(code, taskFields, projectId)).filter((field): field is EffectiveField => !!field);
   const rowsSource = source.map((task) => withRelatedValues(task, hopFields));
   const edit = useInlineEdit({ rootRef, shots: rowsSource as unknown as AnyRecord[], nameField: 'name', onEditRecord: onEditTask });
+  const linkRead = useContext(LinkReadContext);
+  const cannotRead = (id: string) => !!linkRead && !linkRead('Task', id);
   const columns: GanttColumn[] = shownCodes
-    .map((code) => taskFields.find((field) => field.code === code) ?? hopFields.find((field) => field.code === code))
+    .map((code) => taskFields.find((field) => field.api_name === code) ?? hopFields.find((field) => field.api_name === code))
     .filter((field): field is NonNullable<typeof field> => !!field)
     .map((field) => ({
-      key: field.code,
-      label: GANTT_LABEL[field.code] ?? field.label,
-      width: field.code === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : field.type === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : GANTT_WIDTH[field.code] ?? '8rem',
+      key: field.api_name,
+      label: GANTT_LABEL[field.api_name] ?? field.label,
+      width: field.api_name === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : field.type === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : GANTT_WIDTH[field.api_name] ?? '8rem',
     }));
 
   const itemRow = (task: Task): GanttRow => {
-    const sub = !!task.parentTaskId;
+    const sub = !!task.parent_task;
     return {
       id: task.id,
       kind: 'item',
       icon: 'square-check',
-      start: task.startDate,
-      end: task.dueDate,
+      start: task.start_date,
+      end: task.due_date,
       color: choiceOf(statusField, task.status)?.color,
-      fields: {
-        name: task.name,
-        assignee: personName(task.assigneeId),
-        status: choiceLabel(statusField, task.status),
-        dates: `${formatDate(task.startDate)} to ${formatDate(task.dueDate)}`,
-        bid: `${task.bidDays}d`,
-      },
-      dependsOn: task.dependencies?.map((d) => ({ rowId: d.predecessorId, type: d.type })),
+      fields: cannotRead(task.id)
+        ? { name: RESTRICTED_LINK, assignee: '', status: '', dates: '', bid: '' }
+        : {
+            name: task.name,
+            assignee: personName(task.assigned_to),
+            status: choiceLabel(statusField, task.status),
+            dates: `${formatDate(task.start_date)} to ${formatDate(task.due_date)}`,
+            bid: `${task.bid_days}d`,
+          },
+      dependsOn: task.depends_on?.map((d) => ({ rowId: d.predecessor, type: d.type })),
       notice: edit.lockedNotice(task.id, true),
       cells: columns.map((column) => {
+        if (cannotRead(task.id)) {
+          return column.key === 'name' ? (
+            <span key={column.key} className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+              {RESTRICTED_LINK}
+            </span>
+          ) : null;
+        }
         const record = task as unknown as AnyRecord;
-        const hop = hopFields.find((field) => field.code === column.key);
+        const hop = hopFields.find((field) => field.api_name === column.key);
         if (hop) return <RecordCell key={column.key} field={hop} shot={record} nameField="name" direction={direction} statusDisplay={statusDisplay} />;
-        const def = taskFields.find((field) => field.code === column.key)!;
+        const def = taskFields.find((field) => field.api_name === column.key)!;
         let value;
         if (column.key === 'name') {
           value = (
@@ -295,7 +308,7 @@ export function TasksGantt({
               )}
             </span>
           );
-        } else if (column.key === 'assigneeId') value = <Avatar personId={task.assigneeId} />;
+        } else if (column.key === 'assigned_to') value = <Avatar personId={task.assigned_to} />;
         else if (column.key === 'todos') value = <TodoSummary task={task} />;
         else if (def.type === 'list' || def.type === 'status') {
           value = <ChoicePill field={def} code={String(task[column.key as keyof Task] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
@@ -309,13 +322,49 @@ export function TasksGantt({
     };
   };
 
+  const [page, setPage] = useState(0);
+  const displayTasks: Task[] = [];
+  const tree = levels.length ? groupByLevels(rowsSource, levels, (task, field) => taskBucket(task, field, statusDisplay, taskFields)) : [];
+  const collect = (list: DataGroup<Task>[]) => {
+    for (const group of list) {
+      if (group.children.length) collect(group.children);
+      else displayTasks.push(...ordered(group.rows, layout?.sort, taskFields));
+    }
+  };
+  if (levels.length) collect(tree);
+  else displayTasks.push(...ordered(rowsSource, layout?.sort, taskFields));
+  const taskIds = new Set(displayTasks.map((task) => task.id));
+  const units = displayTasks
+    .filter((task) => !(task.parent_task && taskIds.has(task.parent_task)))
+    .map((task) => [task, ...displayTasks.filter((item) => item.parent_task === task.id)]);
+  const pages: Task[][] = [];
+  let bucket: Task[] = [];
+  for (const unit of units) {
+    if (bucket.length && bucket.length + unit.length > PAGE_SIZE) {
+      pages.push(bucket);
+      bucket = [];
+    }
+    bucket.push(...unit);
+  }
+  if (bucket.length || pages.length === 0) pages.push(bucket);
+  const pageCount = Math.max(1, pages.length);
+  const safePage = Math.min(page, pageCount - 1);
+  const pageIds = new Set((pages[safePage] ?? []).map((task) => task.id));
+  const taskKey = displayTasks.map((task) => task.id).join(',');
+  useEffect(() => {
+    setPage(0);
+  }, [taskKey, levels]);
+  const onThisPage = (list: Task[]) => (pageCount > 1 ? list.filter((task) => pageIds.has(task.id)) : list);
+  const groupOnPage = (group: DataGroup<Task>): boolean =>
+    pageCount === 1 || group.rows.some((task) => pageIds.has(task.id)) || group.children.some(groupOnPage);
+
   const rows: GanttRow[] = [];
   if (levels.length === 0) {
-    rows.push(...ordered(rowsSource, layout?.sort, taskFields).map(itemRow));
+    rows.push(...onThisPage(ordered(rowsSource, layout?.sort, taskFields)).map(itemRow));
   } else {
-    const tree = groupByLevels(rowsSource, levels, (task, field) => taskBucket(task, field, statusDisplay, taskFields));
     const walk = (list: DataGroup<Task>[]) => {
       for (const group of list) {
+        if (!groupOnPage(group)) continue;
         rows.push({
           id: group.id,
           kind: 'group',
@@ -331,14 +380,14 @@ export function TasksGantt({
         });
         if (collapsed.has(group.id)) continue;
         if (group.children.length) walk(group.children);
-        else rows.push(...ordered(group.rows, layout?.sort, taskFields).map(itemRow));
+        else rows.push(...onThisPage(ordered(group.rows, layout?.sort, taskFields)).map(itemRow));
       }
     };
     walk(tree);
   }
 
   return (
-    <div ref={rootRef} className="contents">
+    <div ref={rootRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <Gantt
       columns={columns}
       rows={rows}
@@ -352,10 +401,11 @@ export function TasksGantt({
       onAddFields={onAddFields}
       onColumnContextMenu={
         onColumnContextMenu
-          ? (event, column) => onColumnContextMenu(event, { code: column.key, label: column.label })
+          ? (event, column) => onColumnContextMenu(event, { api_name: column.key, label: column.label })
           : undefined
       }
       />
+      <RecordPager pageCount={pageCount} safePage={safePage} setPage={setPage} />
       {edit.toast}
     </div>
   );

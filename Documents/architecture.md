@@ -2,7 +2,7 @@
 
 Status: preliminary. This is a working document for brainstorming with agents and people. Every recommendation here is a starting position, not a decision. Decisions get recorded in the Decision log at the bottom.
 
-Companions: [product_master_plan.md](product_master_plan.md) (vision), [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [Business_model.md](Business_model.md), and root [roadmap.md](../roadmap.md) (executive master to-do).
+Companions: [product_master_plan.md](product_master_plan.md) (vision), [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [Business_model.md](Business_model.md), root [Product_roadmap.md](../Product_roadmap.md) (software build order), and [Business_roadmap.md](../Business_roadmap.md) (company / GTM).
 
 ## 1. Constraints that drive the architecture
 
@@ -17,7 +17,7 @@ From the master plan:
 5. **Huge files, latest-file truth.** Multi-gigabyte publishes, image sequences, caches. Fast "load the latest approved inputs for this shot."  File tracking/management: We need to gracefully help users manage / track their local files while using a hosted product.
 6. **Frame-accurate review.** Stop on a frame, draw, note, compare versions.  Support Open RV and simple html5 (or better) browser playback tools.
 7. **DCC integration.** Blender first, then Maya, Houdini, and others. Pipeline TDs write Python.
-8. **Permissions with hard rules.** Customizable permission sets, project membership, field-level visibility, sandbox privacy, and rules like "no self-approval" that the AI cannot get around either.
+8. **Permissions with hard rules.** Customizable Permission roles, project membership, field-level visibility, sandbox privacy, and rules like "no self-approval" that the AI cannot get around either.
 9. **AI everywhere, but optional and swappable.** Hosted models in the cloud, local models on-prem, and a company-level switch for "no data leaves the building."
 10. **Payments.** Work-for-hire payouts through the app with a small processing fee.
 11. **Design-driven.** UI comes from an approved component library (see section 11).
@@ -25,7 +25,7 @@ From the master plan:
 From the fundamentals:
 
 12. **A fixed hierarchy with flexible contents.** Company > Projects is fixed. System tables and client-created custom tables live at either level (section 4.1).
-13. **Layered configuration.** The same table (for example Shots) behaves differently per project: different status values, hidden fields, labels. Visibility resolves through the project's template, the project's own changes, and permissions (section 4.4). Templates work like git: every project is a branch that evolves freely, accepts template changes only one at a time when it wants them, and can contribute its changes back (section 4.9).
+13. **Layered configuration.** Every table is Company-owned. A project decides how its records are displayed: pages, views, columns, grouping, and sort. Field configuration, including labels, values, and new fields, is a Company permission (section 4.4). Visibility still resolves through the template, the project, and permissions. Templates work like git: every project is a branch that evolves freely, accepts template changes only one at a time when it wants them, and can contribute its changes back (section 4.9).
 14. **Pages are data.** Navigation is a tree of client-created Saved Pages and folders whose placement follows each page's query (section 5).
 15. **Calculated fields and conditional formatting** are part of the platform, not plug-ins (section 4.6).
 16. **The Event table records everything** and is a public integration surface that clients build business processes on (section 4.8).
@@ -37,6 +37,7 @@ From the fundamentals:
 flowchart LR
   subgraph clients [Clients]
     WebApp["Web app (React)"]
+    Mobile["Companion mobile app"]
     Desktop["Desktop agent (Tauri)"]
     DCC["DCC add-ons: Blender, Maya, Houdini"]
     Scripts["Client scripts and integrations (Python SDK, REST)"]
@@ -69,6 +70,8 @@ flowchart LR
   WebApp --> API
   WebApp --> Realtime
   WebApp --> Collab
+  Mobile --> API
+  Mobile --> Realtime
   Desktop --> API
   Desktop --> Obj
   DCC --> Desktop
@@ -92,13 +95,14 @@ flowchart LR
 
 Guiding idea: a small number of boring, self-hostable building blocks (Postgres, S3-compatible storage, containers, OIDC). Everything clever lives in our code, where it can run in both deployment modes.
 
-**One API for everyone.** The web app, desktop agent, DCC add-ons, AI assistant, and client scripts all use the same public API. There are no private endpoints for our own UI, so anything the UI can do, a client integration can do too, under the same permissions.
+**One API for everyone.** The web app, companion mobile app, desktop agent, DCC add-ons, AI assistant, and client scripts all use the same public API. There are no private endpoints for our own UI, so anything the UI can do, a client integration can do too, under the same permissions. Mobile detail: [mobile_plan.md](mobile_plan.md).
 
 ## 3. Preliminary tech stack
 
 | Layer                               | Preliminary pick                                                                                                                                                                                                        | Main alternative                                                              |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Web frontend                        | React + TypeScript, Vite single-page app                                                                                                                                                                                | Next.js                                                                       |
+| Companion mobile                    | Recommendation only (pending spike): Expo / React Native primary, Flutter secondary. See [mobile_plan.md](mobile_plan.md). Not a locked decision. Stack stays provisional while the product is still Storybook.          | Flutter                                                                       |
 | UI primitives                       | Radix primitives, Tailwind, design tokens as CSS variables (shadcn/ui as owned starting code)                                                                                                                           | Mantine, MUI                                                                  |
 | Component library                   | Storybook as the approved design library                                                                                                                                                                                | decided                                                                       |
 | Data grid (table pages)             | AG Grid or TanStack Table + TanStack Virtual (prototype both, then decide)                                                                                                                                              | Glide Data Grid                                                               |
@@ -158,10 +162,10 @@ This is the heart of SGPipeline and the part most worth getting right early.
 flowchart TD
   Company["Company (one per URL, not customizable)"]
   Company --> Events["Events (system)"]
-  Company --> Users["Users (system)"]
+  Company --> People["People (system)"]
   Company --> Permissions["Permissions (system)"]
   Company --> Templates["Templates (system)"]
-  Company --> CompanyAssets["Assets: company library (system)"]
+  Company --> Teams["Teams (system)"]
   Company --> CompanyCustom["Custom tables, e.g. Issues, Documentation"]
   Company --> Projects["Projects (system)"]
   Projects --> Shots["Shots (system)"]
@@ -171,36 +175,36 @@ flowchart TD
 ```
 
 - **Company** is the tenant. One company per URL, and the only table clients cannot customize. In architecture terms, a company is a site: its own Postgres schema (or its own database for larger customers).
-- **Every table has a scope:** company-level or project-level. Project-level tables carry a required project link. Company-level tables do not.
-- **System tables** (Projects, Users, Permissions, Templates, Events, Shots, Assets, Versions, and supporting tables such as Sequences, Tasks, Notes) ship with the product because built-in features depend on them. The review player depends on Versions, for example. Clients can relabel them, hide them per project, and add fields to them, but cannot delete them.
-- **Custom tables** are created by clients at either level and behave exactly like system tables in pages, permissions, formulas, events, and the API.
-- **Assets at both levels.** Decided: one Asset table where the project link is optional. Assets without a project form the company library (for example recurring characters), and project assets belong to one project. Shots in any project can link to library assets. This keeps one normalized table instead of two near-duplicates.
+- **Every table is Company-owned** (Position 7, decided 2026-12-15; see [project_based_only_or_allow_multi.md](project_based_only_or_allow_multi.md)). Company is not a project. A table is project-based when it has the system `project` field: each record belongs to one project, and that project's permissions govern the record. A table with no `project` field keeps its records under Company permissions. Records whose `project` is empty also stay under Company permissions.
+- **System tables** (Projects, People, Permissions, Templates, Events, Shots, Assets, Versions, and supporting tables such as Sequences, Tasks, Notes) ship with the product because built-in features depend on them. The review player depends on Versions, for example. Clients can relabel them and add fields to them with Company permission, and cannot delete them.
+- **Custom tables** are created with Company permission and behave exactly like system tables in pages, permissions, formulas, events, and the API. A project uses any Company table with no enable step. People in the project see the table and its records through configured views.
+- **Assets at both levels.** The 2026-10-31 library decision is superseded. Storybook assets belong to a project. A company library is something a studio can build with the usual tables and links.
 
 ### 4.2 Schema as data
 
 A metadata catalog describes each company's world:
 
-- **Table** — code, display name, scope (company or project), system or custom, icon.
-- **Field** — typed: text, number, currency, percent, date, duration, checkbox, list (dropdown), status, entity link, multi-entity link, user, media, file/publish, URL, color, calculated, and summary (roll-up across linked records).
+- **Table** — table name, display name, whether it has the system `project` field, system or custom, icon.
+- **Field** — typed: text, number, currency, percent, date, duration, checkbox, list (dropdown), status, link, multi_link, person, media, file/publish, URL, color, calculated, and summary (roll-up across linked records).
 - **Link** — relationships between tables, including many-to-many, with the reverse side visible from both tables.
-- **Status values, list values, templates, template versions, pages, folders, permission sets** — also rows in the catalog, not code.
-- **Pipeline organization:** a pipeline is a series of tasks organized however the studio likes, built from fields rather than built-in tables. Steps and departments are not tables: a List field on Tasks (Stage, with options set per project) groups and splits tasks, and query fields split by it report progress per stage. A second layer (department over stage) is a second List field, grouped two levels deep. A task's Link is a one-of link: it holds one record, from any of the tables it allows (Shots, Assets, or Sequences in the schema; the 3D template keeps Shots and Assets). Any custom Link or Multiple links field can allow several tables the same way (`linkTo`), except tables the platform keeps for itself (`linkable: false`: Permissions, Events, Tables), and template and project layers can narrow them (`FieldConfigLayer.linkTo`; the resolved field keeps the full list in `linkToAll`). Links already made to a table that is turned off stay. Tasks can have sub-tasks, each assignable to its own person; both can carry a freeform to-do checklist, summarized on the task as open items.
+- **Status values, list values, templates, template versions, pages, folders, Permission roles** — also rows in the catalog, not code.
+- **Pipeline organization:** a pipeline is a series of tasks organized however the studio likes, built from fields rather than built-in tables. Steps and departments are not tables: a List field on Tasks (Stage, with Company values) groups and splits tasks, and query fields split by it report progress per stage. A second layer (department over stage) is a second List field, grouped two levels deep. A task's Link is a one-of link: it holds one record, from any of the tables it allows (Shots, Assets, or Sequences). Any custom Link or Multiple links field can allow several tables the same way (`linkTo`), except tables the platform keeps for itself (`linkable: false`: Permissions, Events, Tables). Company field configuration can turn some of those tables off; the field keeps the full list in `linkToAll`. Links already made to a table that is turned off stay. Tasks can have sub-tasks, each assignable to its own person; both can carry a freeform to-do checklist, summarized on the task as open items.
 - **Task dependencies** are records of their own: predecessor, successor, and type. FS (finish-to-start), SS (start-to-start), FF (finish-to-finish), and SF (start-to-finish), drawn as labeled arrows in the gantt and listed in a "Depends on" column. Scheduling can later use them to warn about, or ripple, date changes.
 
 ### 4.2.1 Table types
 
-Every table has a type, set by traits that can differ per template and project (see [Expectations_Fundamentals.md](Expectations_Fundamentals.md), item 15). The type decides which designs, views, and groupings apply.
+Every table has a type, set by Company table configuration (see [Expectations_Fundamentals.md](Expectations_Fundamentals.md), item 15). The type decides which designs, views, and groupings apply.
 
 | Type                              | Traits                                            | Examples                                 | What it unlocks                                                         |
 | --------------------------------- | ------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------- |
 | Tasks                             | built in (sub-tasks are tasks with a Parent task) | Tasks                                    | Gantt, dependencies, to-do lists                                        |
 | Has tasks                         | `has_tasks`                                       | Shots, Assets                            | Gantt of the records' tasks; Tasks tab on detail pages                  |
 | Threaded                          | `displayClass: threaded`                          | Notes, Issues                            | Email-style thread with side pane instead of the record detail standard |
-| Standard                          | none                                              | People, Bids, Reels                      | Table, Cards, Thumbnails, record detail page                            |
+| Standard                          | none                                              | People, Reels                            | Table, Cards, Thumbnails, record detail page                            |
 
-Traits live on the table definition and in configuration layers, so a template can turn `has_tasks` on for Shots while another (for example, a live-action teaser that tracks status only) leaves it off.
+Traits live on the Company table definition. Shots and Assets have `has_tasks`. A project that tracks status only still uses those tables; it chooses which pages and views to show.
 
-**Every table has system fields**, maintained by the platform: ID, Date created, Created by, Date updated, Updated by. A record's info tab shows all fields, including system fields and, on request, fields hidden in the current project.
+**Every table has system fields**, maintained by the platform: ID, Date created, Created by, Date updated, Updated by. A record's info tab shows all fields, including system fields and, on request, hidden fields.
 
 ### 4.3 Real tables, not a key-value blob
 
@@ -208,43 +212,43 @@ Decided: when a client adds a table or field, the platform generates real Postgr
 
 Physical columns are company-wide. A field exists once on the Shots table, whether or not a given project shows it. Per-project differences are configuration (section 4.4), never separate columns or tables.
 
+### 4.3.1 Self-indexing and self-metering
+
+The application watches its own queries and page loads. A filter that is used often, such as Events by actor for a person's Activity tab, or records by `created_by` or `updated_by`, gets an index without an admin asking for one. The platform records how long each query and page load takes. When a query or page load is slower than the acceptable threshold, it acts: add or rebuild the index, narrow the query, page the result, or materialize a costly derived list. If the load stays unacceptable after that, it files an issue with HQ, with the query shape, the table, the duration, and the company, so the platform team can fix the cause.
+
+Person Activity is the same kind of cost as a Created or Updated reverse list: both filter a large set by a person. An index on the Event actor, and on `created_by` and `updated_by`, turns that scan into a lookup. The reverse lists stay hidden by default because they are rarely needed, not because an indexed lookup would be too expensive to offer.
+
 ### 4.4 Layered configuration
 
-The same field can look and behave differently per project. In project "Nemo" the Shot Status field offers seven values; in project "Pirates" it offers three. Configuration resolves in layers, each one able to override the one above:
+Position 7 splits what a project may change. Field configuration — the field itself, its label, its values, a new custom field, a query field — is a Company permission. A project configures display: folders and pages in the left nav, views, columns, grouping, and sort. The same field can still look different on a project's pages, because the view chooses what to show. Configuration resolves in layers:
 
 ```mermaid
 flowchart TD
   FieldDef["Field definition (company): type, default label, all possible values"]
-  TemplateLayer["Template configuration at the project's fork version: e.g. 3D Animation v1"]
-  ProjectLayer["Project changes on its fork: e.g. Nemo, Pirates"]
+  TemplateLayer["Template display: pages, views, columns"]
+  ProjectLayer["Project display: pages, views, columns, grouping, sort"]
   PermissionLayer["Permission layer: what this user may see and edit"]
-  Effective["Effective field config for this user, project, and page"]
+  Effective["Effective display and permissions for this user, project, and page"]
   FieldDef --> TemplateLayer --> ProjectLayer --> PermissionLayer --> Effective
 ```
 
-Each layer can set:
-
-- **visible / hidden** for the table or field
-- **display label** (Shots can be called "Panels" in a manga project)
-- **valid values** for list and status fields, with their order
-- **default value**
-- **required / optional**
-- **editable / read-only**
+The Company field definition sets type, label, values, default, and required. A project layer sets display: which fields a view shows, column order, grouping, and sort. The permission layer sets what this person may see and edit.
 
 Rules:
 
-- The permission layer can only restrict, never widen, what the project layer allows.
-- Hidden fields keep their data. Hiding a field in one project never deletes values.
+- The permission layer can only restrict, never widen, what the field and the view allow.
+- A project that wants a new field, or any other field change, goes through a Company Admin, or through someone on the project who also holds Company admin permission.
+- Hidden fields keep their data. Hiding a field never deletes values.
 - The API returns the effective configuration alongside data, so every client (web, desktop, scripts, AI) renders the same thing.
-- The schema API exposes all layers, so admin tools and integrations can inspect why a field is hidden.
+- The schema API returns the Company field and table configuration, so admin tools and integrations can inspect why a field is hidden.
 
 ### 4.5 Status values, colors, and icons
 
-- **Status values are rows** in a company-level table: code, display name, short name, color, icon. Clients rename them, recolor them, and add new ones freely.
-- **Each status field has a valid-values list per layer.** "Nemo" uses Not Ready, Ready to Start, In Story, In Layout, In Animation, In Comp/Light, Final. "Pirates" uses Ready to Start, In Progress, Final Render Complete. Both use the same system Status field on the Shots table.
+- **Status values are rows** in a company-level table: code, display name, short name, color, icon. Changing them is field configuration, and a Company permission.
+- **Status values are field configuration,** so adding or changing them is a Company permission. A project view may show the values it needs. "Nemo" and "Pirates" both use the same Status field on the Shots table.
 - **Colors and icons are client data,** not design tokens. The design system supplies a default palette and guarantees that any client-chosen color stays legible (automatic text contrast on colored backgrounds).
-- **Order is the only meaning (decided 2026-11-30).** Status and List values carry no platform meaning tags. Their order per project is the order of work. Anything that needs to know more says so in configuration: a summary picks the exact value it counts (for example % Approved), and a conditional field permission says who may change it (for example Artist: Edit Task Status only when 'Assigned to' is the current user).
-- **List fields** work like Status but belong to the table as custom fields: each option has a name, short name, icon, and color, and each project picks and orders its options. Status itself is system-only; clients change its values, not the field.
+- **Order is the only meaning (decided 2026-11-30).** Status and List values carry no platform meaning tags. Their order is the order of work. Anything that needs to know more says so in configuration: a summary picks the exact value it counts (for example % Approved), and a conditional field permission says who may change it (for example Artist: Edit Task Status only when 'Assigned to' is the current person).
+- **List fields** work like Status: each option has a name, short name, icon, and color. Changing those options is field configuration, and a Company permission. Status itself is system-only; clients change its values, not the field.
 
 ### 4.6 Calculated fields, summaries, and conditional formatting
 
@@ -262,14 +266,14 @@ Examples, described the way the builder would show them:
   - Percent complete = (count of Tasks whose status means "complete") divided by (count of Tasks)
 - **Conditional formatting** is a list of rules on a page or field: a condition and a style (row or cell background, text color, icon, bold). For example: if Due date is before today and Status does not mean complete, the row background is red.
   - **Rules are ordered (decided).** When rules overlap, the first matching rule in the list sets the format of a row, and separately of each cell. Users reorder rules to decide.
-  - **The form narrows choices to the field.** Pick a field, then an operator and a value that fit its type: dates (including calculated dates) compare with Today plus or minus days, a date, or another date field; numbers with a number or another number field; statuses and lists offer only that field's values in this project; text offers contains, starts with, and so on. Several conditions combine with all or any.
+  - **The form narrows choices to the field.** Pick a field, then an operator and a value that fit its type: dates (including calculated dates) compare with Today plus or minus days, a date, or another date field; numbers with a number or another number field; statuses and lists offer only that field's values; text offers contains, starts with, and so on. Several conditions combine with all or any.
   - **Formats:** text color, background, and border (from the default data palette or a custom color) plus bold, applied to the whole row or one cell. Backgrounds render as tints so text stays legible in every theme. Opened from a column header's right-click menu; a live preview counts matching records and shows which ones a higher rule already formats.
   - **This page only, or project-wide (decided).** Each rule applies to its page only (stored as `TablePage.conditionalFormats`, saved from the Page menu like any page change) or project-wide: every page on that table in the project, for everyone, stored with the project's configuration and effective as soon as it is applied. A page's own rules run before the project-wide ones.
-  - **Permissions:** page rules follow the rule for saving the page: shared pages need a permission set that creates shared pages, and anyone can format their own personal pages. Project-wide rules need a permission set that manages the schema; others see them locked.
+  - **Permissions:** page rules follow the rule for saving the page: shared pages need a Permission role that creates shared pages, and anyone can format their own personal pages. Project-wide rules need a Permission role that manages the schema; others see them locked.
   - The form is shown even when the page has no rules, filled with prompts for the column that was clicked. Nothing is added until **+ New rule**, at the bottom of the Format section, and that button stays inactive until every condition is complete (a text "contains" still needs its value; "is empty" does not). A blank value is null, so an unfinished "contains" matches no records. **Apply** stays inactive until the rule list differs from what is saved (an added, edited, reordered, or deleted rule).
   - **Cards and thumbnails choose their fields from a right-click menu**, in the same style as the gantt bar-label menu. A card has one place, the body. A thumbnail has two: inside the image, or below it, and a field lives in only one of them. Card fields flow across the card and wrap only when the next field does not fit; every card uses the same column stops, so a field stays left-aligned down the list. Thumbnail fields do the same under or on the image, and a value is shortened only when that one value is wider than the thumbnail.
   - **The page's formats follow it into every view.** A whole-row rule paints the card, the thumbnail, and (on a Shots gantt) the shot's group row. A rule aimed at one field paints that field only where the view shows it: expanded card fields, the shot and status on a thumbnail caption, the frame count on a thumbnail, and the shot's name and description on its gantt group.
-  - **Record actions (decided).** Right-clicking a selection offers Copy (the cells, as text), Export as .csv, and Delete. Delete confirms, and deletes only those records; linked records are kept. After a copy, right-clicking empty space offers Paste, which confirms how many new records will be created. New records get new ids and fresh reserved fields (Date created, Created by, Date updated, Updated by). A field set **unique per project** (Shot, on Shots) is renamed on paste, for example "020_0010 copy".
+  - **Record actions (decided).** Right-clicking a selection offers Copy (the cells, as text), Export as .csv, and Delete. Delete confirms, and deletes only those records; linked records are kept. Deleting a project is different: a warning says the project and all of its records will be deleted, and both go to Recycle bin. After a copy, right-clicking empty space offers Paste, which confirms how many new records will be created. New records get new ids and fresh reserved fields (Date created, Created by, Date updated, Updated by). A field set **unique within each project** (Shot, on Shots) is renamed on paste, for example "020_0010 copy".
 
 Implementation:
 
@@ -287,7 +291,7 @@ A Shotgun-style query interface: table, filters (including through links, such a
 
 - The engine compiles queries to SQL and applies permissions and layered configuration inside the query, not after.
 - Batch operations (create, update, delete many records in one transaction) for pipeline scripts.
-- Script users: API keys that belong to a named integration with its own permission set, so automations are auditable and revocable.
+- Script users: API keys that belong to a named integration with its own Permission role, so automations are auditable and revocable.
 - Versioned API with a deprecation policy, because studios build years of tooling on it.
 
 ### 4.8 The Event table
@@ -306,7 +310,7 @@ Guarantees:
 
 - **Written in the same database transaction as the change.** If the change happened, the event exists. If the event exists, the change happened.
 - **Strictly increasing event IDs per company,** so consumers can resume from the last ID they processed.
-- **Immutable.** Events are never edited.
+- **Immutable system fields.** The platform writes events. Nobody can create or delete an event. System Event fields stay read-only to everyone, including admins. A Company admin can add custom fields on Events, and only those custom fields can be updated.
 
 How clients consume it:
 
@@ -319,7 +323,7 @@ How clients consume it:
 Retention and cost (decided):
 
 - **Events are kept indefinitely** by default, and they count toward the company's storage footprint, which is billed like any other storage.
-- **Download to save money.** Clients can export any date range of events (CSV, or Parquet for large volumes) and then remove that range from hosted storage. The platform records that the range was exported and when, so the history has no silent gaps.
+- **Download to save money.** Clients can export any date range of events (CSV, or Parquet for large volumes) and then remove that range from hosted storage. The platform records that the range was exported and when, so the history has no silent gaps. Open: removing a hosted range conflicts with the 2026-12-16 rule that nobody can delete an event.
 - **Archived projects take their events with them** (section 4.11).
 - Scale: the table is partitioned by month in Postgres, so exporting and archiving work on whole partitions or project slices without slowing live queries.
 
@@ -327,7 +331,7 @@ Retention and cost (decided):
 
 Decided. Pipelines change and evolve while productions run, so every project is a branch that is free to evolve on its own. Nothing moves between a project and its template unless someone chooses it, one change at a time. A template defines a pipeline type (Film, Animation, Manga, Design, Video games, VR, Stop motion, Live action, or anything a client invents).
 
-**A template is a project.** It lives in Company > Templates instead of the normal project list, but it is built and edited with the same tools as any project: tables and field visibility, labels, status lists, pipeline steps, default tasks, pages, folders, dashboards, and optional sample data. Nephi builds the starter templates by using the product, which also proves the platform is general enough.
+**A template is a project.** It lives in Company > Templates instead of the normal project list, but it is built and edited with the same tools as any project: pages, folders, views, columns, grouping, sort, default tasks, dashboards, and optional sample data. Field and table configuration stays at Company. Nephi builds the starter templates by using the product, which also proves the platform is general enough.
 
 **Configuration is versioned; production data is not.** Every configuration change in a template or a project is recorded as a configuration version, like a commit. Shots, versions, notes, and other production records never travel between projects and templates.
 
@@ -375,7 +379,7 @@ flowchart LR
 
 **Data model.**
 
-- Every configuration item has a stable ID: table visibility, field label, valid values, page, folder, status list, step, permission override. The unit of exchange is one configuration item.
+- Every configuration item has a stable ID: page, folder, view, columns, grouping, sort, and permission override. The unit of exchange is one configuration item. Field and table configuration stays at Company.
 - Configuration versions are immutable snapshots, which makes three-way comparison simple and reliable.
 - A project stores its source (template or project, and version), its template lineage, its local configuration, and a decision per incoming change (accepted, dismissed, or still queued).
 - Every queued, accepted, dismissed, proposed, and adopted change is recorded in the Event table, so any setting can be traced to a template version or a local edit.
@@ -391,12 +395,19 @@ flowchart LR
 
 Decided: clients can archive a project to cut storage cost.
 
-- Archiving moves the project and all of its data to cheaper storage: records in every project-level table, its slice of the Event table, files and publishes, and review media.
-- An archived project is read-only and leaves the main navigation; it appears in an Archived list at the Company level.
-- Restoring is a background job that brings everything back to hot storage, with the same IDs and links.
+- Archiving moves the project and all of its data to cheaper storage: records whose `project` is this project, its slice of the Event table, files and publishes, and review media.
+- An archived project is read-only and leaves the Projects page and the live Projects list; it appears in the **Archived** folder under Projects in the left nav. Archive is a Context menu item on the Project table. Unarchive is a Context menu item on the project.
+- Unarchive is a background job that brings everything back to hot storage, with the same IDs and links.
 - Archived data is billed at the cold-storage rate, so the storage footprint, and the bill, drop.
 - Implementation: records are exported per table into compressed snapshots in object storage and removed from the live database; files move to a colder storage class (for example S3 Infrequent Access or Glacier in the cloud, or a client-chosen cold target on-prem).
 - Templates and company-level records that reference an archived project keep working; links resolve to an "archived" placeholder until it is restored.
+
+### 4.12 Template projects
+
+- Each template has a template project. People on it design its pages, detail pages, and dashboards, and add sample records to give it life.
+- Template projects appear in a **Template projects** folder under Projects in the left nav, like Archived.
+- A template project's records never reach Company pages, dashboards, query fields, or other projects. Every read outside the template project filters them out by `project`.
+- Template projects share the Company schema like any project. A template project's own status list (`projectValues`) is a real schema change: a Company admin sees it as a tab in Configure, and statuses it creates join Company's list, not shown.
 
 ## 5. Pages and navigation
 
@@ -426,13 +437,13 @@ Every page is a stored record: a page type, a query, and view settings.
   - **Number columns** (numbers, durations, and calculated fields that give a number) are right-aligned in the header, the cells, and the totals. Dates and text stay left-aligned.
   - **Number display** is part of a number field's configuration (`FieldDef.display`), set by someone who can manage the schema: Number, Currency, Accounting, Percent, or Scientific, each with 0 to 10 decimals, and a currency for Currency and Accounting. Accounting keeps the symbol at the left edge of the cell and shows negatives in parentheses. Percent shows the stored value times 100. The stored value never changes; totals, cards, thumbnails, copy, and export use the same display. Editing accepts what the display shows, such as $1,050.00 or 12.5%.
   - **Link fields** (such as a shot's Assets) list as many names as fit in the cell and end with "+N" only for the ones that do not fit. Widening the column shows more; hovering shows them all.
-  - **Status fields:** Configure field on a status field lists its statuses in order, each with its short name, how many records use it, and a Remove link. Drag to reorder; the order is the field's `validValues` and drives ascending and descending sorts, grouping, kanban columns, and the pick list. Add Status opens a form for a long name, short name (up to four letters), icon, and color (a swatch from the studio's statuses or any other). Each project owns its statuses, like List values: a new project copies its template's, and editing or removing one never reaches another project. Typing a name the starter statuses already have offers that status instead. Long and short names are unique within the field. Records hold a hidden internal id so renames are safe; people, exports, and the API see and use the long name (the API also accepts the short name). The icon comes from the primary library (Lucide, the default) or the other one (Tabler), chosen in a drop-down, with a search box that narrows the icons as you type; the grid loads more as it scrolls. A Tabler icon is stored as `tabler:name`. Removing a status no record uses takes it off at once. Removing one in use asks which status those records move to; the move happens when the change is saved, and Undo restores it before then. A field always keeps at least one status. Schema permission is required.
+  - **Status fields:** Configure field on a status field lists its statuses in order, each with its short name, how many records use it, and a Remove link. Drag to reorder; the order is the field's `validValues` and drives ascending and descending sorts, grouping, kanban columns, and the pick list. Add Status opens a form for a long name, short name (up to four letters), icon, and color (a swatch from the studio's statuses or any other). **Company owns the Status field and the value pool** (one Shot.status for every project). A project configures which values it **shows** and in **what order** (project display layer); hidden values stay in the company pool and on records that already hold them, but drop out of that project's pick list, kanban, and default sorts. An optional Company setting on the field may allow a project to add values it owns without editing another project's list (same pattern as Position 7 / branched Status). Typing a name the starter statuses already have offers that status instead. Long and short names are unique within the field (or within the project when owned values are allowed). Records hold a hidden internal id so renames are safe; people, exports, and the API see and use the long name (the API also accepts the short name). The icon comes from the primary library (Lucide, the default) or the other one (Tabler), chosen in a drop-down, with a search box that narrows the icons as you type; the grid loads more as it scrolls. A Tabler icon is stored as `tabler:name`. Removing a status no record uses takes it off at once. Removing one in use asks which status those records move to; the move happens when the change is saved, and Undo restores it before then. A field always keeps at least one status. Schema permission is required for the Company list. A project's own list starts from "+ Per project configuration" beside the Configuration heading, which adds Company and project tabs (Permissions stays below them), and needs the project's Manage status fields permission. A status created in a project tab also joins Company's list, not shown, and only that project edits it. Use Company statuses drops the project's own list.
   - **Drag to reorder (every list):** status lists, group and sort levels, formula chips, table and gantt columns, and kanban cards between columns all drag the same way. The list holds still; the dragged item dims and a hairline with a dot glides to where it will land (horizontal between rows, vertical between chips and columns). The line shows only when the drop would move something. Releasing moves the item; Escape cancels and leaves any dialog open.
   - **Wrap text:** a view setting saved with the page, like sort (`TablePage.wrapFields`, one list per place: table, card header, card body, kanban header, kanban body, inside a thumbnail, below a thumbnail). Only text and multi-link fields wrap. In the table, right-click a column header and choose Wrap text (checked when on). On cards, thumbnails, and kanban cards, the right-click field menu has a Wrap text column at its right with a checkbox for each text field, for the place right-clicked (header or body, inside or below). In Manage fields, Wrap text is a Display option in the right pane for each text field, with view checkboxes. A wrapped value shows whole over as many lines as it needs; a table row grows to fit its tallest cell, and rows without wrapped content keep the single-line height. The Page menu lists the change as Wrap text.
   - **Dates:** every date reads DD-Mon-YYYY, for example 12-Dec-2026; a timestamp adds the time after a comma. A date cell in edit mode opens a calendar on the cell's month. Picking a day saves it. Typing also works and accepts 12-Dec-2026, 12 December 2026, 2026-12-12, or 12/12/2026 (month first).
-  - **Editing:** double-click a text, number, date, or status cell to edit it. Enter, Tab, and clicking away save the value. Escape cancels. A saved change flashes green and fades. A value the field cannot store, such as a letter in a number field, or a duplicate of a unique name, flashes red and fades back to the previous value. A locked record does not open for editing: double-clicking anywhere on it, including cell padding, its icon, its thumbnail, or a calculated field (or dragging its kanban card), lays a grey film over that record only, the whole row in a table or the inside of the card on a card, kanban card, or thumbnail, with "Record is locked. Contact your admin to unlock it." on top. It fades after a moment, or a click dismisses it. Tab skips locked cells. Status, list, and link fields edit in a dropdown over the cell. Typing narrows it to values with a word that starts with what was typed. The list shows ten values and loads ten more as it scrolls, so a long table of assets stays quick. A field that holds several links, such as a shot's Assets, shows them as chips: add one from the list, and remove one with its × or by Backspace. Viewers whose permission sets are all read-only cannot edit; double-clicking tells them so. Calculated fields and thumbnails are not edited in place. Changing Cut in or Cut out recalculates Total Frames.
+  - **Editing:** double-click a text, number, date, or status cell to edit it. Enter, Tab, and clicking away save the value. Escape cancels. A saved change flashes green and fades. A value the field cannot store, such as a letter in a number field, or a duplicate of a unique name, flashes red and fades back to the previous value. A locked record does not open for editing: double-clicking anywhere on it, including cell padding, its icon, its thumbnail, or a calculated field (or dragging its kanban card), lays a grey film over that record only, the whole row in a table or the inside of the card on a card, kanban card, or thumbnail, with "Record is locked. Contact your admin to unlock it." on top. It fades after a moment, or a click dismisses it. Tab skips locked cells. Status, list, and link fields edit in a dropdown over the cell. Typing narrows it to values with a word that starts with what was typed. The list shows ten values and loads ten more as it scrolls, so a long table of assets stays quick. A field that holds several links, such as a shot's Assets, shows them as chips: add one from the list, and remove one with its × or by Backspace. Viewers whose Permission roles are all read-only cannot edit; double-clicking tells them so. Calculated fields and thumbnails are not edited in place. Changing Cut in or Cut out recalculates Total Frames.
   - **Selection:** press and drag selects too, starting on a row or on the empty space around the rows: across rows in tables and gantts, and with a lasso rectangle over cards and thumbnails (hold Cmd, Ctrl, or Shift to add). Dragging never highlights text. Click a row, card, or thumbnail to select it and click it again to deselect it; Shift+click selects a range and Cmd/Ctrl+click toggles one. Clicking empty space or pressing Escape clears the selection. Clicking buttons, menus, and other controls keeps it, so they can act on the selection.
-  - **Clean and dirty pages:** any change to the layout (column order or widths, view, thumbnail size, card columns, status display, gantt columns, divider, and time scale) makes the page dirty, and the Page icon at the top right of the page shows it. Its menu lists the unsaved changes and offers Revert, Save, Save as new page, and Save into My Pages, filtered by permissions: Save on a shared page and Save as new page need a permission set that creates shared pages; Revert and Save into My Pages are open to everyone. Most users (artists) therefore see only Revert and Save into My Pages. The owner of a personal page can always save it. Copies open immediately; the original page is left as it was saved.
+  - **Clean and dirty pages:** any change to the layout (column order or widths, view, thumbnail size, card columns, status display, gantt columns, divider, and time scale) makes the page dirty, and the Page icon at the top right of the page shows it. Its menu lists the unsaved changes and offers Revert, Save, Save as new page, and Save into My Pages, filtered by permissions: Save on a shared page and Save as new page need a Permission role that creates shared pages; Revert and Save into My Pages are open to everyone. Most users (artists) therefore see only Revert and Save into My Pages. The owner of a personal page can always save it. Copies open immediately; the original page is left as it was saved.
   - Totals and group summaries appear in every view, at the top.
 - **Dashboard page** — a grid with a configured number of rows and columns. Each cell holds a widget from the widget library, each with its own query. Chart types demonstrated so far: pie, donut, vertical bar, horizontal bar, stacked bar, line, area, heat map, and line plus column combo; number tiles, table snippets, and progress summaries to follow.
 - **Detail pages** — clicking any record opens its detail page. The table's type decides the flavor: threaded tables (Notes, Issues) get the threaded standard below, and tables with `has_tasks` (Shots, Assets) get the record standard, which has a Gantt of the record's tasks. The record standard starts from the pattern Flow uses today: a large thumbnail beside key fields, a pipeline strip of step statuses, actions (play latest, open in the DCC, follow), previous and next record, then tabs.
@@ -459,9 +470,9 @@ Every page is a stored record: a page type, a query, and view settings.
 
 A page's **level** in the tree is computed from its query:
 
-1. If the page's table is company-scoped (Users, Issues), or the query is limited to company-library records (assets with no project), the page lives at the Company level.
+1. If the page's table is company-scoped (People, Issues), or the query is limited to company-library records (assets with no project), the page lives at the Company level.
 2. If the table is project-scoped and the query's top-level filter restricts it to exactly one project, the page lives inside that project.
-3. Otherwise (no project filter, or two or more projects), it is a **multi-project page**: it lives at the Company level, inside the Multi-project pages folder.
+3. Otherwise (no project filter, or two or more projects), it is a **multi-project page**. If the user filed it in a folder, it stays in that folder. Otherwise it lives at the Company level, inside the Multi-project pages folder.
 4. A dashboard follows the union of its widgets' queries: all widgets in one project means a project page; any widget spanning projects makes it a multi-project page; otherwise it is a Company-level page.
 
 Within that level, **the user chooses the folder** (decided):
@@ -481,7 +492,7 @@ Within that level, **the user chooses the folder** (decided):
 Decided: two kinds of pages.
 
 - **Creating a page requires permission.** At creation, the user marks the page as shared or personal.
-- **Shared pages** are visible to the permission sets the creator chooses, in the folder the creator picked.
+- **Shared pages** are visible to the Permission roles the creator chooses, in the folder the creator picked.
 - **Personal pages** are visible only to their owner and live in the Personal folder at their level. A personal multi-project page lives in the Company level's Personal folder.
 - A personal page can later be shared, at which point the user picks a shared folder for it (and the reverse).
 
@@ -495,7 +506,7 @@ The fundamentals require pipelines to stay artist-centric while producers, accou
 - **Progress reporting** — dashboards of status by sequence, shot, and stage (any List field), and query fields such as % of tasks Approved per Stage. Reports name the exact value they count, so they work with any client's custom statuses without platform meanings (section 4.5).
 - **Point-in-time reports** — because the Event table holds every change, reports can show any date in the past ("where were we on March 1?") and trend lines over time.
 - **Exports and scheduled reports** — CSV, XLSX, and PDF, sent on a schedule to people who never sign in.
-- **Audiences** — executives and third-party funders get read-only permission sets that show financial and progress pages without exposing artists' sandboxes or unrelated projects. Financial fields (rates, bids, budgets) are hidden from artists by field-level permissions.
+- **Audiences** — executives and third-party funders get read-only Permission roles that show financial and progress pages without exposing artists' sandboxes or unrelated projects. Financial fields (rates, bids, budgets) are hidden from artists by field-level permissions.
 
 ## 7. Files, publishes, and "latest" truth
 
@@ -525,15 +536,20 @@ Decided: Flamenco (Blender's open-source render manager) is the default, with a 
 
 ## 9. Permissions
 
-- **Permission sets are data** in Company > Permissions. SGPipeline ships starter sets (Admin, Producer, Manager, Director, Lead, Artist, Accounting, Executive, Funder, Client reviewer). Clients edit them or create their own.
-- **What a permission set controls:**
+- **Permission roles are data** in Company > Permissions. SGPipeline ships starter Permission roles (Admin, Producer, Manager, Director, Lead, Artist, Accounting, Executive, Funder, Client reviewer). Clients edit them or create their own.
+- **What a Permission role controls:**
   - per table: see, create, edit, delete
   - per field: see, edit (rates and bids hidden from artists, for example)
-  - per project: membership and project-specific overrides
   - per page: who can see shared pages, who can create them
   - per action: approve, dispatch to render, manage schema, manage permissions, release payments
+- **Membership.** A person holds one Company permission, and one project permission per project. A project appears in the left navigation only when the person has a role on that project. A link never grants membership.
+- **New projects.** A Company permission may grant read-only access to all new projects. Creating a project lists everyone who will have access, including those automatic read-only grants, so the creator can change a permission or remove a person before the project exists. A Company Admin may remove that person from the project afterward.
 - **Rules as data, enforced server-side,** for example "approver must not be the version's creator" or "only producers can dispatch a shot to final render." Some rules are locked by the platform: no self-approval cannot be switched off.
+- **Events.** The Event table is a system table. Nobody can create or delete an event. System Event fields stay read-only. A Company admin can add custom Event fields, and a permission may allow Edit on those custom fields only. A permission may hide Events or allow Read. Create and Delete stay off.
 - **Permissions are one layer** of the configuration stack (section 4.4) and can only restrict what the project allows.
+- **Position 7.** Company owns every table, field, and record. A person holds one Company role, and one project role per project. A record whose table has `project`, and whose `project` is set, uses that project's permissions, whether the person opens it in the project or on a Company page. A table with no `project` field, and a record whose `project` is empty, uses Company permissions. A Company page omits records the viewer cannot see and says how many restricted records it excluded. A link to a record the viewer cannot read stays visible as `restricted`. Projects set CRUD on their records, including conditions such as `current_person`. Schema and field configuration stay Company permissions. Detail: [project_based_only_or_allow_multi.md](project_based_only_or_allow_multi.md).
+- **Tables with no project field.** Company permissions decide who reads and edits those records (Equipment, Teams, Timecard, and any other table with no `project` field). A project permission does not open those records. A member with the Company permission on that table and the project permission on the field that links to it sees and edits those links, as far as each permission allows.
+- **Reverse link fields.** A reverse always uses the permissions of the field that owns the links. Those permissions are changed on the owning field. A link never grants access to the records behind it.
 - **AI acts on behalf of a user,** with that user's permissions minus anything marked human-only (approval, payment release, deletion of published work). Every AI action is attributed in the Event table as "assistant, on behalf of X."
 - **Possible later addition:** a relationship-based authorization service (OpenFGA or Cedar) if rules outgrow the in-app engine.
 
@@ -606,7 +622,7 @@ Platform screens, which every pipeline type uses:
 6. **Entity detail page:** a record with its fields, linked records, notes, versions, and activity from the Event table.
 7. **Schema and configuration admin:** tables, fields, per-template and per-project visibility, status values with colors and icons, calculated and summary fields.
 8. **Branches and templates:** a project's Incoming changes queue (accept, dismiss, or leave queued, one change at a time), its local changes, conflicts, and the template's Proposed from projects view for adopting changes back into the template.
-9. **Permissions admin:** permission sets, field-level rules, locked platform rules.
+9. **Permissions admin:** Permission roles, field-level rules, locked platform rules.
 10. **Events page:** mostly a table page on the Event table, plus webhook delivery logs.
 
 Specialized tools, which sit inside the same shell:
@@ -625,13 +641,13 @@ A producer dashboard is no longer a bespoke screen. It is a Dashboard page built
 
 `@sgp/mock-data` models one company with:
 
-- two projects started from different templates, with different Shot status lists (mirroring the "Nemo" and "Pirates" example)
+- two projects started from different templates, with the same Company Shot status list; each project's views choose how those records are shown
 - template projects with version history: the animated short has one incoming template change queued (and in conflict with its own local change); the teaser has local changes the template could adopt
-- a company asset library linked from both projects, plus project-specific assets
+- project assets on each show; a company library is something a studio can build with the usual tables and links
 - custom tables at both levels
-- per-template and per-project field configuration (hidden fields, labels, valid status values)
+- Company field and table configuration shared by every project
 - Saved Pages and folders at both levels: the level computed from each page's query, the folder chosen by the user, plus Personal and Multi-project pages folders
-- permission sets, bids with sub-bids, tasks, versions, notes, and events
+- Permission roles, tasks, versions, notes, and events
 
 Every prototype uses it, so screens are reviewed with real-feeling content instead of placeholder text.
 
@@ -678,7 +694,7 @@ The platform comes first, because every tool (script room, world bible, review, 
 
 1. **Design phase (now):** foundations, then platform screens, then specialized tools, as prototypes with mock data.
 2. **Platform walking skeleton:** Keycloak sign-in, Company and Projects, schema engine with system tables and custom tables, layered configuration, status values, the Event table, the query API, basic permissions, table and card pages, and the navigation tree with Saved Pages and folders. Deployed both in the cloud and with Docker Compose to prove portability early.
-3. **Platform depth:** calculated and summary fields, conditional formatting, dashboards and widgets, customizable permission sets, webhooks and the event cursor API, templates and branches (Incoming changes, Proposed from projects, diffs). Archiving projects and downloading events. Nephi builds the first pipeline templates.
+3. **Platform depth:** calculated and summary fields, conditional formatting, dashboards and widgets, customizable Permission roles, webhooks and the event cursor API, templates and branches (Incoming changes, Proposed from projects, diffs). Archiving projects and downloading events. Nephi builds the first pipeline templates.
 4. **Script room and world bible:** Yjs documents, AI gateway, suggestions, Fountain/FDX, metering. Characters, locations, and rules are platform records, so they appear in pages and link to assets.
 5. **Artist pipeline:** tasks, sandbox and submit, publishes, versions.
 6. **Review player and markup.**
@@ -724,7 +740,7 @@ Record decisions here as they are made: date, decision, reasoning, and who decid
 | 2026-10-31 | Keycloak for identity in every deployment profile                                                                                                                                                                                                                                                                                                                                                                                                                                  | One sign-in code path for cloud, on-prem, and air-gapped; SAML/OIDC and LDAP/AD federation for studios; no per-user license cost                          | Nephi      |
 | 2026-10-31 | Adopt Expectations_Fundamentals.md as foundational requirements: Company > Project hierarchy, layered per-project configuration, query-driven navigation, calculated fields and conditional formatting, the Event table as an integration surface, production management, and table / card / dashboard page types                                                                                                                                                                  | Defines the platform every pipeline type and tool is built on                                                                                             | Nephi      |
 | 2026-10-31 | Build the platform core before the script room; script collaboration is the first specialized tool on top of it                                                                                                                                                                                                                                                                                                                                                                    | Every tool is built on the platform's tables, configuration, pages, permissions, and events                                                               | Nephi      |
-| 2026-10-31 | One Asset table with an optional project link; assets without a project form the company library                                                                                                                                                                                                                                                                                                                                                                                   | One normalized table instead of two near-duplicates; library assets link into any project                                                                 | Nephi      |
+| 2026-10-31 | One Asset table with an optional project link; assets without a project form the company library. Superseded: Storybook assets belong to a project, and a company library is something a studio can build.                                                                                                                                                                                                                                                                          | One normalized table instead of two near-duplicates; library assets link into any project                                                                 | Nephi      |
 | 2026-10-31 | Templates are projects kept in Company > Templates. A new project starts from a standard template or from an existing project and is a branch that evolves freely (no "frozen" state). Template changes are never applied automatically: they queue as Incoming changes and projects accept or dismiss them one at a time. Templates adopt selected changes from projects, which is where most learning flows. Git-style diffs show incoming changes, local changes, and conflicts | Pipelines evolve during production; in-flight projects must stay in control of their own configuration, while templates learn from what projects discover | Nephi      |
 | 2026-10-31 | Render dispatch: Flamenco as the default ready-made integration; any other farm via the published render-job data and adapter API; build a library of ready-to-go adapters                                                                                                                                                                                                                                                                                                         | Indies get a working farm on day one; studios keep the farms they already run                                                                             | Nephi      |
 | 2026-10-31 | Shot assembly (OpenUSD vs native .blend linking) deferred, to be debated later with other agents                                                                                                                                                                                                                                                                                                                                                                                   | Not needed until the Blender bridge phase                                                                                                                 | Nephi      |
@@ -739,3 +755,6 @@ Record decisions here as they are made: date, decision, reasoning, and who decid
 | 2026-11-01 | Rows show a record-type icon that becomes a tick box when selected; click, Shift+click, Cmd+click selection                                                                                                                                                                                                                                                                                                                                                                        | Always clear what kind of record each row is; standard selection behavior                                                                                 | Nephi      |
 | 2026-11-01 | Table types set by traits (has_tasks, threaded), configurable per template and project, decide which designs apply (has_steps and has_departments retired 2026-11-30)                                                                                                                                                                                                                                                                                                                                     | Designs follow what a table is, not its name                                                                                                              | Nephi      |
 | 2026-11-01 | Calculated fields must support constants and nested arithmetic (for example Total Frames = Cut out - Cut in + 1)                                                                                                                                                                                                                                                                                                                                                                   | Production math needs inclusive ranges, handles, and offsets, not only field-to-field operations                                                          | Nephi      |
+| 2026-12-15 | Position 7: Company owns every table, field, and record, and is not a project. Project permissions govern records of tables that have `project`. Schema and field configuration are Company permissions. Projects configure display and CRUD on their records. No enable step. Detail: project_based_only_or_allow_multi.md | One owner for the database, with projects free to show their records and decide who may change them | Nephi |
+| 2026-12-16 | The Event table is a system table and is strictly read-only to everyone, including admins. Nobody can create, update, or delete an event. | History stays trustworthy for people, integrations, and agents | Nephi |
+| 2026-12-16 | Company admins can add custom fields on Events. Only those custom fields can be updated. Nobody can create or delete an event, and system Event fields stay read-only. | Integrations can mark an event handled or record which API user processed it, without rewriting history | Nephi |

@@ -124,7 +124,7 @@ function ValueEditor({
   }
 
   // Dates and numbers: a typed value, another field of the same kind, or (dates) today plus or minus days.
-  const sameKind = fields.filter((f) => f.code !== field.code && kindOf(f, fields) === kind);
+  const sameKind = fields.filter((f) => f.api_name !== field.api_name && kindOf(f, fields) === kind);
   const source = value?.kind ?? (kind === 'date' ? 'today' : 'value');
   return (
     <span className="flex items-center gap-1.5">
@@ -136,7 +136,7 @@ function ValueEditor({
         onChange={(e) => {
           const next = e.target.value;
           if (next === 'today') onChange({ kind: 'today', offsetDays: 0 });
-          else if (next === 'field') onChange({ kind: 'field', field: sameKind[0]?.code ?? '' });
+          else if (next === 'field') onChange({ kind: 'field', field: sameKind[0]?.api_name ?? '' });
           else onChange({ kind: 'value', value: kind === 'date' ? '' : 0 });
         }}
       >
@@ -170,7 +170,7 @@ function ValueEditor({
       )}
       {value?.kind === 'field' && (
         <HopSelect
-          fields={fields.filter((item) => item.code !== field.code)}
+          fields={fields.filter((item) => item.api_name !== field.api_name)}
           projectId={projectId}
           value={value.field}
           ariaLabel="Field to compare with"
@@ -197,19 +197,19 @@ export function ConditionRow({
   onChange: (condition: FormatCondition) => void;
   onRemove?: () => void;
 }) {
-  const field = fields.find((item) => item.code === condition.field) ?? relatedField(condition.field, fields, projectId) ?? fields[0];
+  const field = fields.find((item) => item.api_name === condition.field) ?? relatedField(condition.field, fields, projectId) ?? fields[0];
   const kind = kindOf(field, fields);
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-md bg-surface-sunken/60 p-1.5" role="group" aria-label="Condition">
       <HopSelect
         fields={fields}
         projectId={projectId}
-        value={field?.code ?? ''}
+        value={field?.api_name ?? ''}
         ariaLabel="Field"
         className={`${control} w-44`}
         title="The field this condition tests. Open a link to use one of its fields."
         onChange={(code) => {
-          const next = fields.find((item) => item.code === code) ?? relatedField(code, fields, projectId);
+          const next = fields.find((item) => item.api_name === code) ?? relatedField(code, fields, projectId);
           if (next) onChange(newCondition(next, fields));
         }}
       />
@@ -305,14 +305,14 @@ export function ConditionalFormatDialog({
 }) {
   const projectWide = `every ${tableLabel} page in ${projectName}`;
   const makeRule = (n: number): ConditionalFormat => {
-    const field = fields.find((f) => f.code === startColumn) ?? columns[0] ?? fields[0];
+    const field = fields.find((f) => f.api_name === startColumn) ?? columns[0] ?? fields[0];
     return {
       id: `cf-new-${Date.now()}-${n}`,
       name: `New rule ${n}`,
       enabled: true,
       match: 'all',
       conditions: [newCondition(field, fields)],
-      applyTo: columns.some((c) => c.code === field.code) ? field.code : 'row',
+      applyTo: columns.some((c) => c.api_name === field.api_name) ? field.api_name : 'row',
       style: { text: 'var(--sgp-palette-red)' },
     };
   };
@@ -370,7 +370,7 @@ export function ConditionalFormatDialog({
     });
   const summary = (r: ConditionalFormat) => r.conditions.map((c) => describeCondition(c, fields)).join(r.match === 'all' ? ' and ' : ' or ');
   const targetLabel = (r: ConditionalFormat) =>
-    r.applyTo === 'row' ? 'Whole row' : `${columns.find((c) => c.code === r.applyTo)?.label ?? r.applyTo} cell`;
+    r.applyTo === 'row' ? 'Whole row' : `${columns.find((c) => c.api_name === r.applyTo)?.label ?? r.applyTo} cell`;
 
   const place = composing ? items.length : index;
   const matching = records.filter((rec) => ruleMatches({ ...rule, enabled: true }, rec, fields));
@@ -515,7 +515,7 @@ export function ConditionalFormatDialog({
                   />
                   Project-wide
                   <span className="text-xs text-fg-subtle">
-                    {canEditProject ? `${projectWide}, for everyone` : `${projectWide}; needs a permission set that manages the schema`}
+                    {canEditProject ? `${projectWide}, for everyone` : `${projectWide}; needs a permission role that manages the schema`}
                   </span>
                 </label>
               </span>
@@ -549,7 +549,7 @@ export function ConditionalFormatDialog({
               <button
                 className="flex items-center gap-1.5 self-start rounded-md px-2 text-sm text-accent hover:bg-row-hover"
                 style={height}
-                onClick={() => update({ conditions: [...rule.conditions, newCondition(fields.find((f) => f.code === startColumn) ?? columns[0], fields)] })}
+                onClick={() => update({ conditions: [...rule.conditions, newCondition(fields.find((f) => f.api_name === startColumn) ?? columns[0], fields)] })}
               >
                 <Icon name="plus" /> Add condition
               </button>
@@ -568,7 +568,7 @@ export function ConditionalFormatDialog({
                   <input
                     type="radio"
                     checked={rule.applyTo !== 'row'}
-                    onChange={() => update({ applyTo: startColumn && columns.some((c) => c.code === startColumn) ? startColumn : columns[0].code })}
+                    onChange={() => update({ applyTo: startColumn && columns.some((c) => c.api_name === startColumn) ? startColumn : columns[0].api_name })}
                     className="accent-[var(--sgp-color-accent)]"
                   />
                   Only the
@@ -582,7 +582,7 @@ export function ConditionalFormatDialog({
                   >
                     {rule.applyTo === 'row' && <option value="">column</option>}
                     {columns.map((c) => (
-                      <option key={c.code} value={c.code}>
+                      <option key={c.api_name} value={c.api_name}>
                         {c.label}
                       </option>
                     ))}

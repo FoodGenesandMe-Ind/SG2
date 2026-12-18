@@ -19,7 +19,7 @@ export type ValueKind = 'date' | 'number' | 'list' | 'text' | 'presence' | 'chec
 function exprIsDate(expr: Expr | undefined, fields: EffectiveField[]): boolean {
   if (!expr) return false;
   if ('duration' in expr) return true;
-  if ('field' in expr) return kindOf(fields.find((f) => f.code === expr.field), fields) === 'date';
+  if ('field' in expr) return kindOf(fields.find((f) => f.api_name === expr.field), fields) === 'date';
   if ('args' in expr) return expr.args.some((a) => exprIsDate(a, fields));
   return false;
 }
@@ -101,7 +101,7 @@ export const needsValue = (op: ConditionOp) => !['empty', 'not_empty', 'checked'
 
 /** A condition can be saved: every slot the operator asks for has a value. */
 export function conditionReady(condition: FormatCondition, fields: EffectiveField[]) {
-  if (!fields.some((f) => f.code === condition.field) || !condition.op) return false;
+  if (!fields.some((f) => f.api_name === condition.field) || !condition.op) return false;
   if (!needsValue(condition.op)) return true;
   const value = condition.value;
   if (!value) return false;
@@ -123,7 +123,7 @@ export function defaultValue(kind: ValueKind): ConditionValue | undefined {
 
 export function newCondition(field: EffectiveField, fields: EffectiveField[]): FormatCondition {
   const kind = kindOf(field, fields);
-  return { field: field.code, op: OPS[kind][0].op, value: defaultValue(kind) };
+  return { field: field.api_name, op: OPS[kind][0].op, value: defaultValue(kind) };
 }
 
 const DAY_MS = 86_400_000;
@@ -153,7 +153,7 @@ function isEmpty(raw: unknown) {
 }
 
 export function conditionMatches(condition: FormatCondition, record: AnyRecord, fields: EffectiveField[]): boolean {
-  const field = fields.find((f) => f.code === condition.field);
+  const field = fields.find((f) => f.api_name === condition.field);
   const kind = kindOf(field, fields);
   const raw = field?.type === 'calculated' ? calculateField(field, record, fields) : record[condition.field];
   if (condition.op === 'empty') return isEmpty(raw);
@@ -239,8 +239,8 @@ function describeValue(condition: FormatCondition, fields: EffectiveField[]) {
     const n = value.offsetDays;
     return n === 0 ? 'Today' : `Today ${n > 0 ? '+' : '−'} ${Math.abs(n)} ${Math.abs(n) === 1 ? 'day' : 'days'}`;
   }
-  if (value.kind === 'field') return fields.find((f) => f.code === value.field)?.label ?? value.field;
-  const field = fields.find((f) => f.code === condition.field);
+  if (value.kind === 'field') return fields.find((f) => f.api_name === value.field)?.label ?? value.field;
+  const field = fields.find((f) => f.api_name === condition.field);
   if (value.kind === 'values') return value.values.map((code) => (field ? choiceLabel(field, code) : code)).join(' or ') || '(pick a value)';
   if (kindOf(field, fields) === 'date' && typeof value.value === 'string' && value.value) return formatDate(value.value);
   return kindOf(field, fields) === 'text' ? `"${value.value}"` : String(value.value);
@@ -248,7 +248,7 @@ function describeValue(condition: FormatCondition, fields: EffectiveField[]) {
 
 /** "Due is on or before Today + 7", in words, for the rule list. */
 export function describeCondition(condition: FormatCondition, fields: EffectiveField[]) {
-  const field = fields.find((f) => f.code === condition.field);
+  const field = fields.find((f) => f.api_name === condition.field);
   const op = OPS[kindOf(field, fields)].find((o) => o.op === condition.op)?.label ?? condition.op;
   return [field?.label ?? condition.field, op, describeValue(condition, fields)].filter(Boolean).join(' ');
 }

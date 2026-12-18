@@ -16,25 +16,25 @@ interface TaskSeed {
   code: string;
   name: string;
   stage: string;
-  bidDays: number;
+  bid_days: number;
 }
 
 const assetTaskSeeds: TaskSeed[] = [
-  { code: 'ART', name: 'Concept art', stage: 'design', bidDays: 3 },
-  { code: 'MOD', name: 'Model', stage: 'build', bidDays: 5 },
-  { code: 'TEX', name: 'Texture', stage: 'build', bidDays: 3 },
-  { code: 'RIG', name: 'Rig', stage: 'rigging', bidDays: 4 },
+  { code: 'ART', name: 'Concept art', stage: 'design', bid_days: 3 },
+  { code: 'MOD', name: 'Model', stage: 'build', bid_days: 5 },
+  { code: 'TEX', name: 'Texture', stage: 'build', bid_days: 3 },
+  { code: 'RIG', name: 'Rig', stage: 'rigging', bid_days: 4 },
 ];
 
 const shotTaskSeeds: TaskSeed[] = [
-  { code: 'STB', name: 'Storyboard', stage: 'story', bidDays: 1 },
-  { code: 'LAY', name: 'Camera layout', stage: 'layout', bidDays: 1.5 },
-  { code: 'RGH', name: 'Rough animation', stage: 'animation', bidDays: 1.5 },
-  { code: 'LIP', name: 'Lipsync', stage: 'animation', bidDays: 1 },
-  { code: 'ANM', name: 'Final animation', stage: 'animation', bidDays: 2 },
-  { code: 'FX', name: 'FX', stage: 'finaling', bidDays: 2 },
-  { code: 'LGT', name: 'Lighting', stage: 'finaling', bidDays: 2 },
-  { code: 'CMP', name: 'Comp', stage: 'finaling', bidDays: 1.5 },
+  { code: 'STB', name: 'Storyboard', stage: 'story', bid_days: 1 },
+  { code: 'LAY', name: 'Camera layout', stage: 'layout', bid_days: 1.5 },
+  { code: 'RGH', name: 'Rough animation', stage: 'animation', bid_days: 1.5 },
+  { code: 'LIP', name: 'Lipsync', stage: 'animation', bid_days: 1 },
+  { code: 'ANM', name: 'Final animation', stage: 'animation', bid_days: 2 },
+  { code: 'FX', name: 'FX', stage: 'finaling', bid_days: 2 },
+  { code: 'LGT', name: 'Lighting', stage: 'finaling', bid_days: 2 },
+  { code: 'CMP', name: 'Comp', stage: 'finaling', bid_days: 1.5 },
 ];
 
 /** Deterministic FNV-1a hash so the mock production is identical on every load. */
@@ -175,7 +175,7 @@ function taskStatus(progress: number, index: number, count: number, key: string)
   return 'wtg';
 }
 
-function assetStatus(statuses: string[]): string {
+function asset_status(statuses: string[]): string {
   if (statuses.every((s) => s === 'apr')) return 'apr';
   if (statuses.some((s) => s === 'ip' || s === 'rev' || s === 'rtk' || s === 'apr')) return 'ip';
   if (statuses.some((s) => s === 'rdy')) return 'rdy';
@@ -190,18 +190,18 @@ function shotStatus(statuses: string[], seeds: TaskSeed[]): string {
   return shotStatusByTask[seeds[current].code];
 }
 
-function reviewerFor(seedCode: string, assigneeId: string): string {
+function reviewerFor(seedCode: string, assignee: string): string {
   const reviewer = reviewerByTask[seedCode] ?? DIRECTOR_ID;
-  return reviewer === assigneeId ? DIRECTOR_ID : reviewer;
+  return reviewer === assignee ? DIRECTOR_ID : reviewer;
 }
 
-interface EntityRef {
+interface LinkedRecord {
   type: 'Shot' | 'Asset';
   id: string;
   code: string;
   progress: number;
-  frameIn: number;
-  frameOut: number;
+  frame_in: number;
+  frame_out: number;
   scheduleOffset: number;
 }
 
@@ -209,109 +209,109 @@ const tasks: Task[] = [];
 const versions: Version[] = [];
 const notes: Note[] = [];
 
-function buildEntity(entity: EntityRef, seeds: TaskSeed[]): string[] {
+function buildLinked(record: LinkedRecord, seeds: TaskSeed[]): string[] {
   return seeds.map((seed, index) => {
-    const key = `${entity.id}:${seed.code}`;
+    const key = `${record.id}:${seed.code}`;
     const h = hash(key);
-    const status = taskStatus(entity.progress, index, seeds.length, key);
-    const assigneeId = seed.code === 'ANM' && h % 3 === 0 ? 'p05' : assigneeByTask[seed.code];
-    const dueOffset = entity.scheduleOffset + (index + 1) * 4;
+    const status = taskStatus(record.progress, index, seeds.length, key);
+    const assignee = seed.code === 'ANM' && h % 3 === 0 ? 'p05' : assigneeByTask[seed.code];
+    const dueOffset = record.scheduleOffset + (index + 1) * 4;
     const inFlight = status === 'ip' || status === 'rev' || status === 'rtk';
-    const loggedDays =
+    const logged_days =
       status === 'apr'
-        ? Math.round(seed.bidDays * (0.8 + (h % 50) / 100) * 10) / 10
+        ? Math.round(seed.bid_days * (0.8 + (h % 50) / 100) * 10) / 10
         : inFlight
-          ? Math.round(seed.bidDays * 0.5 * 10) / 10
+          ? Math.round(seed.bid_days * 0.5 * 10) / 10
           : 0;
 
-    const startOffset = dueOffset - Math.max(2, Math.round(seed.bidDays * 1.4));
-    const taskId = `t-${entity.id}-${seed.code.toLowerCase()}`;
+    const startOffset = dueOffset - Math.max(2, Math.round(seed.bid_days * 1.4));
+    const taskId = `t-${record.id}-${seed.code.toLowerCase()}`;
     const task: Task = {
       id: taskId,
-      projectId: ANIMATION_PROJECT_ID,
+      project: ANIMATION_PROJECT_ID,
       name: seed.name,
-      entityType: entity.type,
-      entityId: entity.id,
+      link_table: record.type,
+      link: record.id,
       stage: seed.stage,
-      assigneeId,
+      assigned_to: assignee,
       status,
-      bidDays: seed.bidDays,
-      loggedDays,
-      startDate: isoAt(startOffset).slice(0, 10),
-      dueDate: isoAt(dueOffset).slice(0, 10),
+      bid_days: seed.bid_days,
+      logged_days,
+      start_date: isoAt(startOffset).slice(0, 10),
+      due_date: isoAt(dueOffset).slice(0, 10),
       todos: buildTodos(taskId, seed.code, status, h),
     };
     tasks.push(task);
 
     const versionCount =
       status === 'ip' ? h % 2 : status === 'apr' || status === 'rev' || status === 'rtk' ? 1 + (h % 3) : 0;
-    const reviewerId = reviewerFor(seed.code, assigneeId);
+    const reviewerId = reviewerFor(seed.code, assignee);
 
     for (let n = 1; n <= versionCount; n++) {
       const isLatest = n === versionCount;
       const versionStatus = isLatest && status !== 'ip' ? status : 'rtk';
-      const code = `${entity.code}_${seed.code}_v${String(n).padStart(3, '0')}`;
+      const code = `${record.code}_${seed.code}_v${String(n).padStart(3, '0')}`;
       const submittedOffset = dueOffset - (versionCount - n) * 2 - 3;
       const version: Version = {
         id: `v-${code.toLowerCase()}`,
-        projectId: ANIMATION_PROJECT_ID,
-        code,
-        taskId: task.id,
-        createdById: assigneeId,
+        project: ANIMATION_PROJECT_ID,
+        name: code,
+        task: task.id,
+        created_by: assignee,
         status: versionStatus,
-        submittedAt: isoAt(submittedOffset),
-        frameIn: entity.frameIn,
-        frameOut: entity.frameOut,
+        submitted_at: isoAt(submittedOffset),
+        frame_in: record.frame_in,
+        frame_out: record.frame_out,
         description:
           n === 1
             ? 'First pass.'
             : versionStatus === 'apr'
               ? 'Final polish.'
               : `Addressed notes from v${String(n - 1).padStart(3, '0')}.`,
-        reviewedById: versionStatus === 'apr' || versionStatus === 'rtk' ? reviewerId : undefined,
+        reviewed_by: versionStatus === 'apr' || versionStatus === 'rtk' ? reviewerId : undefined,
       };
       versions.push(version);
 
       if (versionStatus === 'rtk') {
-        const length = entity.frameOut - entity.frameIn + 1;
+        const length = record.frame_out - record.frame_in + 1;
         const addressed = !isLatest;
         notes.push({
           id: `n-${version.id}`,
-          projectId: ANIMATION_PROJECT_ID,
+          project: ANIMATION_PROJECT_ID,
           status: addressed ? 'closed' : 'open',
-          versionId: version.id,
-          authorId: reviewerId,
-          toId: assigneeId,
-          body: pick(retakeNotes[seed.code], code),
-          frame: entity.frameIn + (hash(`${code}:frame`) % length),
-          hasMarkup: hash(`${code}:markup`) % 2 === 0,
-          createdAt: isoAt(submittedOffset + 1),
+          version: version.id,
+          author: reviewerId,
+          to: [assignee],
+          name: pick(retakeNotes[seed.code], code),
+          frame: record.frame_in + (hash(`${code}:frame`) % length),
+          has_markup: hash(`${code}:markup`) % 2 === 0,
+          created_at: isoAt(submittedOffset + 1),
         });
         if (addressed) {
           notes.push({
             id: `n-${version.id}-reply`,
-            projectId: ANIMATION_PROJECT_ID,
-            parentNoteId: `n-${version.id}`,
+            project: ANIMATION_PROJECT_ID,
+            reply_to: `n-${version.id}`,
             status: 'closed',
-            versionId: version.id,
-            authorId: assigneeId,
-            toId: reviewerId,
-            body: `Thanks. Addressed in v${String(n + 1).padStart(3, '0')}.`,
-            hasMarkup: false,
-            createdAt: isoAt(submittedOffset + 1.8),
+            version: version.id,
+            author: assignee,
+            to: [reviewerId],
+            name: `Thanks. Addressed in v${String(n + 1).padStart(3, '0')}.`,
+            has_markup: false,
+            created_at: isoAt(submittedOffset + 1.8),
           });
         }
       } else if (versionStatus === 'apr') {
         notes.push({
           id: `n-${version.id}`,
-          projectId: ANIMATION_PROJECT_ID,
+          project: ANIMATION_PROJECT_ID,
           status: 'closed',
-          versionId: version.id,
-          authorId: reviewerId,
-          toId: assigneeId,
-          body: pick(approvalNotes, code),
-          hasMarkup: false,
-          createdAt: isoAt(submittedOffset + 1),
+          version: version.id,
+          author: reviewerId,
+          to: [assignee],
+          name: pick(approvalNotes, code),
+          has_markup: false,
+          created_at: isoAt(submittedOffset + 1),
         });
       }
     }
@@ -322,43 +322,43 @@ function buildEntity(entity: EntityRef, seeds: TaskSeed[]): string[] {
 
 
 export const assets: Asset[] = assetSeeds.map((seed) => {
-  const statuses = buildEntity(
+  const statuses = buildLinked(
     {
       type: 'Asset',
       id: seed.id,
       code: seed.code,
       progress: assetProgress[seed.id],
-      frameIn: 1001,
-      frameOut: 1048,
+      frame_in: 1001,
+      frame_out: 1048,
       scheduleOffset: 7,
     },
     assetTaskSeeds,
   );
-  return { ...seed, status: assetStatus(statuses) };
+  return { ...seed, status: asset_status(statuses) };
 });
 
 const animationShots: Shot[] = animationShotSeeds.map((seed) => {
-  const sequenceIndex = sequences.findIndex((s) => s.id === seed.sequenceId);
-  const statuses = buildEntity(
+  const sequenceIndex = sequences.findIndex((s) => s.id === seed.sequence);
+  const statuses = buildLinked(
     {
       type: 'Shot',
       id: seed.id,
-      code: seed.code,
+      code: seed.name,
       progress: shotProgress[seed.id],
-      frameIn: seed.frameIn,
-      frameOut: seed.frameOut,
+      frame_in: seed.frame_in,
+      frame_out: seed.frame_out,
       scheduleOffset: 20 + sequenceIndex * 30,
     },
     shotTaskSeeds,
   );
   const latest = versions
-    .filter((v) => v.taskId.startsWith(`t-${seed.id}-`))
-    .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))[0];
+    .filter((v) => v.task.startsWith(`t-${seed.id}-`))
+    .sort((a, b) => b.submitted_at.localeCompare(a.submitted_at))[0];
   return {
     ...seed,
     status: shotStatus(statuses, shotTaskSeeds),
-    updatedAt: latest?.submittedAt ?? seed.createdAt,
-    updatedById: latest?.createdById ?? seed.createdById,
+    updated_at: latest?.submitted_at ?? seed.created_at,
+    updated_by: latest?.created_by ?? seed.created_by,
   };
 });
 
@@ -372,13 +372,13 @@ const taskById = (id: string) => tasks.find((t) => t.id === id)!;
     {
       ...comp,
       id: `${comp.id}-roto`,
-      parentTaskId: comp.id,
+      parent_task: comp.id,
       name: "Roto Pip's wings",
-      assigneeId: 'p10',
+      assigned_to: 'p10',
       status: 'apr',
-      bidDays: 0.5,
-      loggedDays: 0.6,
-      dueDate: addDays(comp.startDate, 1),
+      bid_days: 0.5,
+      logged_days: 0.6,
+      due_date: addDays(comp.start_date, 1),
       todos: [
         { id: `${comp.id}-roto-1`, text: 'Left wing mattes', done: true },
         { id: `${comp.id}-roto-2`, text: 'Right wing mattes', done: true },
@@ -388,13 +388,13 @@ const taskById = (id: string) => tasks.find((t) => t.id === id)!;
     {
       ...comp,
       id: `${comp.id}-matte`,
-      parentTaskId: comp.id,
+      parent_task: comp.id,
       name: 'Skyline matte integration',
-      assigneeId: 'p11',
+      assigned_to: 'p11',
       status: 'ip',
-      bidDays: 1,
-      loggedDays: 0.5,
-      startDate: addDays(comp.startDate, 1),
+      bid_days: 1,
+      logged_days: 0.5,
+      start_date: addDays(comp.start_date, 1),
       todos: [
         { id: `${comp.id}-matte-1`, text: 'Match haze to plate', done: true },
         { id: `${comp.id}-matte-2`, text: 'Edge blend on rooftops', done: false },
@@ -408,39 +408,97 @@ const taskById = (id: string) => tasks.find((t) => t.id === id)!;
 {
   const t = (step: string) => taskById(`t-sh030_10-${step}`);
   const [stb, lay, anm, fx, lgt, cmp] = ['stb', 'lay', 'anm', 'fx', 'lgt', 'cmp'].map(t);
-  lay.startDate = addDays(stb.dueDate, 1);
-  lay.dependencies = [{ predecessorId: stb.id, type: 'FS' }];
-  anm.startDate = addDays(lay.dueDate, -1);
-  anm.dependencies = [{ predecessorId: lay.id, type: 'FS' }];
-  fx.startDate = anm.startDate;
-  fx.dependencies = [{ predecessorId: anm.id, type: 'SS' }];
-  lgt.dependencies = [{ predecessorId: fx.id, type: 'SF' }];
-  cmp.dueDate = lgt.dueDate;
-  cmp.startDate = addDays(lgt.dueDate, -3);
-  cmp.dependencies = [{ predecessorId: lgt.id, type: 'FF' }];
+  lay.start_date = addDays(stb.due_date, 1);
+  lay.depends_on = [{ predecessor: stb.id, type: 'FS' }];
+  anm.start_date = addDays(lay.due_date, -1);
+  anm.depends_on = [{ predecessor: lay.id, type: 'FS' }];
+  fx.start_date = anm.start_date;
+  fx.depends_on = [{ predecessor: anm.id, type: 'SS' }];
+  lgt.depends_on = [{ predecessor: fx.id, type: 'SF' }];
+  cmp.due_date = lgt.due_date;
+  cmp.start_date = addDays(lgt.due_date, -3);
+  cmp.depends_on = [{ predecessor: lgt.id, type: 'FF' }];
 }
 
 // Read receipts and status history, shown inline in note threads.
 for (const note of notes) {
-  if (note.parentNoteId) continue;
-  const created = Date.parse(note.createdAt);
-  note.readBy = [{ personId: note.toId, at: new Date(created + 0.15 * DAY_MS).toISOString() }];
+  if (note.reply_to) continue;
+  const created = Date.parse(note.created_at);
+  note.read_by = [{ person: note.to[0], at: new Date(created + 0.15 * DAY_MS).toISOString() }];
   if (note.status === 'closed') {
-    const reply = notes.find((r) => r.parentNoteId === note.id);
-    const closedAt = reply ? Date.parse(reply.createdAt) + 0.05 * DAY_MS : created + 0.4 * DAY_MS;
-    note.statusChanges = [{ from: 'open', to: 'closed', byId: note.toId, at: new Date(closedAt).toISOString() }];
+    const reply = notes.find((r) => r.reply_to === note.id);
+    const closedAt = reply ? Date.parse(reply.created_at) + 0.05 * DAY_MS : created + 0.4 * DAY_MS;
+    note.status_changes = [{ from: 'open', to: 'closed', by: note.to[0], at: new Date(closedAt).toISOString() }];
   }
 }
 
 // A task with sub-tasks shows the status they give it.
 {
-  const order = tables.find((table) => table.code === 'Task')?.fields.find((field) => field.code === 'status')?.validValues ?? [];
+  const order = tables.find((table) => table.api_name === 'Task')?.fields.find((field) => field.api_name === 'status')?.validValues ?? [];
   for (const [id, status] of Object.entries(parentStatusChanges(tasks, order))) taskById(id).status = status;
 }
 
-export const shots: Shot[] = [...animationShots, ...teaserShots].map((shot) => ({
-  ...shot,
-  taskIds: tasks.filter((task) => task.entityId === shot.id && !task.parentTaskId).map((task) => task.id),
-}));
+export const shots: Shot[] = [...animationShots, ...teaserShots];
+
+{
+  const streetHave = shots.filter((shot) => shot.assets.includes('a-street')).length;
+  const poleHave = shots.filter((shot) => shot.assets.includes('a-pole')).length;
+  const streetNeed = Math.max(0, 125 - streetHave);
+  const poleNeed = Math.max(0, 49 - poleHave);
+  const allAssets = assets.map((asset) => asset.id);
+  for (let index = 0; index < Math.max(120, streetNeed); index += 1) {
+    const linked = index < streetNeed ? ['a-street'] : [];
+    if (index < poleNeed) linked.push('a-pole');
+    const assetsForShot = index === 0 ? [...new Set([...allAssets, ...linked])] : linked;
+    shots.push({
+      id: `sh040_${index + 1}`,
+      project: 'prj01',
+      name: `040_${String(index + 1).padStart(4, '0')}`,
+      sequence: 'seq040',
+      description: 'Street study.',
+      status: 'nrdy',
+      frame_in: 1001,
+      frame_out: 1048,
+      total_frames: 48,
+      due_date: '2026-12-01',
+      animation_due: '2026-11-03',
+      assets: assetsForShot,
+      created_at: '2026-10-01T10:00:00Z',
+      created_by: 'p02',
+      updated_at: '2026-10-01T10:00:00Z',
+      updated_by: 'p02',
+    });
+  }
+}
+
+// Template records stay off the generated Lamplighter production, including the street-study shot that links every asset.
+assets.push({
+  id: 'a-tpl-hero',
+  project: 'tprj-3d',
+  code: 'CHR_hero',
+  name: 'Template hero',
+  type: 'character',
+  description: 'The starter character on the 3D Animation template.',
+  status: 'wtg',
+});
+
+shots.push({
+  id: 'shTPL_10',
+  project: 'tprj-3d',
+  name: '010_0010',
+  sequence: 'seqTPL',
+  description: 'The starter shot on the 3D Animation template.',
+  status: 'nrdy',
+  frame_in: 1001,
+  frame_out: 1048,
+  total_frames: 48,
+  due_date: '2026-08-20',
+  animation_due: '2026-07-23',
+  assets: ['a-tpl-hero'],
+  created_at: '2026-08-20T10:00:00Z',
+  created_by: 'p01',
+  updated_at: '2026-08-20T10:00:00Z',
+  updated_by: 'p01',
+});
 
 export { tasks, versions, notes };

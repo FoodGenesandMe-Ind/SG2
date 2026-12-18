@@ -3,7 +3,7 @@ import type { FieldDef, ListValue } from './types';
 
 type ChoiceField = Pick<FieldDef, 'type' | 'options' | 'validValues'>;
 
-/** A field's values, for its project. A Status field not yet resolved for a project falls back to the starter statuses. */
+/** A field's values. A Status field with no resolved options falls back to the starter statuses. */
 function poolOf(field: ChoiceField): ListValue[] {
   return field.options ?? (field.type === 'status' ? statusValues : []);
 }
@@ -20,7 +20,7 @@ export function choiceLabel(field: ChoiceField, code: string, display: 'long' | 
   return display === 'short' ? value.shortLabel || value.label : value.label;
 }
 
-/** The values a field offers in this project, in the project's order. Order is the only workflow meaning a value carries. */
+/** The values a field offers, in the field's order. Order is the only workflow meaning a value carries. */
 export function choiceOptions(field: ChoiceField): ListValue[] {
   const codes = field.validValues ?? poolOf(field).map((value) => value.code);
   return codes.map((code) => choiceOf(field, code)!).filter(Boolean);

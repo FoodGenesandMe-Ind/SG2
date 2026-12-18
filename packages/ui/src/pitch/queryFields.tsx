@@ -1,6 +1,6 @@
 import { resolveTableConfig, type EffectiveField } from '@sgp/mock-data';
 import { findRecord, idsOfValue, recordsOf, type AnyRecord } from './records';
-export { QueryCell, QueryExpandProvider, QueryOptions, QuerySourceContext, QueryStrip, type QuerySource } from './queryFieldsUi';
+export { QueryCell, QueryExpandProvider, QueryOptions, QuerySourceContext, QueryStrip, SplitHeaderLabel, type QuerySource } from './queryFieldsUi';
 export {
   defaultQuery,
   evaluateQuery,
@@ -8,6 +8,7 @@ export {
   queryDescription,
   querySortValue,
   splitColumns,
+  splitHeaderChoices,
   splitParent,
   type SplitField,
 } from './queryEngine';
@@ -21,8 +22,8 @@ function rowsFor(table: string, source?: { records?: (table: string) => AnyRecor
 }
 
 /**
- * Walks links out from records, one step per `via` entry, the same way a detail tab does: `"Task.entityId"` takes
- * the Task records whose Entity link points at the current records; `"assetIds"` follows the current records' own link.
+ * Walks links out from records, one step per `via` entry, the same way a detail tab does: `"Task.link"` takes
+ * the Task records whose Entity link points at the current records; `"assets"` follows the current records' own link.
  */
 export function walkVia(
   table: string,
@@ -37,7 +38,7 @@ export function walkVia(
       const ids = new Set(current.rows.map((row) => row.id));
       current = { table: stepTable, rows: rowsFor(stepTable, source).filter((row) => idsOfValue(row[stepField]).some((id) => ids.has(id))) };
     } else if (stepField) {
-      const field = fieldsFor(current.table, source).find((item) => item.code === stepField);
+      const field = fieldsFor(current.table, source).find((item) => item.api_name === stepField);
       const found = current.rows.flatMap((row) => idsOfValue(row[stepField]).map((id) => findRecord(field?.linkTo ?? [], id)).filter((item) => !!item));
       const target = found[0]?.table ?? field?.linkTo?.[0] ?? '';
       const own = rowsFor(target, source);
@@ -57,7 +58,7 @@ export function viaTable(
   for (const step of via) {
     const [stepTable, stepField] = step.includes('.') ? step.split('.') : [undefined, step];
     if (stepTable) current = stepTable;
-    else current = fieldsFor(current, source).find((item) => item.code === stepField)?.linkTo?.[0] ?? '';
+    else current = fieldsFor(current, source).find((item) => item.api_name === stepField)?.linkTo?.[0] ?? '';
   }
   return current;
 }

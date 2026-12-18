@@ -1,6 +1,6 @@
 interface StatusNode {
   id: string;
-  parentTaskId?: string;
+  parent_task?: string;
   status: string;
 }
 
@@ -21,7 +21,7 @@ export function derivedStatus(childStatuses: string[], order: string[]): string 
 export function parentStatusChanges(tasks: StatusNode[], order: string[]): Record<string, string> {
   const children = new Map<string, string[]>();
   for (const task of tasks) {
-    if (task.parentTaskId) children.set(task.parentTaskId, [...(children.get(task.parentTaskId) ?? []), task.status]);
+    if (task.parent_task) children.set(task.parent_task, [...(children.get(task.parent_task) ?? []), task.status]);
   }
   const changes: Record<string, string> = {};
   for (const task of tasks) {
@@ -32,5 +32,5 @@ export function parentStatusChanges(tasks: StatusNode[], order: string[]): Recor
 }
 
 export function hasSubTasks(tasks: StatusNode[], id: string) {
-  return tasks.some((task) => task.parentTaskId === id);
+  return tasks.some((task) => task.parent_task === id);
 }

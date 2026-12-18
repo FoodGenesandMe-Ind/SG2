@@ -18,6 +18,94 @@ export function moveColumn(order: string[], code: string, insertAt: number) {
   return next;
 }
 
+/** Split a grid template into tracks, keeping spaces inside minmax() and calc(). */
+function splitTracks(template: string) {
+  const tracks: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of template.trim()) {
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (ch === ' ' && depth === 0) {
+      if (current) tracks.push(current);
+      current = '';
+    } else current += ch;
+  }
+  if (current) tracks.push(current);
+  return tracks;
+}
+
+/**
+ * Show a column resize while the pointer moves, without re-rendering the table.
+ * The width is saved once, when the drag ends.
+ */
+function paintColumnWidth(
+  table: HTMLElement,
+  header: HTMLElement,
+  width: number,
+  startWidth: number,
+  pinned: Record<string, number>,
+) {
+  const row = header.parentElement;
+  if (!row) return;
+  const cells = [...row.children];
+  const index = cells.indexOf(header);
+  if (index < 0) return;
+  const pinnedAt = new Map<number, number>();
+  for (const [code, px] of Object.entries(pinned)) {
+    const cell = cells.find((child) => (child as HTMLElement).dataset.col === code);
+    if (cell) pinnedAt.set(cells.indexOf(cell), px);
+  }
+  const grids = [...table.querySelectorAll<HTMLElement>('*')].filter((el) => el.style.gridTemplateColumns);
+  const pane = grids.find((el) => el.style.width);
+  const previousEdge = pane?.style.width;
+  for (const el of grids) {
+    const tracks = splitTracks(el.style.gridTemplateColumns);
+    if (index >= tracks.length) continue;
+    const sized = !!el.style.width;
+    const base = sized ? (el.dataset.resizePane ? Number(el.dataset.resizePane) : el.getBoundingClientRect().width) : 0;
+    if (sized && !el.dataset.resizePane) el.dataset.resizePane = String(base);
+    for (const [at, px] of pinnedAt) if (at < tracks.length && at >= 0) tracks[at] = `${px}px`;
+    tracks[index] = `${width}px`;
+    el.style.gridTemplateColumns = tracks.join(' ');
+    if (sized) el.style.width = `${Math.round(base + width - startWidth)}px`;
+  }
+  if (table.style.width) {
+    const base = table.dataset.resizePane ? Number(table.dataset.resizePane) : table.getBoundingClientRect().width;
+    if (!table.dataset.resizePane) table.dataset.resizePane = String(base);
+    table.style.width = `${Math.round(base + width - startWidth)}px`;
+  }
+  if (pane?.dataset.resizePane) {
+    const edge = `${Math.round(Number(pane.dataset.resizePane) + width - startWidth)}px`;
+    table.querySelectorAll<HTMLElement>('*').forEach((el) => {
+      if (el.dataset.resizeEdge || (previousEdge && el.style.left === previousEdge)) {
+        el.dataset.resizeEdge = '1';
+        el.style.left = edge;
+      }
+    });
+    const divider = table.parentElement?.parentElement?.querySelector<HTMLElement>('[aria-label="Resize the column pane"]');
+    if (divider) divider.style.left = edge;
+  }
+  if (header.getAttribute('aria-label') === 'Thumbnail') {
+    const height = `max(var(--sgp-row-compact), calc((${width}px - 1rem) * 9 / 16 + 4px))`;
+    table.querySelectorAll<HTMLElement>('[data-shot-id]').forEach((record) => {
+      if (record.style.minHeight) record.style.minHeight = height;
+      else record.style.height = height;
+    });
+  }
+}
+
+function clearResizeMarks(table: HTMLElement | null) {
+  if (!table) return;
+  delete table.dataset.resizePane;
+  table.querySelectorAll<HTMLElement>('[data-resize-pane]').forEach((el) => {
+    delete el.dataset.resizePane;
+  });
+  table.querySelectorAll<HTMLElement>('[data-resize-edge]').forEach((el) => {
+    delete el.dataset.resizeEdge;
+  });
+}
+
 /** Widest natural width of every cell in a column, as Excel does on a double-click of the header edge. */
 function fitWidth(table: HTMLElement, code: string) {
   const cells = [...table.querySelectorAll<HTMLElement>(`[data-col="${CSS.escape(code)}"]`)];
@@ -28,9 +116,7 @@ function fitWidth(table: HTMLElement, code: string) {
   return Math.min(MAX_AUTO_WIDTH, Math.max(MIN_WIDTH, Math.ceil(widest) + 2));
 }
 
-interface DragState {
-  code: string;
-  label: string;
+interface DragState { api_name: string; label: string;
   x: number;
   y: number;
   insertAt: number;
@@ -84,7 +170,6 @@ export function useColumnLayout({
   flexible?: string[];
 }) {
   const [drag, setDrag] = useState<DragState | null>(null);
-  const [resizing, setResizing] = useState<string | null>(null);
   const dragRef = useRef<DragState | null>(null);
   // The click that ends a move or a resize is not a click on the header.
   const justMoved = useRef(false);
@@ -103,7 +188,7 @@ export function useColumnLayout({
       const found = rects.findIndex((r) => e.clientX < r.left + r.width / 2);
       const insertAt = found < 0 ? rects.length : found;
       const edge = insertAt < rects.length ? rects[insertAt]!.left : rects[rects.length - 1]!.right;
-      const next = { code, label, x: e.clientX, y: e.clientY, insertAt, lineX: edge - table.getBoundingClientRect().left };
+      const next = { api_name: code, label, x: e.clientX, y: e.clientY, insertAt, lineX: edge - table.getBoundingClientRect().left };
       dragRef.current = next;
       setDrag(next);
     };
@@ -140,11 +225,44 @@ export function useColumnLayout({
     const startX = event.clientX;
     const startWidth = header.getBoundingClientRect().width;
     const pinned = pinnedWidths(code);
-    setResizing(code);
+    let latest = Math.round(startWidth);
+    let moved = false;
+    let frame = 0;
+    const guide = document.createElement('span');
+    guide.setAttribute('aria-hidden', 'true');
+    guide.className = 'pointer-events-none absolute top-0 bottom-0 z-30 w-px bg-accent';
+    const placeGuide = () => {
+      const table = tableRef.current;
+      if (!table) return;
+      if (!guide.isConnected) table.appendChild(guide);
+      const live = table.querySelector<HTMLElement>(`[role=columnheader][data-col="${CSS.escape(code)}"]`) ?? header;
+      guide.style.left = `${live.getBoundingClientRect().right - table.getBoundingClientRect().left}px`;
+    };
+    const paint = () => {
+      frame = 0;
+      if (tableRef.current) paintColumnWidth(tableRef.current, header, latest, startWidth, pinned);
+      placeGuide();
+    };
+    placeGuide();
+    const line = event.currentTarget.firstElementChild;
+    line?.classList.add('bg-accent');
+    line?.classList.remove('bg-transparent');
     const setCursor = track(
-      (e) => onWidth(code, Math.max(MIN_WIDTH, Math.round(startWidth + e.clientX - startX)), pinned),
+      (e) => {
+        moved = true;
+        latest = Math.max(MIN_WIDTH, Math.round(startWidth + e.clientX - startX));
+        if (!frame) frame = requestAnimationFrame(paint);
+      },
       () => {
-        setResizing(null);
+        if (frame) cancelAnimationFrame(frame);
+        if (moved) {
+          paint();
+          onWidth(code, latest, pinned);
+        }
+        clearResizeMarks(tableRef.current);
+        guide.remove();
+        line?.classList.remove('bg-accent');
+        line?.classList.add('bg-transparent');
         justMoved.current = true;
       },
       'col-resize',
@@ -193,12 +311,12 @@ export function useColumnLayout({
         className="group/resize absolute top-0 -right-1 z-10 flex h-full w-2 cursor-col-resize justify-center"
       >
         <span
-          className={`h-full w-0.5 ${resizing === code ? 'bg-accent' : 'bg-transparent group-hover/resize:bg-accent'}`}
+          className="h-full w-0.5 bg-transparent group-hover/resize:bg-accent"
         />
       </span>
     ) : null;
 
-  const from = drag ? order.indexOf(drag.code) : -1;
+  const from = drag ? order.indexOf(drag.api_name) : -1;
   const moves = !!drag && drag.insertAt !== from && drag.insertAt !== from + 1;
 
   /**
@@ -226,7 +344,7 @@ export function useColumnLayout({
     </>
   ) : null;
 
-  return { headerProps, handle, overlay, movingCode: drag?.code ?? null };
+  return { headerProps, handle, overlay, movingCode: drag?.api_name ?? null };
 }
 
 /** The sort a click on a column header gives: ascending by that column, or the other direction if it already leads. */

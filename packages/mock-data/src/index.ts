@@ -3,7 +3,7 @@ export {
   company,
   templates,
   templateVersions,
-  permissionSets,
+  permissions,
   statusValues,
   fieldConfigLayers,
   changeDecisions,
@@ -14,9 +14,10 @@ export { choiceLabel, choiceOf, choiceOptions } from './choices';
 export { derivedStatus, hasSubTasks, parentStatusChanges } from './subtasks';
 export { people } from './people';
 export { projects, sequences } from './project';
-export { assets, shots, tasks, versions, notes } from './generate';
-export { issues, issueComments, bids, subBids, reels } from './customTables';
-export { tables } from './schema';
+export { assets, shots, tasks, versions } from './generate';
+export { notes, teams, teamsAvailable, noteAddressesPerson } from './notes';
+export { issues, issueComments, reels } from './customTables';
+export { tables, tableHasProject } from './schema';
 export {
   exampleConditionalFormats,
   exampleProjectFormats,
@@ -28,6 +29,7 @@ export {
 export { events } from './events';
 export {
   branchStatus,
+  projectLineage,
   buildNavTree,
   permissionsFor,
   proposalsForTemplate,
@@ -37,6 +39,8 @@ export {
   resolvePageScope,
   resolveQueryScope,
   resolveTableConfig,
+  withProjectValues,
+  apiNameFromLabel,
   sameScope,
   type BranchStatus,
   type EffectiveField,
@@ -46,6 +50,7 @@ export {
   type LocalChange,
   type NavFolder,
   type NavLevel,
+  type NavTreeOptions,
   type NavTree,
   type Proposal,
 } from './config';

@@ -3,6 +3,7 @@ import { formatDate } from './dates';
 import { personName } from './people';
 import { findRecord, recordName, type AnyRecord } from './records';
 import { readHop, relatedField } from './relatedFields';
+import { reverseIdsOf } from './reverseLinks';
 /** A formula result: a number, an ISO date, a text, or a yes/no from a comparison. */
 export type FormulaResult = number | string | boolean | null;
 
@@ -193,17 +194,17 @@ function callFn(name: FormulaFn, values: FormulaResult[]): FormulaResult {
 /** A field's value as a formula reads it: links, people, and list values by their names. */
 function fieldValue(field: EffectiveField | undefined, raw: unknown): FormulaResult {
   if (field && raw != null && raw !== '') {
-    if (field.type === 'entity') {
+    if (field.type === 'link') {
       const found = findRecord(field.linkTo ?? [], String(raw));
       return found ? recordName(found.table, found.record) : String(raw);
     }
-    if (field.type === 'multi-entity' && Array.isArray(raw)) {
+    if (field.type === 'multi_link' && Array.isArray(raw)) {
       return raw.map((id) => {
         const found = findRecord(field.linkTo ?? [], String(id));
         return found ? recordName(found.table, found.record) : String(id);
       }).join(', ');
     }
-    if (field.type === 'user') return personName(String(raw));
+    if (field.type === 'person') return personName(String(raw));
     if (field.type === 'status' || field.type === 'list') {
       const codes = Array.isArray(raw) ? raw : [raw];
       return codes.map((code) => choiceOf(field, String(code))?.label ?? String(code)).join(', ');
@@ -248,22 +249,22 @@ export function evaluateExpr(
   if ('duration' in expr) return (expr.duration.weeks ?? 0) * 7 + (expr.duration.days ?? 0);
   if ('value' in expr) return expr.value;
   if ('field' in expr && typeof expr.field === 'string') {
-    const field = fields.find((item) => item.code === expr.field);
-    if (field?.type === 'calculated' && field.formula && !stack.has(field.code)) {
+    const field = fields.find((item) => item.api_name === expr.field);
+    if (field?.type === 'calculated' && field.formula && !stack.has(field.api_name)) {
       const next = new Set(stack);
-      next.add(field.code);
+      next.add(field.api_name);
       return evaluateExpr(field.formula, record, fields, next);
     }
     if (!field && expr.field.includes('.')) {
       // A field read through links, such as link.shots.sequence: follow them from this record.
-      const hop = relatedField(expr.field, fields, (record.projectId as string | null | undefined) ?? null);
+      const hop = relatedField(expr.field, fields, (record.project as string | null | undefined) ?? null);
       if (!hop) return null;
       const raw = readHop(record as AnyRecord, hop);
       if (!Array.isArray(raw)) return fieldValue(hop, raw);
       const parts = raw.map((item) => fieldValue(hop, item)).filter((item) => item != null && item !== '');
       return parts.length ? parts.map(asText).join(', ') : null;
     }
-    return fieldValue(field, record[expr.field]);
+    return fieldValue(field, field?.reverseOf ? reverseIdsOf(record as AnyRecord, field) : record[expr.field]);
   }
   return null;
 }
@@ -271,11 +272,11 @@ export function evaluateExpr(
 /** The value a calculated field has on one record. A formula that mentions itself uses the stored value. */
 export function calculateField(field: EffectiveField, record: Record<string, unknown>, fields: EffectiveField[] = [field]): FormulaResult {
   if (field.type !== 'calculated' || !field.formula) {
-    const raw = record[field.code];
+    const raw = record[field.api_name];
     if (typeof raw === 'number' || typeof raw === 'string' || typeof raw === 'boolean') return raw;
     return null;
   }
-  return evaluateExpr(field.formula, record, fields, new Set([field.code]));
+  return evaluateExpr(field.formula, record, fields, new Set([field.api_name]));
 }
 
 /** Text for a calculated result. Dates stay as ISO so the caller can format them. */

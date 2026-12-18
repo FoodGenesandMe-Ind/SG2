@@ -16,7 +16,7 @@ isProject: false
 
 # All app actions
 
-Living catalog of **every** product action a **User**, **API** client, or **Agent** can attempt. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [architecture.md](architecture.md), [api_plan.md](api_plan.md), [roadmap.md](../roadmap.md), Storybook → Studio neutral → **Permissions** (`packages/ui/src/pitch/RoleEditor.tsx`, `roles.ts`).
+Living catalog of **every** product action a **User**, **API** client, or **Agent** can attempt. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md), [architecture.md](architecture.md), [api_plan.md](api_plan.md), [Product_roadmap.md](../Product_roadmap.md), Storybook → Studio neutral → **Permissions** (`packages/ui/src/pitch/RoleEditor.tsx`, `roles.ts`).
 
 This file is the source of truth for:
 
@@ -29,11 +29,11 @@ This file is the source of truth for:
 ## Rules that never bend
 
 1. **One permission system.** Users, API keys (named integrations), and Agents all evaluate the same company permission + project permission(s) + field conditions + hard platform rules.
-2. **Agents inherit the asking user.** An Agent acting for user U may only succeed on actions U is allowed to perform. The Agent must load U’s effective permissions before any mutating tool call. API scripts use their own integration permission set, not a human’s, unless they explicitly sudo (audited).
+2. **Agents inherit the asking user.** An Agent acting for user U may only succeed on actions U is allowed to perform. The Agent must load U’s effective permissions before any mutating tool call. API scripts use their own integration Permission role, not a human’s, unless they explicitly sudo (audited).
 3. **Denied ≠ invisible to Agents.** If a tool is denied, the Agent still knows what the feature is, why it was denied (which gate), and how a permitted person would do it—so it can teach, not stonewall.
-4. **Hard platform rules** cannot be granted by any permission set (examples: no self-approval; system-locked timecards after payroll cannot unlock; Finance tables never appear in Production).
+4. **Hard platform rules** cannot be granted by any Permission role (examples: no self-approval; system-locked timecards after payroll cannot unlock; Finance tables never appear in Production; nobody can create or delete an event, and system Event fields cannot be updated).
 5. **Explain tools are always available** for product knowledge (`help.explain_feature`). Data-bearing tools still respect read gates.
-6. **Events.** Every successful mutating action writes an Event (same transaction). Agents and APIs can subscribe like anyone else.
+6. **Events.** Every successful mutating action writes an Event (same transaction). Agents and APIs can subscribe like anyone else. The Event table is a system table. Nobody can create or delete an event. System Event fields stay read-only. A Company admin can add custom Event fields, and only those custom fields can be updated.
 
 ---
 
@@ -53,7 +53,7 @@ Access vocabulary matches the Permissions Storybook:
 - **Hidden** — no access  
 - **Read only** — see, nothing else  
 - **Create / Edit / Delete** — combinable write flags  
-- **Conditions** — row/token limits, e.g. Edit Task status only when `Assigned to` is `current_user`
+- **Conditions** — row/token limits, e.g. Edit Task status only when `Assigned to` is `current_person`
 
 **Company access** (nav / modules) and **Project configuration** (page/schema/approve/…) are separate config rows in the matrix, not field cells.
 
@@ -63,19 +63,19 @@ Access vocabulary matches the Permissions Storybook:
 
 ### Company access (every user has one company permission)
 
-Baseline Default (Read): Inbox, Tasks, Timecards, My Pages, Agent panel.
+Baseline Default (Read): Home, My Pages, Agent panel. Notes addressed to you live under Home → Notes.
 
-Also gateable: Company Wiki, Asset Library, Company Pages, Projects, Users, Events, Issues, Tables (Studio admin).
+Also gateable: Company Wiki, Company Pages, Projects, People, Events, Issues, Tables (Admin). Projects and Events live under Admin; the Projects section (project workspaces) stays below company nav. Issues, Sequences, Shots, Assets, Tasks, Versions, Notes, and Reels live under Company Pages.
 
 ### Project configuration
 
-Configure pages · Manage shared pages · Manage permissions and members · Manage fields · Approve · Share by link.
+Configure pages · Manage shared pages · Manage permissions and members · Manage fields · Manage status fields · Approve · Share by link.
 
 ### Per-table fields
 
-Hidden / Read / Create / Edit / Delete per field, optional conditions (`current_user`, field comparisons, tokens).
+Hidden / Read / Create / Edit / Delete per field, optional conditions (`current_person`, field comparisons, tokens).
 
-### Starter permission sets (examples)
+### Starter Permission roles (examples)
 
 Project: Admin, Manager, Artist, Guest, Studio executive, Subcontractor.  
 Company: Company admin, Executive, Accounting, Default.
@@ -91,7 +91,7 @@ Company: Company admin, Executive, Accounting, Default.
 | Load asking user’s effective permissions | Always (self) | `permissions.effective_for_user` |
 | Dry-run: can this user perform action X on target Y? | Always (about that user if caller may see them; else self only) | `permissions.can` |
 | Explain why an action was / would be denied | Always | `permissions.explain_denial` |
-| Summarize a permission set in plain language | Read that permission | `permissions.summarize` |
+| Summarize a Permission role in plain language | Read that permission | `permissions.summarize` |
 
 ---
 
@@ -128,21 +128,21 @@ Studio-defined context-menu actions on selections (Flow AMI parity).
 | Apply a confirmed proposal | Same as underlying action | *(delegates)* |
 | Choose model / Auto / local / no-egress | Company AI preference | `agent.set_provider_mode` |
 | View own agent usage / metering | Own usage or admin | `agent.usage_read` |
-| Disable Agent panel for a permission set | Manage company permissions | `permissions.set_config` (`agentPanel`) |
+| Disable Agent panel for a Permission role | Manage company permissions | `permissions.set_config` (`agentPanel`) |
 
 Studios may hide the Agent panel for cost or process reasons; the catalog and `help.*` tools remain available to whoever still has panel access. Support docs can still describe agents when the panel is off.
 
 ---
 
-### API keys and integrations
+### API keys and API Users
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| List named integrations / API keys | Manage company admin | `integrations.list` |
-| Create API key with permission set | Manage company admin | `integrations.create` |
-| Rotate / revoke API key | Manage company admin | `integrations.revoke` |
-| Assign permission set to integration | Manage permissions | `integrations.set_permission` |
-| Call any public API as that integration | Integration’s own permission set | *(client SDK)* |
+| List API Users | Manage company admin | `api_users.list` |
+| Create API User (a Person of type API User) with an API key | Manage company admin | `api_users.create` |
+| Rotate / revoke API key | Manage company admin | `api_users.revoke` |
+| Assign Permission roles to an API User | Manage permissions | `api_users.set_permission` |
+| Call any public API as that API User | API User’s own Permission roles | *(client SDK)* |
 
 ---
 
@@ -160,7 +160,7 @@ Hard rule: **no self-approval** (cannot be disabled).
 
 ### Assets (records)
 
-Same record actions as [Records (CRUD)](#records-crud) on Asset tables (company library and project assets). Trait pages may add Tasks / Gantt / Publishes tabs.
+Same record actions as [Records (CRUD)](#records-crud) on Asset tables (project assets). Trait pages may add Tasks / Gantt / Publishes tabs.
 
 | Action | Gate | Tool |
 | --- | --- | --- |
@@ -173,7 +173,7 @@ Same record actions as [Records (CRUD)](#records-crud) on Asset tables (company 
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Sign in / sign out | Public / self | `auth.sign_in` / `auth.sign_out` |
+| Login / logout | Public / self | `auth.login` / `auth.logout` |
 | Refresh token | Valid session | `auth.refresh` |
 | Enable / use 2FA | Self or admin policy | `auth.mfa` |
 | SSO (OIDC / SAML) | Company IdP config | `auth.sso` |
@@ -237,7 +237,7 @@ Covers Database, Display, Conditional formatting tabs (Storybook).
 | --- | --- | --- |
 | Open Configure | Configure pages (shared) or owner (My Pages) | `pages.configure.open` |
 | Rename page (Keep / Escape / green flash) | Same | `pages.rename` |
-| Edit PageQuery (filters, match all/any, tokens) | Same | `pages.query.set` |
+| Edit PageQuery (filters, match all/any, tokens). The table stays fixed; a different table needs a new page | Same | `pages.query.set` |
 | Show Query (API) JSON (copy; Ctrl/Cmd+A selects JSON) | Same | `pages.query.export_json` |
 | Select Shot \| Task in Database (manage Task fields when Gantt on) | Configure pages; Gantt enabled | `pages.data.select_table` |
 | Rename table display name | Manage fields / schema | `schema.table.rename_label` |
@@ -285,7 +285,7 @@ Covers Database, Display, Conditional formatting tabs (Storybook).
 
 ### Pipeline structure (removed as built-ins)
 
-Departments and Pipeline steps are no longer tables or traits. A studio builds them from fields: a List field such as Stage on Tasks (options set per project), grouping by it, and query fields split by it. The former actions `pipeline.structure.*`, `pipeline.steps.assign`, and `schema.table.set_traits` (has_steps / has_departments) are retired.
+Departments and Pipeline steps are no longer tables or traits. A studio builds them from fields: a List field such as Stage on Tasks (Company values), grouping by it, and query fields split by it. The former actions `pipeline.structure.*`, `pipeline.steps.assign`, and `schema.table.set_traits` (has_steps / has_departments) are retired.
 
 ---
 
@@ -324,8 +324,12 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | Cursor read after ID N | Read Event (integration-friendly) | `events.cursor` |
 | Filter by table / type / actor | Read Event | `events.find` |
 | Export event range (CSV / Parquet) | Export + Read | `events.export` |
-| Archive / remove hosted range after export | Company admin + policy | `events.archive_range` |
-| Write custom application event | Integration permission | `events.log_custom` |
+| Create or delete an event | Nobody. The platform writes events. | — |
+| Update a system Event field | Nobody. System Event fields stay read-only, including for admins. | — |
+| Create a custom Event field | Company admin (Manage fields) | `schema.fields.create` |
+| Update a custom Event field | Edit that custom field | `events.update_custom` |
+| Archive / remove hosted range after export | Company admin + policy. This conflicts with the 2026-12-16 rule that nobody can delete an event. | `events.archive_range` |
+| Write custom application event | Integration permission. This conflicts with the 2026-12-16 rule that nobody can create an event. | `events.log_custom` |
 
 ---
 
@@ -346,21 +350,27 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| List fields (effective + layers) | Read schema or Manage fields | `schema.fields.list` |
+| List fields (Company configuration) | Read schema or Manage fields | `schema.fields.list` |
 | Open a field's configuration from its column header with Configure database (Page > Configure > Database, field selected; Task fields from the gantt open with Task selected) | Read schema or Manage fields | UI only (no tool) |
 | Open the current view's display settings from a column header with Configure display (Page > Configure > Display on the view showing now, field selected) | Configure pages | UI only (no tool) |
 | Wrap text from a column header (text, the name column, web links, Link and Multiple links, formulas; shown disabled on the gantt, which can't wrap) | Configure / own page | `pages.wrap.set` |
 | Create custom field (one form with Permissions and Create field below them; saved at once with its permissions, including optional per-permission conditions; Create field lights up once it has a name, a type, and what the type requires, such as a List's first value or a finished formula; a Query is built one step at a time — the table, a finished filter, and what it shows; including a Link or Multiple links to one table or any number of tables; a Link to several holds one record from any of them) | Manage fields | `schema.fields.create` |
 | Edit custom field (rename, change type, change linked tables, except removing a table the field still holds links to, unique values, formula, query, and permissions including optional conditions, all in one form; Update field, lit only once something changed, saves it all at once, with Delete field to its right, saved at once like Update field (asks first when the field holds values); leaving with changes asks whether to keep them; asks first when it holds values: a type change clears them, a table change drops links outside the new tables) | Manage fields | `schema.fields.update` |
 | Configure field (uniqueness, required, defaults) | Manage fields | `schema.fields.configure` |
-| Edit status list (add, edit a value's name, short name, icon, and color, asking first when records hold it; reorder; remove, deleting a value nothing uses; replace-in-use), per project; Status is a system field, only its values change | Manage fields | `schema.status_list.edit` |
-| Edit List field values (choose whether values have icons, all or nothing; edit a value's name, short name, icon, and color, asking first when records hold it; removing a value nothing uses deletes it; add with a long name, optional short name, and, with icons, a required icon and icon color; reorder; remove; replace-in-use), per project | Manage fields | `schema.list_values.edit` |
-| Set a field permission condition (limit Read / Create / Edit / Delete to when a person field is the current user, or a checkbox is true / false) | Manage fields | `schema.fields.access.condition.set` |
+| Rename a system field (Edit Field name on the field's top row in Configure > Database; Keep / Enter / blur to keep; Escape cancel; green flash on keep) | Manage fields | `schema.fields.update` |
+| Edit Company status list (Configure > Database, Status field: tick Show or untick to move a status to Not shown, which keeps it on records that hold it; drag shown statuses to reorder; add; edit a status's name, short name, icon, and color, asking first when records hold it; delete a status not shown that nothing uses and no project shows), Company field configuration; Status is a system field, only its values change | Manage fields | `schema.status_list.edit` |
+| Set a project's own statuses (+ Per project configuration beside Configuration on a Status field, on that project's pages only, until the project has its own list; Company pages have no link; Company and project tabs above Permissions; the project tab ticks which statuses the project shows and drags their order, starting from Company's; a status created there also joins Company's list, not shown, and only that project edits it; Use Company statuses goes back to Company's list and order; a Company admin sees a tab for every live and template project that has its own statuses) | Manage status fields (project) | `schema.status_list.set_project` |
+| Edit List field values (choose whether values have icons, all or nothing; edit a value's name, short name, icon, and color, asking first when records hold it; removing a value nothing uses deletes it; add with a long name, optional short name, and, with icons, a required icon and icon color; reorder; remove; replace-in-use), Company field configuration | Manage fields | `schema.list_values.edit` |
+| Set a field permission condition (limit Read / Create / Edit / Delete to when a person field is the current person, or a checkbox is true / false) | Manage fields | `schema.fields.access.condition.set` |
 | Create / edit calculated field (expression tree): numbers, dates, and text (join with + or &, text functions such as REGEXMATCH, SUBSTITUTE, LEFT; IF(), AND(), OR() as in Google Sheets, or if … then … else). Fields are named only by API name; with the formula focused, click a field's API name in the Database field list (links open to any depth) to add it | Manage fields | `schema.fields.formula.set` |
-| Create / edit query field (create is numbered steps: Quick Start from a detail link, or Build from scratch through table, filters, and what it shows; each step has a why and two examples; after add, Database keeps those steps. Cmd+click a summary cell opens or closes every row in that column. A table, filter groups that can walk links and compare to This record, then a summary — record count, status percentage, status breakdown, sum, earliest, and the other column-summary kinds — or one record by a sort, or a list; optional one column per value of a List or Status field; fields and order of the list it opens; open on every row). A column can be sorted. Planned: filter and group a page by a query field; project / company scope | Manage fields | `schema.fields.query.set` |
+| Create / edit query field (create is numbered steps: Quick Start from a detail link, or Build from scratch through table, filters, and what it shows; each step has a why and two examples; after add, Database keeps those steps. Cmd+click a summary cell opens or closes every row in that column. A table, filter groups that can walk links and compare to This record, then a summary — record count, status percentage, status breakdown, sum, earliest, and the other column-summary kinds — or one record by a sort, or a list; optional one column per value of a List or Status field, with the query field's name once in a row above its columns, and a Column headers step for a Status or icon List (name, pill with name, pill with short name, icon only; a plain List always shows each value's name); fields and order of the list it opens, set like Display's field list: shown fields with grips to reorder, Not shown below, and a + on every link to list a field of the linked record; open on every row). A column can be sorted. Planned: filter and group a page by a query field; project / company scope | Manage fields | `schema.fields.query.set` |
 | Open a query value to list the linked records behind it | Read records | UI only (no tool; `schema.fields.evaluate` returns the records) |
 | Delete / revive field | Manage fields | `schema.fields.delete` / `revive` |
-| Hide / show field without deleting data | Manage fields / layered config | `schema.fields.visibility.set` |
+| Hide / show field without deleting data | Manage fields | `schema.fields.visibility.set` |
+| Show a hidden reverse link field | Manage fields | `schema.fields.reverse.show` |
+| Hide a reverse link field | Manage fields | `schema.fields.reverse.hide` |
+| Edit a reverse link field's label and availability (API name stays) | Manage fields | `schema.fields.reverse.update` |
+| Edit the records in a reverse link field (writes the owning field) | Edit the owning field | `records.reverse.set` |
 | Set field permissions (who sees/edits), from Permissions or Configure > Database pane 3 | Manage permissions | `permissions.set_field` |
 | Evaluate query/calculated field for rows | Read field | `schema.fields.evaluate` |
 
@@ -387,7 +397,7 @@ Hard rule: Finance tables never appear in Production nav/API scope.
 | --- | --- | --- |
 | Enable Finance module | Company admin | `finance.module.enable` |
 | Toggle Production ↔ Finance view | User has both accesses | `finance.view_toggle` |
-| CRUD Finance-only tables (GL, rates, benefits, …) | Finance permission sets | `finance.records.*` |
+| CRUD Finance-only tables (GL, rates, benefits, …) | Finance Permission roles | `finance.records.*` |
 | Add Finance-owned field onto Production table | Finance manage fields | `finance.fields.add_on_production` |
 | Run payroll processing workflows | Finance payroll role | `finance.payroll.run` |
 
@@ -458,14 +468,16 @@ Dates never move automatically from dependency edits; violations stay visible.
 
 ---
 
-### Inbox and notifications
+### Notes on Home and notifications
+
+Addressed notes live under Home → Notes (not a separate left-nav Inbox).
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Open Inbox | Company access → Inbox | `inbox.open` |
-| List notes (read/unread) | Inbox | `inbox.list` |
-| Mark read / unread | Own inbox | `inbox.mark_read` |
-| Create smart folders / labels | Inbox | `inbox.smart_folders.set` |
+| Open Notes on Home | Company access → Home | `nav.open` (`home`) / Notes tab |
+| List notes (read/unread) | Home → Notes | `inbox.list` |
+| Mark read / unread | Own notes | `inbox.mark_read` |
+| Create smart folders / labels | Home → Notes | `inbox.smart_folders.set` |
 | Manage notification subscriptions | Self | `notifications.subscriptions.set` |
 | Set email delivery preferences | Self / group admin | `notifications.email.set` |
 | Send / suppress group email controls | Group email admin | `notifications.group_email.set` |
@@ -478,7 +490,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 | --- | --- | --- |
 | CRUD Issue | Table access | [Records](#records-crud) |
 | Reply public / internal note on thread | Create Note + link policy | `issues.reply` |
-| Set which of a link field's tables a project links to (Configure > Database, "Tables this project links to"; links already made stay) | Manage fields / project config | `links.allowed_types.set` |
+| Set which of a link field's tables the company links to (Configure > Database, "Tables this field links to"; links already made stay) | Manage fields | `links.allowed_types.set` |
 | Toggle thread order | Read | `issues.thread.set_order` |
 
 ---
@@ -543,13 +555,12 @@ Dates never move automatically from dependency edits; violations stay visible.
 
 ---
 
-### My Pages / My Tasks / Timecards (user home)
+### Home / My Pages (user home)
 
 | Action | Gate | Tool |
 | --- | --- | --- |
+| Open Home (Notes, Tasks, Timecards, Activity tabs) | Company access → Home | `nav.open` (`home`) |
 | Open My Pages | Company access → My Pages | `nav.open` (`myPages`) |
-| Open My Tasks | Company access → Tasks | `nav.open` (`tasks`) |
-| Open own Timecards | Company access → Timecards | `nav.open` (`timecards`) |
 
 ---
 
@@ -558,10 +569,25 @@ Dates never move automatically from dependency edits; violations stay visible.
 | Action | Gate | Tool |
 | --- | --- | --- |
 | Open left-nav destination | Company/project access for that item | `nav.open` |
-| Dock / undock nav | Self preference | `nav.dock` |
+| Open a Company table row on the Company page for that table, with no project filter | Company access → that table | `nav.open` |
+| See a listed page as a dead link when it belongs to a project the viewer has no permission on | Project permission on that page's project | UI only (no tool) |
+| Open Admin > Permissions | Company access → People | `nav.open` (`permissions`) |
+| Open / collapse left nav | Self preference | `nav.toggle` |
+| Resize left nav width | Self preference | `nav.resize` |
 | Create / rename / delete nav folder | Manage shared pages or admin | `nav.folders.set` |
 | Move page into folder (same hierarchy only) | Manage page | `nav.folders.place_page` |
 | Recompute page level from query (company vs project) | On save query | *(automatic with `pages.query.set`)* |
+
+---
+
+### Teams
+
+| Action | Gate | Tool |
+| --- | --- | --- |
+| Create / edit / delete a team | Company permission on Teams | `teams.set` |
+| Set company / project availability (`at_company`, `projects`) | Edit Teams | `teams.set_availability` |
+| Edit team members | Edit Teams.members | `teams.members.set` |
+| Address a note to a team (stored as the team; Inbox expands to members) | Create Note + read Team | `notes.set_addressing` |
 
 ---
 
@@ -572,7 +598,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 | Create note / reply in thread | Create Note | `notes.create` / `notes.reply` |
 | Edit / delete note | Edit/Delete Note | `notes.update` / `notes.delete` |
 | Set note status (open/close, …) | Edit status | `notes.set_status` |
-| Address / CC users | Create/Edit | `notes.set_addressing` |
+| Address / CC people and Teams | Create/Edit; Teams read for picker | `notes.set_addressing` |
 | Set multi-links on note | Edit links + allowed types | `notes.set_links` |
 | Read thread | Read Note | `notes.thread_read` |
 | Subscribe to note thread | Self | `notes.subscribe` |
@@ -597,7 +623,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| List company / project permission sets | Manage permissions (or read-only admin) | `permissions.list` |
+| List company / project Permission roles | Manage permissions (or read-only admin) | `permissions.list` |
 | Create permission (copy or blank) | Manage permissions | `permissions.create` |
 | Rename permission | Manage permissions | `permissions.rename` |
 | Edit access matrix (config + tables/fields) | Manage permissions | `permissions.set_matrix` |
@@ -605,7 +631,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 | Assign user company permission | Manage permissions | `permissions.assign_company` |
 | Assign user project permission / membership | Manage permissions and members | `permissions.assign_project` |
 | Remove user from permission | Same | `permissions.unassign` |
-| Compare two permission sets side-by-side | Manage or read permissions | `permissions.compare` |
+| Compare two Permission roles side-by-side | Manage or read permissions | `permissions.compare` |
 | Read Permission (API) JSON (copy; Ctrl/Cmd+A selects JSON) | Manage permissions | `permissions.export_json` |
 | Confirm blast-radius change (“all users with this permission”) | Manage permissions | `permissions.apply_with_confirm` |
 
@@ -628,9 +654,17 @@ Dates never move automatically from dependency edits; violations stay visible.
 | --- | --- | --- |
 | List / open projects | Company access → Projects + Read | `projects.list` / `projects.open` |
 | Create project from template or existing | Create Project | `projects.create` |
-| Archive / restore project | Project admin | `projects.archive` |
+| Review who will have access before creating a project | Create Project | `projects.create` |
+| Grant read-only access to all new projects | Manage permissions | `permissions.grant_new_projects` |
+| Delete project (Context menu item on the Project table). A warning says deleting the project also deletes all of its records. The project and those records go to Recycle bin. | Delete | `projects.delete` |
+| Set a project's icon (double-click the Icon cell on Admin > Projects to open the icon picker; the left nav shows it beside the project) | Edit on the Project Icon field | `records.update` |
+| Archive project (Context menu item on the Project table). The project leaves the Projects page and appears in Archived. | Project admin | `projects.archive` |
+| Unarchive project (Context menu item on the project row in Archived) | Project admin | `projects.unarchive` |
+| Open Archived folder under Projects | Project permission on that project | `projects.archive.open` |
+| Open Template projects folder under Projects (one entry per template project you are on, each with its own pages) | Project permission on that template project | `projects.template.open` |
+| Add and edit records in a template project (sample records; they stay out of Company pages, dashboards, queries, and other projects) | Project permission on that template project | `records.create`, `records.update` |
 | Update project last accessed | Self | `projects.touch` |
-| Enable / disable entities per project | Project schema admin | `projects.entities.set` |
+| Show a Company table in a project through configured views | Configure pages | `projects.views` |
 
 ---
 
@@ -658,15 +692,17 @@ Dates never move automatically from dependency edits; violations stay visible.
 
 ### Records (CRUD)
 
-Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Users, Jobs, …) under that table’s field gates.
+Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, People, Jobs, …) under that table’s field gates.
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Create record | Create on required fields | `records.create` |
+| Create record (+ Add on a table page opens Create {record}, which asks for the required fields: today the table's name field, unique where the field says so. Create stays greyed out, saying why, until they are filled in. The record is made in the page's project at the first shown status and stays in the view you were in: it scrolls into view and flashes green, or, when it lands on another page, a notice gives its place in the sort order and the record count flashes green on OK. On Company pages + Add is greyed out for tables whose records belong to a project, and says why) | Create on required fields | `records.create` |
 | Read / find one | Read | `records.get` / `records.find` |
-| Update field(s) | Edit those fields + unlocked | `records.update` / `records.update_field` |
-| Delete / retire | Delete | `records.delete` |
-| Revive | Create or revive permission | `records.revive` |
+| Update field(s) (double-click a value in a table, card, kanban, or thumbnail view, or on a record's detail page: its header and its Info tab. A read-only viewer, a locked record, or a permission condition says why. Bookkeeping fields and the lock stay read-only on the detail page) | Edit those fields + unlocked | `records.update` / `records.update_field` |
+| Delete | Delete | `records.delete` |
+| Open Recycle bin | Delete or admin | `recycle.list` |
+| Restore from Recycle bin | Delete | `recycle.restore` |
+| Empty Recycle bin | Delete or admin | `recycle.empty` |
 | Inline cell edit (UI) | Edit field | `records.update_field` |
 | Open selection context menu (copy / export / delete) | Per command | `records.selection_action` |
 
@@ -677,14 +713,14 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Us
 | Action | Gate | Tool |
 | --- | --- | --- |
 | Traverse links to any depth (Configure > Database and Display field lists, table, card, thumbnail, kanban, gantt, page filters, query fields, group, sort, formulas, conditional formatting). A link to many records lists each value | Configure pages + Read related | `pages.view.set_related_fields` |
-| Read inverse relationship lists (two-way links; e.g. Shot.tasks ↔ Task.Link, Shot.assets) | Read | `records.related.list` |
-| Add / remove links (Link and Multiple links fields, to any table with records, e.g. Shot > Bids) | Edit the link field | `records.links.set` |
+| Read inverse relationship lists (two-way links; e.g. Shot.task_link_reverse ↔ Task.link, Asset.shot_assets_reverse ↔ Shot.assets) | Read | `records.related.list` |
+| Add / remove links (Link and Multiple links fields, to any table with records, e.g. Shot > Reels) | Edit the link field | `records.links.set` |
 | Open a linked record's detail page from a hyperlink (any table; same layout as Shot detail) | Read the linked table | `records.get` |
 | Go back to an earlier page through the navigation-path breadcrumbs (returns to the tab you left) | None (client navigation) | n/a |
 | Hide a column in this view from the column header menu (table and gantt; on the table, not the column that names each row; the gantt can hide its Task column) | None until saved; saving needs Configure pages | `pages.view.set_fields` |
 | Display or hide fields from the eye (after the last column header in Table and Gantt; end of the Totals bar in Cards, Thumbnails, Kanban), which opens Page > Configure > Display on that view's tab | Configure pages | `pages.view.set_fields` |
 | Open every linked record from a count hyperlink (gantt for Tasks, table otherwise) | Read the linked table | `records.related.list` |
-| Configure allowed link types (Notes/Issues/…) per project | Manage fields | `links.allowed_types.set` |
+| Configure allowed link types (Notes/Issues/…) as Company field configuration | Manage fields | `links.allowed_types.set` |
 
 ---
 
@@ -766,7 +802,7 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Us
 | Action | Gate | Tool |
 | --- | --- | --- |
 | List tables | Company access → Tables or schema read | `schema.tables.list` |
-| Create custom table (company or project scope) | Manage schema | `schema.tables.create` |
+| Create custom table (Company-owned; a project-based table has `project`) | Manage schema, a Company permission | `schema.tables.create` |
 | Set table traits (has_tasks, has_steps, has_departments, threaded, has_timecards) | Manage schema | `schema.table.set_traits` |
 | Delete / revive table | Manage schema | `schema.tables.delete` |
 
@@ -857,15 +893,24 @@ Shipped themes are never overwritten.
 
 ---
 
-### Users and people
+### People
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| List / search users | Company access → Users | `users.list` |
-| Open user detail (Activity, Tasks, Notes, Timecards) | Read User | `users.open` |
-| Invite user | Manage users | `users.invite` |
-| Edit profile / department / rates (rate fields often Finance) | Edit User fields as allowed | `users.update` |
-| Deactivate user | Manage users | `users.deactivate` |
+| List / search people | Company access → People | `users.list` |
+| Open person detail (Activity, Tasks, Notes, Timecards) | Read Person | `people.open` |
+| Invite person | Manage people | `users.invite` |
+| Edit profile / department / rates (rate fields often Finance) | Edit People fields as allowed | `users.update` |
+| Deactivate person | Manage people | `users.deactivate` |
+| Add a reverse column to a page | Manage pages | `pages.columns.add` |
+| Rename a reverse link field label | Manage fields | `schema.fields.reverse.rename` |
+| Open the owning field from a reverse | Manage fields | `schema.fields.reverse.open_owner` |
+| Load more links in a cell | Read records | UI only |
+| Page the linked-records list | Read records | UI only |
+| Page a table, cards, thumbnails, or gantt, 50 records at a time | Read records | UI only |
+| Load more cards in a kanban column when it is scrolled | Read records | UI only |
+| Create a team | Company access → Teams | `teams.create` |
+| Address a note to a team | Create notes | `notes.to.team` |
 | Set memberships / permissions | [Permissions admin](#permissions-admin) | `permissions.assign_*` |
 
 ---
@@ -965,5 +1010,5 @@ Use this when extending Storybook → Permissions. Every action’s **Gate** sho
 
 - Exact mapping of every new PROJECT_CONFIG / COMPANY_NAV id as Permissions UI grows.
 - Whether some explain-only tools work when Agent panel is Hidden (proposal: product help yes; site-data tools no).
-- Grouping of custom-table actions (always via `records.*` + table code, never per-table tool names).
+- Grouping of custom-table actions (always via `records.*` + table name, never per-table tool names).
 - AMI permission model detail (per AMI ACL vs reuse entity Edit).

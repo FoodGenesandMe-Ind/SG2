@@ -13,12 +13,13 @@ export function systemName(label: string): string {
   return label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'field';
 }
 
-/** A field's system name. A record's own name field is labeled "Shot name" / "Task name", so the API name is shot_name / task_name. */
-export function fieldSystemName(field: { code: string; label: string; related?: { linkLabel: string; field: string; fieldLabel: string } }): string {
+/** A field's system name. A record's own name field is labeled "Shot name" / "Task name", so the API name is shot_name / task_name. A stored api_name never follows a later display rename. */
+export function fieldSystemName(field: { api_name: string; label: string; related?: { linkLabel: string; field: string; fieldLabel: string } }): string {
   if (field.related) return field.label.split(' > ').map((part) => systemName(part)).join('.');
+  if (field.api_name) return field.api_name;
   const base = systemName(field.label);
   // Legacy: bare table labels on code/name ("Shot") become shot_name. Labels that already end in " name" stay as-is.
-  if ((field.code === 'code' || field.code === 'name') && base !== 'name' && base !== 'code' && !base.endsWith('_name')) {
+  if ((field.api_name === 'code' || field.api_name === 'name') && base !== 'name' && base !== 'code' && !base.endsWith('_name')) {
     return `${base}_name`;
   }
   return base;
@@ -30,15 +31,19 @@ export function fieldSystemName(field: { code: string; label: string; related?: 
  */
 export function formulaName(field: EffectiveField, roots: EffectiveField[], projectId: string | null = null): string {
   if (!field.related) return fieldSystemName(field);
-  const parts = field.code.split('.');
-  let current = roots.find((item) => item.code === parts[0] && !item.related);
+  const parts = field.api_name.split('.');
+  let current = roots.find((item) => item.api_name === parts[0] && !item.related);
   if (!current) return fieldSystemName(field);
   const names = [fieldSystemName(current)];
   for (let i = 1; i < parts.length; i += 1) {
     const code = parts.slice(0, i + 1).join('.');
-    const next: EffectiveField | undefined = hopChildren(current, projectId).find((item) => item.code === code);
+    const next: EffectiveField | undefined = hopChildren(current, projectId).find((item) => item.api_name === code);
     if (!next?.related) return [...names, ...parts.slice(i)].join('.');
-    names.push(next.related.field === '' ? next.related.table : fieldSystemName({ code: next.related.field, label: next.related.fieldLabel }));
+    names.push(
+      next.related.field === ''
+        ? next.related.table
+        : fieldSystemName({ api_name: next.api_name , label: next.related.fieldLabel }),
+    );
     current = next;
   }
   return names.join('.');
@@ -206,7 +211,7 @@ function isKeywordWord(token: string): token is Keyword {
   return (KEYWORDS as string[]).includes(token);
 }
 
-type Named = { code: string; name: string };
+type Named = { api_name: string; name: string };
 
 /** Turn a typed run into chips, leaving a word that might still be growing in `rest`. */
 function consume(input: string, names: Map<string, Named>, hop: (token: string) => Named | undefined = () => undefined): { chips: Chip[]; rest: string } {
@@ -233,7 +238,7 @@ function consume(input: string, names: Map<string, Named>, hop: (token: string) 
       return;
     }
     const named = names.get(token) ?? (token.includes('.') ? hop(token) : undefined);
-    if (named) chips.push(fieldChip(named.code, named.name));
+    if (named) chips.push(fieldChip(named.api_name, named.name));
     else if (isFunctionName(token)) chips.push(fnChip(token));
     else if (isKeywordWord(token)) chips.push(keywordChip(token));
     else chips.push(errorChip(word));
@@ -565,7 +570,7 @@ function chipText(chip: Chip): string {
   return chip.text;
 }
 
-const ELIGIBLE = new Set(['number', 'date', 'duration', 'currency', 'percent', 'calculated', 'text', 'url', 'entity', 'multi-entity', 'user', 'status', 'list', 'checkbox']);
+const ELIGIBLE = new Set(['number', 'date', 'duration', 'currency', 'percent', 'calculated', 'text', 'url', 'link', 'multi_link', 'person', 'status', 'list', 'checkbox']);
 
 function fieldCodes(expr: Expr | undefined, into: string[] = []): string[] {
   if (!expr) return into;
@@ -609,7 +614,7 @@ export function FormulaEditor({
   onPickMode?: (pick: ((field: EffectiveField) => void) | null) => void;
 }) {
   const [linked, setLinked] = useState<EffectiveField[]>([]);
-  const names = new Map<string, { code: string; name: string }>();
+  const names = new Map<string, Named>();
   const linkedKnown = [
     ...linked,
     ...fieldCodes(formula).flatMap((code) => {
@@ -619,9 +624,9 @@ export function FormulaEditor({
     }),
   ];
   for (const field of [...fields, ...linkedKnown]) {
-    if (field.code === selfCode || !ELIGIBLE.has(field.type)) continue;
+    if (field.api_name === selfCode || !ELIGIBLE.has(field.type)) continue;
     const name = formulaName(field, fields);
-    if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), { code: field.code, name });
+    if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), { api_name: field.api_name, name });
   }
   // A field through links, typed by its API name: each step's API name, and the table where a link has several.
   const typedHop = (token: string): Named | undefined => {
@@ -630,20 +635,23 @@ export function FormulaEditor({
     for (const part of parts.slice(1)) {
       if (!current) return undefined;
       current = hopChildren(current, null).find((child) => {
-        const step = child.related!.field === '' ? child.related!.table : fieldSystemName({ code: child.related!.field, label: child.related!.fieldLabel });
+        const step =
+          child.related!.field === ''
+            ? child.related!.table
+            : fieldSystemName({ api_name: child.api_name , label: child.related!.fieldLabel });
         return step.toLowerCase() === part;
       });
     }
-    if (!current?.related || !formulaEligible(current) || current.code === selfCode) return undefined;
-    return { code: current.code, name: formulaName(current, fields) };
+    if (!current?.related || !formulaEligible(current) || current.api_name === selfCode) return undefined;
+    return { api_name: current.api_name, name: formulaName(current, fields) };
   };
   const knownFields = [...fields, ...linkedKnown];
   const nameOf = (code: string) => {
-    const field = knownFields.find((item) => item.code === code);
+    const field = knownFields.find((item) => item.api_name === code);
     return field ? formulaName(field, fields) : code;
   };
-  const known = new Set(knownFields.map((item) => item.code));
-  const knownKey = knownFields.map((item) => item.code).join('|');
+  const known = new Set(knownFields.map((item) => item.api_name));
+  const knownKey = knownFields.map((item) => item.api_name).join('|');
   const initial = formulaToChips(formula, nameOf, known);
   const savedKey = signature(initial);
   const [chips, setChips] = useState<Chip[]>(initial);
@@ -740,9 +748,9 @@ export function FormulaEditor({
   const [picking, setPicking] = useState(false);
   const pickRef = useRef<(field: EffectiveField) => void>(() => {});
   pickRef.current = (field) => {
-    if (!canManage || !formulaEligible(field) || field.code === selfCode) return;
-    if (field.related) setLinked((current) => (current.some((item) => item.code === field.code) ? current : [...current, field]));
-    add([fieldChip(field.code, formulaName(field, fields))]);
+    if (!canManage || !formulaEligible(field) || field.api_name === selfCode) return;
+    if (field.related) setLinked((current) => (current.some((item) => item.api_name === field.api_name) ? current : [...current, field]));
+    add([fieldChip(field.api_name, formulaName(field, fields))]);
   };
   const pickMode = useRef(onPickMode);
   pickMode.current = onPickMode;
@@ -996,17 +1004,17 @@ export function FormulaEditor({
           <>
         <span className="text-xs text-fg-subtle">Fields</span>
         <div className="flex flex-wrap gap-1">
-          {[...names.values()].map(({ name, code }) => (
+          {[...names.values()].map(({ name, api_name }) => (
             <button
-              key={code}
+              key={api_name}
               type="button"
               disabled={!canManage}
               className="inline-flex items-center gap-1.5 rounded-sm bg-accent-subtle px-1.5 font-mono text-xs text-fg hover:bg-row-hover disabled:opacity-40"
               style={height}
-              onClick={() => add([fieldChip(code, name)])}
+              onClick={() => add([fieldChip(api_name, name)])}
             >
               {name}
-              <span className="text-fg-subtle">{fieldTypeLabel(knownFields.find((item) => item.code === code) ?? { type: '' })}</span>
+              <span className="text-fg-subtle">{fieldTypeLabel(knownFields.find((item) => item.api_name === api_name) ?? { type: '' })}</span>
             </button>
           ))}
         </div>
@@ -1018,10 +1026,10 @@ export function FormulaEditor({
           title="Add a field from a linked record. Open a link to see its fields."
           leaf={(field) => ELIGIBLE.has(field.type)}
           onChange={(code) => {
-            const hop = relatedField(code, fields, null) ?? fields.find((item) => item.code === code);
+            const hop = relatedField(code, fields, null) ?? fields.find((item) => item.api_name === code);
             if (!hop || !ELIGIBLE.has(hop.type)) return;
-            setLinked((current) => (current.some((item) => item.code === hop.code) ? current : [...current, hop]));
-            add([fieldChip(hop.code, formulaName(hop, fields))]);
+            setLinked((current) => (current.some((item) => item.api_name === hop.api_name) ? current : [...current, hop]));
+            add([fieldChip(hop.api_name, formulaName(hop, fields))]);
           }}
         />
           </>

@@ -6,15 +6,20 @@ import {
   type FilterMatch,
   type QueryDef,
   type QueryShow,
+  type StatusDisplay,
   type SummaryKind,
 } from '@sgp/mock-data';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
+import { FieldRow, PlaceList, type ListPlace } from './fieldRows';
 import { FilterGroupsEditor, filterComplete } from './filterEditor';
 import { mentionsThisRecord } from './filterMatch';
+import { FlipList } from './FlipList';
+import { fieldSystemName } from './formulaEditor';
 import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
-import { fieldsFor, linkBack, queryableTableCodes, queryFromTab, summaryKinds, thisRecordLabel } from './queryEngine';
-import { relatedField } from './relatedFields';
+import { fieldsFor, linkBack, queryableTableCodes, queryFromTab, splitHeaderChoices, summaryKinds, thisRecordLabel } from './queryEngine';
+import { hopChildren, hopLink, relatedField } from './relatedFields';
+import { nameKey } from './records';
 import { isChoiceField } from './StatusPill';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -36,6 +41,14 @@ export interface QueryDraft {
   sortField?: string;
   sortDirection?: 'asc' | 'desc';
   showField?: string;
+  /** Fields listed beside the record name when a summary or list opens. Absent until chosen. */
+  detailFields?: string[];
+  /** List or Status field: one column per value. Absent: one column. */
+  splitBy?: string;
+  /** With splitBy: only these values, in this order. Absent: every value the linked records use, in the project's order. */
+  splitValues?: string[];
+  /** With splitBy on a Status or icon List: how each column header names its value. Absent: plain name. */
+  splitHeader?: StatusDisplay;
 }
 
 export function emptyQueryDraft(): QueryDraft {
@@ -57,6 +70,10 @@ function clearShow(draft: QueryDraft): QueryDraft {
     sortField: undefined,
     sortDirection: undefined,
     showField: undefined,
+    detailFields: undefined,
+    splitBy: undefined,
+    splitValues: undefined,
+    splitHeader: undefined,
   };
 }
 
@@ -72,7 +89,7 @@ export function queryDraftHint(draft: QueryDraft | null, projectId: string | nul
     if (!draft.summaryKind) return 'Pick how that field is summarized.';
     if (draft.summaryKind === 'percentage') {
       const linked = fieldsFor(draft.table, { table: draft.table, projectId });
-      const field = linked.find((item) => item.code === draft.summaryField) ?? (draft.summaryField.includes('.') ? relatedField(draft.summaryField, linked, projectId) : undefined);
+      const field = linked.find((item) => item.api_name === draft.summaryField) ?? (draft.summaryField.includes('.') ? relatedField(draft.summaryField, linked, projectId) : undefined);
       if (field && isChoiceField(field) && !draft.summaryValue) return 'Pick the value the percentage counts.';
     }
   }
@@ -95,7 +112,20 @@ export function queryFromDraft(draft: QueryDraft): QueryDef {
       : draft.result === 'list'
         ? { kind: 'list' }
         : { kind: 'summary', field: draft.summaryField ?? 'id', summary: draft.summaryKind ?? 'record_count', value: draft.summaryValue };
-  return { table: draft.table, filterGroups: draft.filterGroups, groupMatch: draft.groupMatch, show };
+  const detailFields =
+    draft.result === 'one_record'
+      ? undefined
+      : (draft.detailFields ?? (draft.result === 'summary' && draft.summaryField ? [draft.summaryField] : []));
+  return {
+    table: draft.table,
+    filterGroups: draft.filterGroups,
+    groupMatch: draft.groupMatch,
+    show,
+    detailFields,
+    splitBy: draft.splitBy || undefined,
+    splitValues: draft.splitBy ? draft.splitValues : undefined,
+    splitHeader: draft.splitBy && draft.splitHeader ? draft.splitHeader : undefined,
+  };
 }
 
 /** Rebuild the create/edit steps from a saved query so the numbered form stays as left. */
@@ -107,6 +137,10 @@ export function draftFromQuery(query: QueryDef, path: QueryDraft['path'] = 'scra
     table: query.table,
     filterGroups: query.filterGroups ?? [],
     groupMatch: query.groupMatch ?? 'all',
+    detailFields: query.detailFields,
+    splitBy: query.splitBy,
+    splitValues: query.splitValues,
+    splitHeader: query.splitHeader === 'name' ? undefined : query.splitHeader,
   };
   if (!show) return base;
   if (show.kind === 'list') return { ...base, result: 'list' };
@@ -143,7 +177,10 @@ type StepKey =
   | 'summaryValue'
   | 'sortField'
   | 'sortDirection'
-  | 'showField';
+  | 'showField'
+  | 'splitBy'
+  | 'splitHeader'
+  | 'detailFields';
 
 function stepCopy(key: StepKey, who: string): { title: string; why: string } {
   switch (key) {
@@ -202,6 +239,21 @@ function stepCopy(key: StepKey, who: string): { title: string; why: string } {
         title: 'Show its',
         why: 'Which field of that one record the cell shows, for example Version or Status.',
       };
+    case 'detailFields':
+      return {
+        title: 'Listed when it opens',
+        why: 'The record’s name is always listed first. Tick the fields to show beside it when the cell opens, drag the grips to set their order, and open a link with + to list a field of the record it points to.',
+      };
+    case 'splitBy':
+      return {
+        title: 'One column per value of',
+        why: 'Leave this as one column, or pick a List or Status field. Each value you leave on becomes its own column, for example one column per Stage.',
+      };
+    case 'splitHeader':
+      return {
+        title: 'Column headers',
+        why: 'The query field’s name sits once in a row above its columns, and each column is headed by its value. Choose how a value reads: its plain name, a pill, or only its icon.',
+      };
   }
 }
 
@@ -238,6 +290,12 @@ function examplesFor(key: StepKey, who: string, ownerTable: string, projectId: s
       return ['Descending — newest or largest first.', 'Ascending — oldest or smallest first.'];
     case 'showField':
       return ['Version — the version name in the cell.', 'Status — that record’s status in the cell.'];
+    case 'detailFields':
+      return ['Status and Assigned to — a status pill and who it is assigned to.', 'Bid — the bid beside the name, and nothing else.'];
+    case 'splitBy':
+      return ['Stage — one column for Layout, Animation, Lighting, and each other stage.', 'No split — the summary stays in a single column.'];
+    case 'splitHeader':
+      return ['Icon only — each stage column is headed by its icon, with the name in the tooltip.', 'Pill with short name — each column is headed by a colored ANM, LAY, or FIN.'];
   }
 }
 
@@ -325,7 +383,7 @@ export function QuerySetup({
   const who = thisRecordLabel(ownerTable);
   const tabs = resolveTableConfig(ownerTable, projectId)?.detailTabs ?? [];
   const linked = draft.table ? fieldsFor(draft.table, { table: ownerTable, projectId }) : [];
-  const summarized = draft.summaryField ? linked.find((field) => field.code === draft.summaryField) ?? relatedField(draft.summaryField, linked, projectId) : undefined;
+  const summarized = draft.summaryField ? linked.find((field) => field.api_name === draft.summaryField) ?? relatedField(draft.summaryField, linked, projectId) : undefined;
   const kinds = summaryKinds(summarized, linked);
   const whereDone = !!draft.table && filtersReady(draft);
   const set = (patch: Partial<QueryDraft>) => onChange({ ...draft, ...patch });
@@ -597,6 +655,239 @@ export function QuerySetup({
           />
         </Step>
       )}
+
+      {whereDone && queryDraftReady(draft, projectId) && (
+        <Step number={next()} stepKey="splitBy" who={who} ownerTable={ownerTable} projectId={projectId}>
+          <SplitByChoice draft={draft} fields={linked} onChange={set} />
+        </Step>
+      )}
+
+      {/* Only a Status, or a List whose values have icons, can be headed any way but its plain name. */}
+      {whereDone && queryDraftReady(draft, projectId) && splitHeaderChoices(linked.find((field) => field.api_name === draft.splitBy)) && (
+        <Step number={next()} stepKey="splitHeader" who={who} ownerTable={ownerTable} projectId={projectId}>
+          <SplitHeaderChoice draft={draft} field={linked.find((field) => field.api_name === draft.splitBy)!} onChange={set} />
+        </Step>
+      )}
+
+      {whereDone && draft.result && draft.result !== 'one_record' && queryDraftReady(draft, projectId) && (
+        <Step number={next()} stepKey="detailFields" who={who} ownerTable={ownerTable} projectId={projectId}>
+          <DetailFieldPicker draft={draft} fields={linked} projectId={projectId} onChange={(detailFields) => set({ detailFields })} />
+        </Step>
+      )}
     </div>
+  );
+}
+
+const SPLIT_HEADERS: Array<{ id: 'name' | StatusDisplay; label: string; title: string }> = [
+  { id: 'name', label: 'Name', title: 'Each column is headed by its value’s plain name.' },
+  { id: 'long', label: 'Pill with name', title: 'Each column is headed by its value as a colored pill with its full name.' },
+  { id: 'short', label: 'Pill with short name', title: 'Each column is headed by its value as a colored pill with its short name.' },
+  { id: 'icon', label: 'Icon only', title: 'Each column is headed by only its icon; the name is in the tooltip.' },
+];
+
+/** How each split column's header reads its value. Offered only for a Status, or a List whose values have icons. */
+function SplitHeaderChoice({
+  draft,
+  field,
+  onChange,
+}: {
+  draft: QueryDraft;
+  field: EffectiveField;
+  onChange: (patch: Partial<QueryDraft>) => void;
+}) {
+  const current = draft.splitHeader ?? 'name';
+  return (
+    <fieldset className="flex flex-col gap-1.5 text-sm">
+      <legend className="mb-1 text-fg-muted">{field.label} values read as</legend>
+      {SPLIT_HEADERS.map((item) => (
+        <label
+          key={item.id}
+          className="flex cursor-pointer items-center gap-2"
+          title={current === item.id ? `${field.label} column headers read as ${item.label}. ${item.title}` : `Click to head each column as ${item.label}. ${item.title}`}
+        >
+          <input
+            type="radio"
+            name="split-header"
+            className="accent-[var(--sgp-color-accent)]"
+            checked={current === item.id}
+            onChange={() => onChange({ splitHeader: item.id === 'name' ? undefined : item.id })}
+          />
+          {item.label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** One column for the whole result, or one column per value of a List or Status field. */
+function SplitByChoice({
+  draft,
+  fields,
+  onChange,
+}: {
+  draft: QueryDraft;
+  fields: EffectiveField[];
+  onChange: (patch: Partial<QueryDraft>) => void;
+}) {
+  const choices = fields.filter(isChoiceField);
+  const splitField = choices.find((field) => field.api_name === draft.splitBy);
+  const values = splitField ? choiceOptions(splitField) : [];
+  const selected = draft.splitValues ?? values.map((value) => value.code);
+  const allOn = !draft.splitValues;
+  return (
+    <div className="flex flex-col gap-2">
+      <select
+        className={control}
+        style={height}
+        value={draft.splitBy ?? ''}
+        aria-label="One column per value of"
+        disabled={choices.length === 0}
+        title={
+          choices.length === 0
+            ? 'The linked table has no List or Status field to split by, so this stays one column.'
+            : draft.splitBy
+              ? `One column for each value of ${splitField?.label ?? draft.splitBy}. Choose No split for a single column.`
+              : 'No split: one column. Pick a List or Status field to make one column per value.'
+        }
+        onChange={(event) => onChange({ splitBy: event.target.value || undefined, splitValues: undefined, splitHeader: undefined })}
+      >
+        <option value="">No split: one column</option>
+        {choices.map((field) => (
+          <option key={field.api_name} value={field.api_name}>
+            {field.label} ({fieldSystemName(field)})
+          </option>
+        ))}
+      </select>
+      {splitField && (
+        <fieldset className="flex flex-col gap-1 text-sm">
+          <legend className="mb-1 text-fg-muted">
+            {allOn
+              ? `Every ${splitField.label} value the linked records use gets a column, in the order of ${splitField.label}. A new value gets a column too. Turn one off to choose the columns yourself.`
+              : `Only the ${splitField.label} values left on get a column, in the order of ${splitField.label}. Turn them all on to follow every value again, including new values.`}
+          </legend>
+          {values.length === 0 && <p className="text-fg-muted">{splitField.label} has no values yet, so there is no column to show.</p>}
+          {values.map((value) => {
+            const on = selected.includes(value.code);
+            return (
+              <label
+                key={value.code}
+                className="flex items-center gap-2"
+                title={on ? `${value.label} has its own column. Click to leave it out.` : `Click to give ${value.label} its own column.`}
+              >
+                <input
+                  type="checkbox"
+                  className="accent-[var(--sgp-color-accent)]"
+                  checked={on}
+                  onChange={() => {
+                    const next = on ? selected.filter((code) => code !== value.code) : [...selected, value.code];
+                    const ordered = values.map((item) => item.code).filter((code) => next.includes(code));
+                    onChange({ splitValues: ordered.length === values.length ? undefined : ordered });
+                  }}
+                />
+                {value.label}
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Fields beside the record name when a summary or list opens, laid out as in Configure > Display: shown fields with
+ * grips to set their order, Not shown below, and a + on every link to reach the fields of the records it points to.
+ */
+function DetailFieldPicker({
+  draft,
+  fields,
+  projectId,
+  onChange,
+}: {
+  draft: QueryDraft;
+  fields: EffectiveField[];
+  projectId: string | null;
+  onChange: (detailFields: string[]) => void;
+}) {
+  const [openLinks, setOpenLinks] = useState<string[]>([]);
+  const nameCode = nameKey(draft.table);
+  const nameField = fields.find((field) => field.api_name === nameCode);
+  const listed = draft.detailFields ?? (draft.result === 'summary' && draft.summaryField ? [draft.summaryField] : []);
+  const isShown = (code: string) => listed.includes(code);
+  const toggle = (code: string) => onChange(isShown(code) ? listed.filter((item) => item !== code) : [...listed, code]);
+  const resolve = (code: string) => (code.includes('.') ? relatedField(code, fields, projectId) : fields.find((field) => field.api_name === code));
+  const shownItems = listed.map(resolve).filter((field): field is EffectiveField => !!field);
+  const rest = fields.filter((field) => !isShown(field.api_name) && field.api_name !== nameCode && field.type !== 'query');
+  const place: ListPlace = { id: 'detail', order: listed, setOrder: onChange };
+  const toggleOpen = (code: string) => setOpenLinks((all) => (all.includes(code) ? all.filter((item) => item !== code) : [...all, code]));
+
+  const row = (item: EffectiveField, extra?: Partial<Parameters<typeof FieldRow>[0]>, inShown = false): ReactNode => {
+    const branch = item.related?.field === '';
+    const opens = branch || !!hopLink(item);
+    const open = opens && openLinks.includes(item.api_name);
+    const shownThrough = opens ? listed.filter((code) => code.startsWith(`${item.api_name}.`)) : [];
+    const fieldRow = (
+      <FieldRow
+        key={item.api_name}
+        field={item}
+        // Under its link a field reads by its own name; in Show it reads by its full path so two Names stay apart.
+        label={inShown ? undefined : item.related?.fieldLabel || undefined}
+        dot={
+          shownThrough.length
+            ? `${shownThrough.length} ${shownThrough.length === 1 ? 'field' : 'fields'} of ${item.label} ${shownThrough.length === 1 ? 'is' : 'are'} listed through it.`
+            : undefined
+        }
+        show={{
+          checked: isShown,
+          toggle,
+          locked: () => branch,
+          lockedTitle: 'Open this to pick a field. A table name is not itself a field to list.',
+        }}
+        selected={false}
+        onSelect={() => {}}
+        expand={
+          opens
+            ? {
+                open,
+                onToggle: () => toggleOpen(item.api_name),
+                title: open
+                  ? `${item.label} is open, showing the fields of the record it links to. Click to close it.`
+                  : `${item.label} links to other records. Click to see their fields and pick one to list.`,
+              }
+            : undefined
+        }
+        {...extra}
+      />
+    );
+    if (!open) return fieldRow;
+    const children = hopChildren(item, projectId).filter((child) => child.type !== 'query');
+    return (
+      <Fragment key={item.api_name}>
+        {fieldRow}
+        <div role="group" aria-label={`Fields of ${item.label}`} className="ml-5 border-l border-line pl-1">
+          {children.map((child) => row(child))}
+          {children.length === 0 && <p className="px-2 py-1 text-xs text-fg-subtle">No fields to show from here.</p>}
+        </div>
+      </Fragment>
+    );
+  };
+
+  return (
+    <FlipList resetKey="detail" className="max-h-96 overflow-auto overscroll-contain rounded-md border border-line p-2">
+      <p className="flex items-center gap-1.5 py-1 pr-2 pl-0.5 text-xs text-fg-subtle">
+        <span className="w-5 shrink-0" />
+        <span className="w-4 shrink-0" />
+        <span className="w-9 shrink-0 text-center">Show</span>
+        <span>Field</span>
+      </p>
+      {nameField &&
+        row(nameField, {
+          show: { checked: () => true, toggle: () => {}, locked: () => true, lockedTitle: `${nameField.label} is always listed first.` },
+          expand: undefined,
+        })}
+      <PlaceList place={place} items={shownItems} first={!nameField} renderRow={(item, drag) => row(item, { drag }, true)} />
+      {rest.length > 0 && <p className="mt-3 border-t border-line px-2 pt-2 pb-1 text-xs font-semibold text-fg-muted">Not shown</p>}
+      {rest.map((item) => row(item))}
+    </FlipList>
   );
 }

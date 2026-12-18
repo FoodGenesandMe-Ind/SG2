@@ -2,10 +2,11 @@ import {
   choiceOf,
   type ConditionalFormat,
   type EffectiveField,
-  type EntityLinkDisplay,
+  type LinkDisplay,
   type StatusDisplay,
 } from '@sgp/mock-data';
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { formatClass, formatsFor, styleCss } from './conditionalFormat';
 import { FieldMenu, packFields, rowTracks, type FieldMenuAction, type FieldMenuWrap } from './FieldMenu';
 import { onShotSurfaceContextMenu } from './recordActions';
@@ -23,6 +24,7 @@ import { summariesFor } from './summaries';
 import { canWrap, type WrapByPlace, type WrapPlace } from './wrap';
 import { recordName, recordsOf, type AnyRecord } from './records';
 import { countLabel, defaultHeader, recordLabel, type TableKind } from './tableKind';
+import { RecordPager, useNewRecordFlash, useRecordPage } from './recordPages';
 
 function TotalsBar({
   model,
@@ -47,7 +49,7 @@ function TotalsBar({
       <span className="font-semibold">Total</span>
       <span className="text-xs text-fg-subtle">{countLabel(model.kind, model.allRecords.length)} on all pages</span>
       {summaries.map((s) => (
-        <span key={s.field.code} className="flex shrink-0 items-center gap-1.5">
+        <span key={s.field.api_name} className="flex shrink-0 items-center gap-1.5">
           <span className="text-xs text-fg-muted">{s.field.label}</span>
           <SummaryValue summary={s} />
         </span>
@@ -94,7 +96,7 @@ function GroupHeader({
       {group.detail && <span className="text-fg-muted">{group.detail}</span>}
       <span className="text-xs text-fg-subtle">{countLabel(model.kind, group.rows.length)}</span>
       {summariesFor(model, group.rows, 'groups').map((s) => (
-          <span key={s.field.code} className="ml-2 flex shrink-0 items-center gap-1.5">
+          <span key={s.field.api_name} className="ml-2 flex shrink-0 items-center gap-1.5">
             <span className="text-xs text-fg-subtle">{s.field.label}</span>
             <SummaryValue summary={s} />
           </span>
@@ -150,8 +152,8 @@ export function CardsView({
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
-  /** Icon / hyperlink options per multi-entity field in this view. */
-  linkDisplay?: Record<string, EntityLinkDisplay>;
+  /** Icon / hyperlink options per multi_link field in this view. */
+  linkDisplay?: Record<string, LinkDisplay>;
   /** These cards show the thumbnail. */
   showThumb?: boolean;
   /** Where the thumbnail sits when shown. */
@@ -161,9 +163,9 @@ export function CardsView({
 }) {
   const { groups, page, fieldByCode } = model;
   const choices = fieldChoices(model);
-  const shown = (bodyFields ?? page.cardSettings?.expandedFields ?? []).filter((code) => choices.some((f) => f.code === code));
+  const shown = (bodyFields ?? page.cardSettings?.expandedFields ?? []).filter((code) => choices.some((f) => f.api_name === code));
   const fields = shown.map(fieldByCode).filter((f): f is EffectiveField => !!f);
-  const headerShown = (headerFields ?? page.cardSettings?.titleFields ?? defaultHeader(model.kind)).filter((code) => choices.some((f) => f.code === code));
+  const headerShown = (headerFields ?? page.cardSettings?.titleFields ?? defaultHeader(model.kind)).filter((code) => choices.some((f) => f.api_name === code));
   const header = headerShown.map(fieldByCode).filter((f): f is EffectiveField => !!f);
   // Reset expand/collapse only when grouping fields change — not when filters change membership.
   const layoutKey = groupingResetKey(model.grouping);
@@ -173,8 +175,17 @@ export function CardsView({
   const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), layoutKey);
   const [openCards, toggleCard] = useOpenSet(startOpen, layoutKey);
   const selection = useRowSelection(model.allRecords.map((s) => s.id), [], { drag: 'lasso' });
+  const { pageCount, safePage, setPage, onThisPage, groupOnPage } = useRecordPage(model.allRecords, groups, model.grouping, model.kind.parentField);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const edit = useInlineEdit({ rootRef: scrollerRef, shots: model.allRecords, nameField: model.kind.nameField, lockOf, onEditRecord, onToggleLock });
+  const edit = useInlineEdit({
+    rootRef: scrollerRef,
+    shots: model.allRecords,
+    nameField: model.kind.nameField,
+    table: model.kind.table,
+    lockOf,
+    onEditRecord,
+    onToggleLock,
+  });
   const [cardWidth, setCardWidth] = useState(280);
   const [menu, setMenu] = useState<{ x: number; y: number; shots: AnyRecord[]; zone: Zone } | null>(null);
   useLayoutEffect(() => {
@@ -194,6 +205,7 @@ export function CardsView({
   const tracks = useMemo(() => packFields(widths, cardWidth).map((row) => rowTracks(row, widths, cardWidth)), [widths, cardWidth]);
 
   return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <div
       ref={scrollerRef}
       className="min-w-0 flex-1 overflow-auto bg-surface"
@@ -215,7 +227,7 @@ export function CardsView({
       {selection.lasso}
       <TotalsBar model={model} selection={selection} onAddFields={onAddFields} />
       <div className="flex flex-col gap-3 p-3">
-        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: model.allRecords, children: [] } satisfies RecordGroup] : groups).map(function renderGroup(group) {
+        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: model.allRecords, children: [] } satisfies RecordGroup] : groups.filter(groupOnPage)).map(function renderGroup(group) {
           const leaf = group.children.length === 0;
           return (
           <section key={group.id} className="flex flex-col gap-2">
@@ -230,7 +242,7 @@ export function CardsView({
             {(group.id === 'all' || openGroups.has(group.id)) &&
               (leaf ? (
               <div className="grid items-start gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-                {group.rows.map((shot) => (
+                {onThisPage(group.rows).map((shot) => (
                   <RecordCardItem
                     kind={model.kind}
                     key={shot.id}
@@ -261,7 +273,7 @@ export function CardsView({
                 ))}
               </div>
               ) : (
-                <div className="flex flex-col gap-2">{group.children.map(renderGroup)}</div>
+                <div className="flex flex-col gap-2">{group.children.filter(groupOnPage).map(renderGroup)}</div>
               ))}
           </section>
           );
@@ -284,6 +296,8 @@ export function CardsView({
       )}
       {edit.toast}
     </div>
+    <RecordPager pageCount={pageCount} safePage={safePage} setPage={setPage} />
+    </div>
   );
 }
 
@@ -298,7 +312,7 @@ function zoneOf(target: EventTarget | null, fallback: Zone): Zone {
 }
 
 /**
- * One header value. The shot code stays a link that opens the shot; any other field edits on a double-click.
+ * One header value. The shot name stays a link that opens the shot; any other field edits on a double-click.
  * A status shortens to its icon when the card is narrow.
  */
 function HeaderValue({
@@ -313,6 +327,7 @@ function HeaderValue({
   lockOf,
   wraps,
   linkDisplay,
+  table,
 }: {
   field: EffectiveField;
   shot: AnyRecord;
@@ -324,10 +339,20 @@ function HeaderValue({
   cellProps: (shot: AnyRecord, field: EffectiveField, slot?: string) => CellProps;
   lockOf?: LockOf;
   wraps: (field: EffectiveField) => boolean;
-  linkDisplay?: EntityLinkDisplay;
+  linkDisplay?: LinkDisplay;
+  table?: string;
 }) {
+  const linkRead = useContext(LinkReadContext);
+  const hidden = !!linkRead && !!table && !linkRead(table, shot.id);
   const { nameField } = cellProps(shot, field);
-  if (field.code === nameField) {
+  if (hidden) {
+    return field.api_name === nameField ? (
+      <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+        {RESTRICTED_LINK}
+      </span>
+    ) : null;
+  }
+  if (field.api_name === nameField) {
     return (
       <button
         className={`min-w-0 truncate font-medium text-accent hover:underline ${formatClass(format.cells[nameField])}`}
@@ -339,7 +364,7 @@ function HeaderValue({
     );
   }
   return (
-    <span className={`inline-flex min-w-0 ${formatClass(format.cells[field.code])}`} style={styleCss(format.cells[field.code])}>
+    <span className={`inline-flex min-w-0 ${formatClass(format.cells[field.api_name])}`} style={styleCss(format.cells[field.api_name])}>
       <EditableCell
         field={field}
         shot={shot}
@@ -355,10 +380,10 @@ function HeaderValue({
         {isChoiceField(field) ? (
           <>
             <span className="hidden @[15rem]:inline-flex">
-              <ChoicePill field={field} code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />
+              <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />
             </span>
             <span className="inline-flex @[15rem]:hidden">
-              <ChoicePill field={field} code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display="icon" />
+              <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display="icon" />
             </span>
           </>
         ) : undefined}
@@ -413,8 +438,8 @@ function RecordCardItem({
   /** Fields that wrap in the header, and in the body; each place has its own list. */
   headerWrap?: string[];
   bodyWrap?: string[];
-  /** Icon / hyperlink options per multi-entity field in this view. */
-  linkDisplay?: Record<string, EntityLinkDisplay>;
+  /** Icon / hyperlink options per multi_link field in this view. */
+  linkDisplay?: Record<string, LinkDisplay>;
   /** The thumbnail on the card; the page can turn it off for cards and kanban cards. */
   showThumb?: boolean;
   /** Where the thumbnail sits when shown: header (default) or body. */
@@ -431,12 +456,14 @@ function RecordCardItem({
   itemProps: Record<string, unknown>;
 }) {
   const [lead, ...rest] = headerFields;
-  const wraps = (field: EffectiveField) => canWrap(field) && bodyWrap.includes(field.code);
-  const headerWraps = (field: EffectiveField) => canWrap(field) && headerWrap.includes(field.code);
-  const valueProps = { shot, direction, statusDisplay, format, fields, onOpen, cellProps, lockOf, wraps: headerWraps };
+  const wraps = (field: EffectiveField) => canWrap(field) && bodyWrap.includes(field.api_name);
+  const headerWraps = (field: EffectiveField) => canWrap(field) && headerWrap.includes(field.api_name);
+  const valueProps = { shot, direction, statusDisplay, format, fields, onOpen, cellProps, lockOf, wraps: headerWraps, table: kind.table };
   const thumbInHeader = showThumb && thumbPlace !== 'body';
   const thumbInBody = showThumb && thumbPlace === 'body';
-  const name = String(shot[kind.nameField] ?? shot.id);
+  const linkRead = useContext(LinkReadContext);
+  const hidden = !!linkRead && !!kind.table && !linkRead(kind.table, shot.id);
+  const name = hidden ? RESTRICTED_LINK : String(shot[kind.nameField] ?? shot.id);
   const thumb = (size: 'header' | 'body') => (
     <span
       className={size === 'header' ? 'block h-9 w-16 shrink-0 rounded-sm' : 'aspect-video w-full rounded-sm'}
@@ -474,14 +501,14 @@ function RecordCardItem({
         </button>
         {thumbInHeader && thumb('header')}
         <span className="flex w-4 shrink-0 justify-center">
-          <RowTypeIcon icon={kind.icon} selected={selected} label={recordLabel(kind, shot)} />
+          <RowTypeIcon icon={kind.icon} selected={selected} label={hidden ? RESTRICTED_LINK : recordLabel(kind, shot)} />
         </span>
-        {lead && <HeaderValue field={lead} {...valueProps} linkDisplay={linkDisplay?.[lead.code]} />}
+        {lead && <HeaderValue field={lead} {...valueProps} linkDisplay={linkDisplay?.[lead.api_name]} />}
         {rest.length > 0 && (
           // Extra header fields share the right side; when they do not fit beside the code they wrap to a second line.
           <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
             {rest.map((field) => (
-              <HeaderValue key={field.code} field={field} {...valueProps} linkDisplay={linkDisplay?.[field.code]} />
+              <HeaderValue key={field.api_name} field={field} {...valueProps} linkDisplay={linkDisplay?.[field.api_name]} />
             ))}
           </span>
         )}
@@ -490,15 +517,15 @@ function RecordCardItem({
         <div className="flex flex-col gap-y-1 border-t border-line pt-2 text-sm">
           {thumbInBody && thumb('body')}
           {packed.map((row, rowIndex) => (
-            <div key={row.map((field) => field.code).join('-')} className="grid items-baseline gap-x-4" style={{ gridTemplateColumns: tracks[rowIndex] }}>
+            <div key={row.map((field) => field.api_name).join('-')} className="grid items-baseline gap-x-4" style={{ gridTemplateColumns: tracks[rowIndex] }}>
               {row.map((field) => (
-                <div key={field.code} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
+                <div key={field.api_name} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
                   <dt className="flex items-center gap-1 whitespace-nowrap text-fg-subtle">
                     {field.type === 'calculated' && <Icon name="square-function" size={12} />}
                     {field.label}
                   </dt>
-                  <dd className={`min-w-0 ${wraps(field) ? 'whitespace-normal break-words' : 'truncate'} ${formatClass(format.cells[field.code])}`} style={styleCss(format.cells[field.code])}>
-                    <EditableCell
+                  <dd className={`min-w-0 ${wraps(field) ? 'whitespace-normal break-words' : 'truncate'} ${formatClass(format.cells[field.api_name])}`} style={styleCss(format.cells[field.api_name])}>
+                    {hidden ? null : <EditableCell
                       field={field}
                       shot={shot}
                       direction={direction}
@@ -507,10 +534,10 @@ function RecordCardItem({
                       onOpenRecord={onOpen}
                       inline
                       wrap={wraps(field)}
-                      linkDisplay={linkDisplay?.[field.code]}
+                      linkDisplay={linkDisplay?.[field.api_name]}
                       lock={lockOf?.(shot.id)}
                       {...cellProps(shot, field, 'body')}
-                    />
+                    />}
                   </dd>
                 </div>
               ))}
@@ -524,7 +551,7 @@ function RecordCardItem({
 
 /** Status, list, link, and person fields can head a kanban column. Plain text and ids cannot. */
 export function kanbanFields(fields: EffectiveField[]) {
-  return fields.filter((field) => field.code !== 'id' && (field.type === 'status' || field.type === 'list' || field.type === 'entity' || field.type === 'user'));
+  return fields.filter((field) => field.api_name !== 'id' && (field.type === 'status' || field.type === 'list' || field.type === 'link' || field.type === 'person'));
 }
 
 interface KanbanColumn {
@@ -537,7 +564,7 @@ interface KanbanColumn {
 
 function kanbanColumnsFor(field: EffectiveField, page: TablePageModel): KanbanColumn[] {
   const shots = page.allRecords;
-  const valueOf = (shot: AnyRecord) => String(shot[field.code] ?? '');
+  const valueOf = (shot: AnyRecord) => String(shot[field.api_name] ?? '');
   if (field.type === 'status' || field.type === 'list') {
     const codes = field.validValues ?? [];
     const known = new Set(codes);
@@ -551,11 +578,11 @@ function kanbanColumnsFor(field: EffectiveField, page: TablePageModel): KanbanCo
     if (rest.length) columns.push({ id: 'none', label: 'None', shots: rest });
     return columns;
   }
-  if (field.type === 'entity' && field.linkTo?.length === 1) {
+  if (field.type === 'link' && field.linkTo?.length === 1) {
     // A link to one table: a column per record of that table in this project, empty ones included, in that table's order.
     const table = field.linkTo[0]!;
     const columns: KanbanColumn[] = recordsOf(table)
-      .filter((record) => record.projectId == null || record.projectId === page.projectId)
+      .filter((record) => record.project == null || record.project === page.projectId)
       .map((record) => {
         const label = recordName(table, record);
         const name = typeof record.name === 'string' && record.name !== label ? record.name : undefined;
@@ -568,7 +595,7 @@ function kanbanColumnsFor(field: EffectiveField, page: TablePageModel): KanbanCo
   const ids = [...new Set(shots.map(valueOf).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const columns = ids.map((id) => ({
     id,
-    label: field.type === 'user' ? personName(id) : field.type === 'entity' ? linkedName(field, id) : id,
+    label: field.type === 'person' ? personName(id) : field.type === 'link' ? linkedName(field, id) : id,
     shots: shots.filter((shot) => valueOf(shot) === id),
   }));
   const blank = shots.filter((shot) => !valueOf(shot));
@@ -726,6 +753,33 @@ function useKanbanMove({
   };
 }
 
+/** Shows the cards that fit, then more of them when the column is scrolled toward the bottom. */
+function KanbanList({ columnId, total, children }: { columnId: string; total: number; children: (limit: number) => ReactNode }) {
+  const [limit, setLimit] = useState(12);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setLimit(12);
+  }, [columnId, total]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || limit >= total) return;
+    if (el.scrollHeight <= el.clientHeight + 4) setLimit((current) => Math.min(total, current + 12));
+  }, [limit, total]);
+  return (
+    <div
+      ref={ref}
+      className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto [&_article]:shrink-0"
+      data-kanban-list={columnId}
+      onScroll={(event) => {
+        const el = event.currentTarget;
+        if (el.scrollTop + el.clientHeight >= el.scrollHeight - 64) setLimit((current) => Math.min(total, current + 12));
+      }}
+    >
+      {children(Math.min(limit, Math.max(total, 0)))}
+    </div>
+  );
+}
+
 export function KanbanView({
   direction,
   statusDisplay,
@@ -776,8 +830,8 @@ export function KanbanView({
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
-  /** Icon / hyperlink options per multi-entity field in this view. */
-  linkDisplay?: Record<string, EntityLinkDisplay>;
+  /** Icon / hyperlink options per multi_link field in this view. */
+  linkDisplay?: Record<string, LinkDisplay>;
   /** These cards show the thumbnail. */
   showThumb?: boolean;
   /** Where the thumbnail sits when shown. */
@@ -785,11 +839,12 @@ export function KanbanView({
   /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
   onAddFields?: () => void;
 }) {
+  useNewRecordFlash();
   const { page, fieldByCode, groups } = model;
   const choices = fieldChoices(model);
-  const shown = (bodyFields ?? page.cardSettings?.expandedFields ?? []).filter((code) => choices.some((field) => field.code === code));
+  const shown = (bodyFields ?? page.cardSettings?.expandedFields ?? []).filter((code) => choices.some((field) => field.api_name === code));
   const fields = shown.map(fieldByCode).filter((field): field is EffectiveField => !!field);
-  const headerShown = (headerFields ?? page.cardSettings?.titleFields ?? defaultHeader(model.kind)).filter((code) => choices.some((f) => f.code === code));
+  const headerShown = (headerFields ?? page.cardSettings?.titleFields ?? defaultHeader(model.kind)).filter((code) => choices.some((f) => f.api_name === code));
   const header = headerShown.map(fieldByCode).filter((f): f is EffectiveField => !!f);
   const field = fieldByCode(fieldCode) ?? fieldByCode(model.kind.statusField ?? '') ?? kanbanFields(model.fields)[0];
   // Cards keep the order they were dropped in; any shot not placed yet follows the page sort after them.
@@ -806,12 +861,20 @@ export function KanbanView({
   const offset = Math.min(start, Math.max(0, columns.length - visible));
   const windowColumns = columns.slice(offset, offset + visible);
   const cardIds = model.allRecords.map((shot) => shot.id);
-  const layoutKey = `${field.code}\n${groupingResetKey(model.grouping)}`;
+  const layoutKey = `${field.api_name}\n${groupingResetKey(model.grouping)}`;
   const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), layoutKey);
   const [openCards, toggleCard] = useOpenSet(cardIds, layoutKey);
   const selection = useRowSelection(cardIds, [], { drag: 'lasso' });
   const boardRef = useRef<HTMLDivElement>(null);
-  const edit = useInlineEdit({ rootRef: boardRef, shots: model.allRecords, nameField: model.kind.nameField, lockOf, onEditRecord, onToggleLock });
+  const edit = useInlineEdit({
+    rootRef: boardRef,
+    shots: model.allRecords,
+    nameField: model.kind.nameField,
+    table: model.kind.table,
+    lockOf,
+    onEditRecord,
+    onToggleLock,
+  });
   const [cardWidth, setCardWidth] = useState(220);
   const [menu, setMenu] = useState<{ x: number; y: number; shots: AnyRecord[]; zone: Zone } | null>(null);
   const move = useKanbanMove({
@@ -821,9 +884,9 @@ export function KanbanView({
     canChange: (shotId) => edit.canChange(shotId, field),
     onMove: (moving, columnId, before) => {
       for (const shot of moving) {
-        if (String(shot[field.code] ?? '') === columnId) continue;
-        onEditRecord?.(shot.id, { [field.code]: columnId } as Partial<AnyRecord>);
-        edit.flash(`${shot.id}:${field.code}`, 'ok');
+        if (String(shot[field.api_name] ?? '') === columnId) continue;
+        onEditRecord?.(shot.id, { [field.api_name]: columnId } as Partial<AnyRecord>);
+        edit.flash(`${shot.id}:${field.api_name}`, 'ok');
       }
       const ids = moving.map((shot) => shot.id);
       const rest = rank.filter((id) => !ids.includes(id));
@@ -903,7 +966,7 @@ export function KanbanView({
               {column.shots.length > 0 && summariesFor(model, column.shots, 'columns').length > 0 && (
                 <div className="flex flex-col gap-1 px-1 text-sm" aria-label={`${column.label} summaries`}>
                   {summariesFor(model, column.shots, 'columns').map((s) => (
-                    <span key={s.field.code} className="flex min-w-0 items-center gap-1.5">
+                    <span key={s.field.api_name} className="flex min-w-0 items-center gap-1.5">
                       <span className="shrink-0 text-xs text-fg-subtle">{s.field.label}</span>
                       <SummaryValue summary={s} fill />
                     </span>
@@ -911,7 +974,16 @@ export function KanbanView({
                 </div>
               )}
               {/* Cards keep their full height; a column that runs out of room scrolls instead. */}
-              <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto [&_article]:shrink-0" data-kanban-list={column.id}>
+              <KanbanList columnId={column.id} total={column.shots.length}>
+                {(limit) => {
+                  let shown = 0;
+                  const take = (shots: AnyRecord[]) => {
+                    const next = shots.slice(0, Math.max(0, limit - shown));
+                    shown += next.length;
+                    return next;
+                  };
+                  return (
+                    <>
                 {move.indicator(column.id)}
                 {column.shots.length === 0 && <p className="px-1 text-sm text-fg-subtle">No {model.kind.label.toLowerCase()}</p>}
                 {(groups.length === 0
@@ -919,7 +991,9 @@ export function KanbanView({
                   : groupsInColumn(groups, new Set(column.shots.map((shot) => shot.id)))
                 ).map(function renderGroup(group) {
                   const leaf = group.children.length === 0;
-                  const shotsHere = leaf ? [...group.rows].sort(byRank) : [];
+                  if (shown >= limit && group.id !== 'all') return null;
+                  const shotsHere = leaf ? take((group.id === 'all' || openGroups.has(group.id) ? [...group.rows].sort(byRank) : [])) : [];
+                  if (leaf && shotsHere.length === 0 && group.rows.length > 0 && (group.id === 'all' || openGroups.has(group.id))) return null;
                   return (
                     <section key={group.id} className="flex flex-col gap-2">
                       {group.id !== 'all' && (
@@ -976,7 +1050,10 @@ export function KanbanView({
                     </section>
                   );
                 })}
-              </div>
+                    </>
+                  );
+                }}
+              </KanbanList>
             </section>
           ))}
         </div>
@@ -1053,8 +1130,8 @@ export function ThumbsView({
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
-  /** Icon / hyperlink options per multi-entity field in this view. */
-  linkDisplay?: Record<string, EntityLinkDisplay>;
+  /** Icon / hyperlink options per multi_link field in this view. */
+  linkDisplay?: Record<string, LinkDisplay>;
   /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
   onAddFields?: () => void;
 }) {
@@ -1069,13 +1146,25 @@ export function ThumbsView({
   const layoutKey = groupingResetKey(model.grouping);
   const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), layoutKey);
   const selection = useRowSelection(model.allRecords.map((s) => s.id), [], { drag: 'lasso' });
+  const { pageCount, safePage, setPage, onThisPage, groupOnPage } = useRecordPage(model.allRecords, groups, model.grouping, model.kind.parentField);
+  const linkRead = useContext(LinkReadContext);
+  const cannotRead = (id: string) => !!linkRead && !!model.kind.table && !linkRead(model.kind.table, id);
   const [menu, setMenu] = useState<{ x: number; y: number; shots: AnyRecord[]; zone: Zone } | null>(null);
   const wallRef = useRef<HTMLDivElement>(null);
-  const edit = useInlineEdit({ rootRef: wallRef, shots: model.allRecords, nameField: model.kind.nameField, lockOf, onEditRecord, onToggleLock });
-  const wrapsInside = (field: EffectiveField) => canWrap(field) && (wrap.thumbInside ?? []).includes(field.code);
-  const wrapsBelow = (field: EffectiveField) => canWrap(field) && (wrap.thumbBelow ?? []).includes(field.code);
+  const edit = useInlineEdit({
+    rootRef: wallRef,
+    shots: model.allRecords,
+    nameField: model.kind.nameField,
+    table: model.kind.table,
+    lockOf,
+    onEditRecord,
+    onToggleLock,
+  });
+  const wrapsInside = (field: EffectiveField) => canWrap(field) && (wrap.thumbInside ?? []).includes(field.api_name);
+  const wrapsBelow = (field: EffectiveField) => canWrap(field) && (wrap.thumbBelow ?? []).includes(field.api_name);
 
   return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <div
       ref={wallRef}
       className="min-w-0 flex-1 overflow-auto bg-surface"
@@ -1097,7 +1186,7 @@ export function ThumbsView({
       {selection.lasso}
       <TotalsBar model={model} selection={selection} onAddFields={onAddFields} />
       <div className="flex flex-col gap-3 p-3">
-        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: model.allRecords, children: [] } satisfies RecordGroup] : groups).map(function renderGroup(group) {
+        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: model.allRecords, children: [] } satisfies RecordGroup] : groups.filter(groupOnPage)).map(function renderGroup(group) {
           const leaf = group.children.length === 0;
           return (
           <section key={group.id} className="flex flex-col gap-2">
@@ -1112,11 +1201,11 @@ export function ThumbsView({
             {(group.id === 'all' || openGroups.has(group.id)) &&
               (leaf ? (
               <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, ${size}px)` }}>
-                {group.rows.map((shot) => {
+                {onThisPage(group.rows).map((shot) => {
                   const selected = selection.isSelected(shot.id);
                   const format = formatsFor(formats, shot as unknown as Record<string, unknown>, model.fields);
                   const rowStyle = styleCss(format.row);
-                  const thumbImage = placeholderThumb(String(shot[model.kind.nameField] ?? shot.id));
+                  const thumbImage = placeholderThumb(cannotRead(shot.id) ? RESTRICTED_LINK : String(shot[model.kind.nameField] ?? shot.id));
                   const belowLayout = thumbLayout(below, shot, statusDisplay, belowRest, belowFirst, true);
                   const insideLayout = thumbLayout(inside, shot, statusDisplay, insideRoom);
                   return (
@@ -1143,16 +1232,16 @@ export function ThumbsView({
                         {insideLayout.packed.length > 0 && (
                           <span className="absolute right-1.5 bottom-1.5 left-1.5 flex flex-col items-start gap-0.5">
                             {insideLayout.packed.map((row, rowIndex) => (
-                              <span key={row.map((field) => field.code).join('-')} className="grid justify-start gap-x-1" style={{ gridTemplateColumns: insideLayout.tracks[rowIndex] }}>
+                              <span key={row.map((field) => field.api_name).join('-')} className="grid justify-start gap-x-1" style={{ gridTemplateColumns: insideLayout.tracks[rowIndex] }}>
                                 {row.map((field) => (
                                   <span
-                                    key={field.code}
-                                    className={`min-w-0 rounded-sm bg-surface-sunken/80 px-1 text-left font-mono text-xs tabular-nums text-fg ${wrapsInside(field) ? 'whitespace-normal break-words' : insideLayout.clips.get(field.code) ? 'truncate' : 'whitespace-nowrap'} ${formatClass(format.cells[field.code])}`}
-                                    style={styleCss(format.cells[field.code])}
+                                    key={field.api_name}
+                                    className={`min-w-0 rounded-sm bg-surface-sunken/80 px-1 text-left font-mono text-xs tabular-nums text-fg ${wrapsInside(field) ? 'whitespace-normal break-words' : insideLayout.clips.get(field.api_name) ? 'truncate' : 'whitespace-nowrap'} ${formatClass(format.cells[field.api_name])}`}
+                                    style={styleCss(format.cells[field.api_name])}
                                   >
-                                    {field.code === 'locked' ? (
+                                    {field.api_name === 'locked' ? (
                                       lockText(lockOf?.(shot.id))
-                                    ) : (
+                                    ) : cannotRead(shot.id) ? null : (
                                       <RecordCell
                                         field={field}
                                         shot={shot}
@@ -1161,7 +1250,7 @@ export function ThumbsView({
                                         statusDisplay={statusDisplay}
                                         fields={model.fields}
                                         wrap={wrapsInside(field)}
-                                        linkDisplay={linkDisplay?.[field.code]}
+                                        linkDisplay={linkDisplay?.[field.api_name]}
                                       />
                                     )}
                                   </span>
@@ -1177,10 +1266,10 @@ export function ThumbsView({
                         onDoubleClick={(event) => edit.onRecordDoubleClick(shot.id, event)}
                       >
                         {(belowLayout.packed.length > 0 ? belowLayout.packed : [[]]).map((row, rowIndex) => (
-                          <span key={row.map((field) => field.code).join('-') || 'icon'} className={rowIndex === 0 ? 'flex items-center gap-1' : 'grid items-center gap-x-2'} style={rowIndex === 0 ? undefined : { gridTemplateColumns: belowLayout.tracks[rowIndex] }}>
+                          <span key={row.map((field) => field.api_name).join('-') || 'icon'} className={rowIndex === 0 ? 'flex items-center gap-1' : 'grid items-center gap-x-2'} style={rowIndex === 0 ? undefined : { gridTemplateColumns: belowLayout.tracks[rowIndex] }}>
                             {rowIndex === 0 && (
                               <span className="flex w-4 shrink-0 justify-center">
-                                <RowTypeIcon icon={model.kind.icon} selected={selected} label={recordLabel(model.kind, shot)} />
+                                <RowTypeIcon icon={model.kind.icon} selected={selected} label={cannotRead(shot.id) ? RESTRICTED_LINK : recordLabel(model.kind, shot)} />
                               </span>
                             )}
                             {rowIndex === 0 ? (
@@ -1198,7 +1287,8 @@ export function ThumbsView({
                                     lockOf,
                                     model.fields,
                                     wrapsBelow(field),
-                                    linkDisplay?.[field.code],
+                                    linkDisplay?.[field.api_name],
+                                    cannotRead(shot.id),
                                   ),
                                 )}
                               </span>
@@ -1216,7 +1306,8 @@ export function ThumbsView({
                                   lockOf,
                                   model.fields,
                                   wrapsBelow(field),
-                                  linkDisplay?.[field.code],
+                                  linkDisplay?.[field.api_name],
+                                  cannotRead(shot.id),
                                 ),
                               )
                             )}
@@ -1228,7 +1319,7 @@ export function ThumbsView({
                 })}
               </div>
               ) : (
-                <div className="flex flex-col gap-2">{group.children.map(renderGroup)}</div>
+                <div className="flex flex-col gap-2">{group.children.filter(groupOnPage).map(renderGroup)}</div>
               ))}
           </section>
           );
@@ -1251,6 +1342,8 @@ export function ThumbsView({
       )}
       {edit.toast}
     </div>
+    <RecordPager pageCount={pageCount} safePage={safePage} setPage={setPage} />
+    </div>
   );
 }
 
@@ -1260,9 +1353,9 @@ export function ThumbsView({
  */
 function fieldChoices(model: TablePageModel) {
   const eligible = model.fields.filter((field) => field.type !== 'media');
-  const inColumns = model.columns.map((column) => eligible.find((field) => field.code === column.code)).filter((field): field is EffectiveField => !!field);
+  const inColumns = model.columns.map((column) => eligible.find((field) => field.api_name === column.api_name)).filter((field): field is EffectiveField => !!field);
   const rest = eligible.filter((field) => !inColumns.includes(field)).sort((a, b) => a.label.localeCompare(b.label));
-  return [...inColumns, ...rest].map((field) => ({ code: field.code, label: field.label, type: field.type }));
+  return [...inColumns, ...rest].map((field) => ({ api_name: field.api_name, label: field.label, type: field.type }));
 }
 
 /** Card columns stay compact: a long value is shortened so several fields can share a row. */
@@ -1275,7 +1368,7 @@ function cardFieldWidth(field: EffectiveField, shots: AnyRecord[], statusDisplay
 
 /** This thumbnail's own value. Fields wrap to the next row; only a value wider than the thumbnail is shortened. */
 function thumbValueWidth(field: EffectiveField, shot: AnyRecord, statusDisplay: StatusDisplay, labeled: boolean) {
-  const text = field.code === 'totalFrames' && !field.display && !labeled ? `${cellText(field, shot, statusDisplay)}f` : cellText(field, shot, statusDisplay);
+  const text = field.api_name === 'total_frames' && !field.display && !labeled ? `${cellText(field, shot, statusDisplay)}f` : cellText(field, shot, statusDisplay);
   if (field.type === 'query') return field.query?.splitBy ? 200 : 120;
   const pad = isChoiceField(field) ? 26 : 8;
   // Below the image a field reads like a card body: its name, then its value.
@@ -1289,7 +1382,7 @@ function thumbLayout(fields: EffectiveField[], shot: AnyRecord, statusDisplay: S
   const clips = new Map<string, boolean>();
   rows.forEach((row, rowIndex) => {
     const limit = rowIndex === 0 ? firstRoom : room;
-    row.forEach((index) => clips.set(fields[index].code, widths[index] > limit));
+    row.forEach((index) => clips.set(fields[index].api_name, widths[index] > limit));
   });
   return {
     packed: rows.map((row) => row.map((index) => fields[index])),
@@ -1335,12 +1428,20 @@ function thumbField(
   lockOf: LockOf | undefined,
   fields: EffectiveField[],
   wrap: boolean,
-  linkDisplay?: EntityLinkDisplay,
+  linkDisplay?: LinkDisplay,
+  hidden = false,
 ) {
-  const clip = wrap ? 'whitespace-normal break-words' : clips.get(field.code) ? 'truncate' : 'whitespace-nowrap';
+  const clip = wrap ? 'whitespace-normal break-words' : clips.get(field.api_name) ? 'truncate' : 'whitespace-nowrap';
   const { nameField } = cellProps(shot, field);
+  if (hidden) {
+    return field.api_name === nameField ? (
+      <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+        {RESTRICTED_LINK}
+      </span>
+    ) : null;
+  }
   const value =
-    field.code === nameField ? (
+    field.api_name === nameField ? (
       <button
         className={`min-w-0 text-left font-medium text-accent hover:underline ${clip} ${formatClass(format.cells[nameField])}`}
         style={styleCss(format.cells[nameField])}
@@ -1349,7 +1450,7 @@ function thumbField(
         {String(shot[nameField] ?? shot.id)}
       </button>
     ) : (
-      <span className={`min-w-0 text-left ${clip} ${formatClass(format.cells[field.code])}`} style={styleCss(format.cells[field.code])}>
+      <span className={`min-w-0 text-left ${clip} ${formatClass(format.cells[field.api_name])}`} style={styleCss(format.cells[field.api_name])}>
         <EditableCell
           field={field}
           shot={shot}
@@ -1362,13 +1463,13 @@ function thumbField(
           lock={lockOf?.(shot.id)}
           {...cellProps(shot, field, 'below')}
         >
-          {isChoiceField(field) ? <ChoicePill field={field} code={String(shot[field.code] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} /> : undefined}
+          {isChoiceField(field) ? <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} /> : undefined}
         </EditableCell>
       </span>
     );
   // The same standard as a card body: the field's name, muted, then its value.
   return (
-    <span key={field.code} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
+    <span key={field.api_name} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
       <span className="flex items-center gap-1 whitespace-nowrap text-fg-subtle">
         {field.type === 'calculated' && <Icon name="square-function" size={12} />}
         {field.label}
@@ -1381,7 +1482,7 @@ function thumbField(
 /** The Wrap text column for the field menu: every text and multi-link field can wrap in the place right-clicked. */
 function wrapMenu(model: TablePageModel, wrap: WrapByPlace, place: WrapPlace, onToggleWrap?: (place: WrapPlace, code: string) => void): FieldMenuWrap | undefined {
   if (!onToggleWrap) return undefined;
-  return { selected: wrap[place] ?? [], eligible: model.fields.filter(canWrap).map((field) => field.code), onToggle: (code) => onToggleWrap(place, code) };
+  return { selected: wrap[place] ?? [], eligible: model.fields.filter(canWrap).map((field) => field.api_name), onToggle: (code) => onToggleWrap(place, code) };
 }
 
 function shotActions(shots: AnyRecord[], onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void): FieldMenuAction[] {

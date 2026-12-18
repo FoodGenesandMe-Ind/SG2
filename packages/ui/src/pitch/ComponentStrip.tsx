@@ -16,7 +16,7 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function statusList(table: string, projectId: string) {
-  return resolveTableConfig(table, projectId)!.fields.find((f) => f.code === 'status')!.validValues ?? [];
+  return resolveTableConfig(table, projectId)!.fields.find((f) => f.api_name === 'status')!.validValues ?? [];
 }
 
 function StatusPanel({ direction }: { direction: Direction }) {
@@ -122,8 +122,6 @@ function CardsPanel({ direction }: { direction: Direction }) {
           <dd className="font-mono text-xs leading-5">{ezra.code}</dd>
           <dt className="text-fg-subtle">Type</dt>
           <dd className="capitalize">{ezra.type}</dd>
-          <dt className="text-fg-subtle">Library</dt>
-          <dd>Company library, used in 2 projects</dd>
           <dt className="text-fg-subtle">Description</dt>
           <dd>{ezra.description}</dd>
         </dl>

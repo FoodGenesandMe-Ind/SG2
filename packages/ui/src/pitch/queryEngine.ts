@@ -6,6 +6,7 @@ import {
   type DetailTabDef,
   type EffectiveField,
   type Filter,
+  type ListValue,
   type QueryDef,
   type SummaryKind,
 } from '@sgp/mock-data';
@@ -13,7 +14,8 @@ import { recordMatchesFilterGroups } from './filterMatch';
 import { calculateField } from './formulaValue';
 import { querySummary } from './QueryBuilder';
 import { readHop, relatedField } from './relatedFields';
-import { recordName, recordsOf, tableLabel, type AnyRecord } from './records';
+import { reverseFieldsFor } from './reverseLinks';
+import { readsInSpace, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 import { computeSummary, summaryOptions, type SummaryResult } from './summaries';
 
 /** Enough of a query's surroundings to read linked records. The page's QuerySource satisfies this. */
@@ -25,11 +27,16 @@ export interface QueryRead {
 }
 
 export function fieldsFor(table: string, source?: Partial<QueryRead> | null): EffectiveField[] {
-  return source?.fieldsOf?.(table) ?? resolveTableConfig(table, source?.projectId ?? null)?.fields ?? [];
+  const given = source?.fieldsOf?.(table);
+  if (given) return given;
+  const fields = resolveTableConfig(table, source?.projectId ?? null)?.fields ?? [];
+  const derived = reverseFieldsFor(table, source?.projectId ?? null).filter((field) => !fields.some((item) => item.api_name === field.api_name));
+  return [...fields, ...derived];
 }
 
 function rowsFor(table: string, source?: Partial<QueryRead> | null): AnyRecord[] {
-  return source?.records?.(table) ?? recordsOf(table);
+  const projectId = source?.projectId ?? null;
+  return (source?.records?.(table) ?? recordsOf(table)).filter((record) => readsInSpace(record, projectId));
 }
 
 let queryGroup = 0;
@@ -46,17 +53,17 @@ export function thisRecordLabel(table: string) {
 
 /** Every table a query field can read. */
 export function queryableTableCodes() {
-  return tables.filter((table) => table.linkable !== false).map((table) => table.code);
+  return tables.filter((table) => table.linkable !== false).map((table) => table.api_name);
 }
 
 /** The filter that ties a queried table back to the record the field sits on. */
 export function linkBack(ownerTable: string, queried: string, projectId: string | null): Filter | null {
   const owner = resolveTableConfig(ownerTable, projectId);
   const target = resolveTableConfig(queried, projectId);
-  const inbound = target?.fields.find((field) => (field.type === 'entity' || field.type === 'multi-entity') && field.linkTo?.includes(ownerTable));
-  if (inbound) return { field: inbound.code, op: inbound.type === 'multi-entity' ? 'in' : 'is', value: { token: 'this_record' } };
-  const outbound = owner?.fields.find((field) => (field.type === 'entity' || field.type === 'multi-entity') && field.linkTo?.includes(queried));
-  if (outbound) return { field: 'id', op: 'in', value: { token: 'this_record', field: outbound.code } };
+  const inbound = target?.fields.find((field) => !field.reverseOf && (field.type === 'link' || field.type === 'multi_link') && field.linkTo?.includes(ownerTable));
+  if (inbound) return { field: inbound.api_name, op: inbound.type === 'multi_link' ? 'in' : 'is', value: { token: 'this_record' } };
+  const outbound = owner?.fields.find((field) => !field.reverseOf && (field.type === 'link' || field.type === 'multi_link') && field.linkTo?.includes(queried));
+  if (outbound) return { field: 'id', op: 'in', value: { token: 'this_record', field: outbound.api_name } };
   return null;
 }
 
@@ -68,11 +75,11 @@ export function queryFromTab(owner: string, tab: DetailTabDef, projectId: string
   for (const step of tab.via) {
     if (step.includes('.')) {
       const [stepTable, stepField] = step.split('.') as [string, string];
-      const def = resolveTableConfig(stepTable, projectId)?.fields.find((field) => field.code === stepField);
-      inbound.push({ field: stepField, many: def?.type === 'multi-entity' });
+      const def = resolveTableConfig(stepTable, projectId)?.fields.find((field) => field.api_name === stepField);
+      inbound.push({ field: stepField, many: def?.type === 'multi_link' });
       table = stepTable;
     } else {
-      const target = resolveTableConfig(table, projectId)?.fields.find((field) => field.code === step)?.linkTo?.[0] ?? '';
+      const target = resolveTableConfig(table, projectId)?.fields.find((field) => field.api_name === step)?.linkTo?.[0] ?? '';
       filters.push({ field: 'id', op: 'in', value: { token: 'this_record', field: step } });
       table = target;
       inbound.length = 0;
@@ -92,7 +99,7 @@ export function queryFromTab(owner: string, tab: DetailTabDef, projectId: string
   return {
     table,
     filterGroups: [{ id: nextGroupId(), match: 'all', filters }],
-    show: { kind: 'summary', field: status?.code ?? linked.find((field) => field.code !== 'id')?.code ?? 'id', summary: 'record_count' },
+    show: { kind: 'summary', field: status?.api_name ?? linked.find((field) => field.api_name !== 'id')?.api_name ?? 'id', summary: 'record_count' },
   };
 }
 
@@ -101,14 +108,14 @@ export function defaultQuery(table: string, projectId: string | null): QueryDef 
   const config = resolveTableConfig(table, projectId);
   const tab = config?.detailTabs?.[0];
   if (tab) return queryFromTab(table, tab, projectId);
-  const link = config?.fields.find((field) => (field.type === 'entity' || field.type === 'multi-entity') && field.linkTo?.length);
+  const link = config?.fields.find((field) => (field.type === 'link' || field.type === 'multi_link') && field.linkTo?.length);
   const queried = link?.linkTo?.[0] ?? table;
   const back = linkBack(table, queried, projectId);
   const linked = resolveTableConfig(queried, projectId)?.fields ?? [];
   return {
     table: queried,
     filterGroups: [{ id: nextGroupId(), match: 'all', filters: back ? [back] : [] }],
-    show: { kind: 'summary', field: linked.find((field) => field.type === 'status')?.code ?? 'id', summary: 'record_count' },
+    show: { kind: 'summary', field: linked.find((field) => field.type === 'status')?.api_name ?? 'id', summary: 'record_count' },
   };
 }
 
@@ -151,13 +158,13 @@ export function evaluateQuery(field: EffectiveField, record: AnyRecord, source: 
   const order = query.show.kind === 'one_record' ? query.show.sort : query.sort;
   if (order?.length) rows = sortRows(rows, order);
   const showCode = query.show.kind === 'summary' ? query.show.field : query.show.kind === 'one_record' ? query.show.showField : undefined;
-  let linkedField = showCode ? (showCode.includes('.') ? relatedField(showCode, linkedFields, source.projectId ?? null) : linkedFields.find((item) => item.code === showCode)) : undefined;
+  let linkedField = showCode ? (showCode.includes('.') ? relatedField(showCode, linkedFields, source.projectId ?? null) : linkedFields.find((item) => item.api_name === showCode)) : undefined;
   if (query.show.kind === 'summary' && query.show.summary === 'record_count' && !linkedField) {
-    linkedField = { code: showCode || 'id', label: 'Records', type: 'text', hidden: false };
+    linkedField = { api_name: showCode || 'id', label: 'Records', type: 'text', hidden: false };
   }
   let stamped = rows;
-  if (linkedField?.related) stamped = rows.map((row) => ({ ...row, [linkedField!.code]: readHop(row, linkedField!) }));
-  if (linkedField?.type === 'calculated') stamped = stamped.map((row) => ({ ...row, [linkedField!.code]: calculateField(linkedField!, row as Record<string, unknown>, linkedFields) }));
+  if (linkedField?.related) stamped = rows.map((row) => ({ ...row, [linkedField!.api_name]: readHop(row, linkedField!) }));
+  if (linkedField?.type === 'calculated') stamped = stamped.map((row) => ({ ...row, [linkedField!.api_name]: calculateField(linkedField!, row as Record<string, unknown>, linkedFields) }));
   const noun = tableLabel(query.table).toLowerCase();
   const summary =
     query.show.kind === 'summary' && linkedField && linkedField.type !== 'query'
@@ -166,7 +173,7 @@ export function evaluateQuery(field: EffectiveField, record: AnyRecord, source: 
   return { table: query.table, rows: stamped, noun, linkedFields, linkedField, summary, one: query.show.kind === 'one_record' ? stamped[0] : undefined };
 }
 
-/** A value for sorting by a query field. Empty sorts last. A breakdown sorts by the share at the furthest value. */
+/** A value for sorting by a query field. Empty sorts low (first asc / last desc). A breakdown sorts by average status progress. */
 export function querySortValue(field: EffectiveField, record: AnyRecord, table: string, projectId: string | null): string | number | null {
   const query = field.query;
   if (!query?.show) return null;
@@ -184,14 +191,22 @@ export function querySortValue(field: EffectiveField, record: AnyRecord, table: 
   }
   if (rows.length === 0) return null;
   if (show.summary === 'breakdown' && linkedField) {
-    const last = linkedField.validValues?.at(-1);
-    if (!last) return rows.length;
-    return rows.filter((row) => String(row[linkedField.code] ?? '') === last).length / rows.length;
+    // Average place in the status / list order (0 = first value, 1 = last). Using only the furthest
+    // status's share made almost every Animation Dept bar sort the same, so the column looked stuck.
+    const order = linkedField.validValues ?? [];
+    if (!order.length) return rows.length;
+    if (order.length === 1) return rows.length;
+    const last = order.length - 1;
+    const total = rows.reduce((sum, row) => {
+      const index = order.indexOf(String(row[linkedField.api_name] ?? ''));
+      return sum + (index < 0 ? 0 : index / last);
+    }, 0);
+    return total / rows.length;
   }
   if (show.summary === 'percentage') return rows.filter((row) => String(row[show.field] ?? '') === show.value).length / rows.length;
   if (show.summary === 'record_count') return rows.length;
   if (linkedField && (show.summary === 'sum' || show.summary === 'average' || show.summary === 'min' || show.summary === 'max' || show.summary === 'median')) {
-    const nums = rows.map((row) => row[linkedField.code]).filter((value): value is number => typeof value === 'number');
+    const nums = rows.map((row) => row[linkedField.api_name]).filter((value): value is number => typeof value === 'number');
     if (!nums.length) return null;
     if (show.summary === 'sum') return nums.reduce((sum, value) => sum + value, 0);
     if (show.summary === 'min') return Math.min(...nums);
@@ -203,7 +218,7 @@ export function querySortValue(field: EffectiveField, record: AnyRecord, table: 
   }
   if (linkedField && (show.summary === 'earliest' || show.summary === 'latest')) {
     const dates = rows
-      .map((row) => row[linkedField.code])
+      .map((row) => row[linkedField.api_name])
       .filter((value): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value))
       .sort();
     if (!dates.length) return null;
@@ -212,14 +227,29 @@ export function querySortValue(field: EffectiveField, record: AnyRecord, table: 
   return rows.length;
 }
 
-export type SplitField = EffectiveField & { splitOf?: { code: string; label: string; valueLabel: string; icon: string; color: string } };
+export type SplitField = EffectiveField & {
+  splitOf?: { api_name: string; label: string;
+    valueLabel: string;
+    icon: string;
+    color: string;
+    /** The value this column counts, and its look, so the header can show it as a pill or an icon. */
+    valueCode: string;
+    look?: ListValue;
+    header: NonNullable<QueryDef['splitHeader']>;
+  };
+};
+
+/** Whether a split's header can show its value other than as plain text: a Status field, or a List field with icons. */
+export function splitHeaderChoices(splitField: EffectiveField | undefined): boolean {
+  return !!splitField && (splitField.type === 'status' || (splitField.type === 'list' && !!splitField.listIcons));
+}
 
 /** The columns a split query field shows: one per value of the list, each an extra filter. */
 export function splitColumns(field: EffectiveField, source: Partial<QueryRead> & { table: string }, records: AnyRecord[]): SplitField[] {
   const query = field.query;
   if (field.type !== 'query' || !query?.splitBy || query.splitValue) return [field];
   const linkedFields = fieldsFor(query.table, source);
-  const splitField = linkedFields.find((item) => item.code === query.splitBy);
+  const splitField = linkedFields.find((item) => item.api_name === query.splitBy);
   if (!splitField) return [field];
   const open = { ...field, query: { ...query, splitValue: undefined } };
   const used = new Set(records.flatMap((record) => evaluateQuery(open, record, source).rows.map((row) => String(row[query.splitBy!] ?? ''))));
@@ -228,10 +258,20 @@ export function splitColumns(field: EffectiveField, source: Partial<QueryRead> &
     const look = choiceOf(splitField, value);
     return {
       ...field,
-      code: `${field.code}~${value}`,
+      api_name: `${field.api_name}~${value}`,
       label: `${field.label}: ${look?.label ?? value}`,
       query: { ...query, splitValue: value },
-      splitOf: { code: field.code, label: field.label, valueLabel: look?.label ?? value, icon: look?.icon ?? '', color: look?.color || 'currentColor' },
+      splitOf: {
+        api_name: field.api_name,
+        label: field.label,
+        valueLabel: look?.label ?? value,
+        icon: look?.icon ?? '',
+        color: look?.color || 'currentColor',
+        valueCode: value,
+        look,
+        // A plain List (no icons) has no other way to read, so it is always its name.
+        header: splitHeaderChoices(splitField) ? (query.splitHeader ?? 'name') : 'name',
+      },
     };
   });
 }
@@ -252,7 +292,7 @@ export function queryDescription(field: EffectiveField, source: Partial<QueryRea
   if (!query || !show) return field.label;
   const where = querySummary(query.table, query.filterGroups ?? [], query.groupMatch ?? 'all');
   const linked = fieldsFor(query.table, source);
-  const splitField = query.splitBy ? linked.find((item) => item.code === query.splitBy) : undefined;
+  const splitField = query.splitBy ? linked.find((item) => item.api_name === query.splitBy) : undefined;
   const splitValue = query.splitValue ? (splitField ? (choiceOf(splitField, query.splitValue)?.label ?? query.splitValue) : query.splitValue) : '';
   const splitNote = query.splitBy
     ? splitValue
@@ -261,11 +301,11 @@ export function queryDescription(field: EffectiveField, source: Partial<QueryRea
     : '';
   if (show.kind === 'one_record') {
     const by = show.sort[0];
-    const name = linked.find((item) => item.code === by?.field)?.label ?? by?.field ?? 'its name';
+    const name = linked.find((item) => item.api_name === by?.field)?.label ?? by?.field ?? 'its name';
     return `${splitNote}${where}, showing the one record with the ${by?.direction === 'desc' ? 'latest' : 'earliest'} ${name}.`;
   }
   if (show.kind === 'list') return `${splitNote}${where}, listed.`;
-  const target = linked.find((item) => item.code === show.field) ?? relatedField(show.field, linked, source.projectId ?? null);
+  const target = linked.find((item) => item.api_name === show.field) ?? relatedField(show.field, linked, source.projectId ?? null);
   if (show.summary === 'breakdown') return `${splitNote}${where}, as a bar of every ${target?.label ?? 'value'}.`;
   if (show.summary === 'percentage') {
     const value = target ? (choiceOf(target, show.value ?? '')?.label ?? show.value) : show.value;

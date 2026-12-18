@@ -1,9 +1,11 @@
-import { choiceLabel, notes, shots, tasks, versions, type StatusDisplay } from '@sgp/mock-data';
+import { choiceLabel, notes, shots, tasks, teams, versions, type StatusDisplay } from '@sgp/mock-data';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { FrameGrab, formatDateTime, noteSubject } from './notes';
 import { PersonChip, personName } from './people';
+
+
 import { ChoicePill } from './StatusPill';
 import { useStatusField } from './projectFields';
 import { ThreadedDetail, type ThreadEvent, type ThreadedRecord } from './ThreadedDetail';
@@ -30,28 +32,28 @@ export function NoteDetail({
   onBackToShots: () => void;
 }) {
   const note = notes.find((n) => n.id === noteId)!;
-  const version = versions.find((v) => v.id === note.versionId)!;
-  const noteStatus = useStatusField('Note', note.projectId);
-  const versionStatus = useStatusField('Version', version.projectId);
-  const task = tasks.find((t) => t.id === version.taskId)!;
-  const shot = shots.find((s) => s.id === task.entityId);
-  const replies = notes.filter((n) => n.parentNoteId === note.id);
+  const version = versions.find((v) => v.id === note.version)!;
+  const noteStatus = useStatusField('Note', note.project);
+  const versionStatus = useStatusField('Version', version.project);
+  const task = tasks.find((t) => t.id === version.task)!;
+  const shot = shots.find((s) => s.id === task.link);
+  const replies = notes.filter((n) => n.reply_to === note.id);
   const kind = note.frame !== undefined ? 'Retake' : 'Approval';
-  const updated = [note, ...replies].map((n) => n.createdAt).sort().at(-1)!;
+  const updated = [note, ...replies].map((n) => n.created_at).sort().at(-1)!;
   const link = 'hover:text-fg hover:underline';
 
   const events: ThreadEvent[] = [
-    ...(note.readBy ?? []).map((r, i) => ({
+    ...(note.read_by ?? []).map((r, i) => ({
       id: `read-${i}`,
       at: r.at,
       icon: 'eye',
-      text: `${personName(r.personId)} read this note`,
+      text: `${personName(r.person)} read this note`,
     })),
-    ...(note.statusChanges ?? []).map((c, i) => ({
+    ...(note.status_changes ?? []).map((c, i) => ({
       id: `status-${i}`,
       at: c.at,
       icon: 'arrow-right-left',
-      text: `${personName(c.byId)} changed the status of the Note from ${choiceLabel(noteStatus, c.from)} to ${choiceLabel(noteStatus, c.to)}`,
+      text: `${personName(c.by)} changed the status of the Note from ${choiceLabel(noteStatus, c.from)} to ${choiceLabel(noteStatus, c.to)}`,
     })),
   ];
 
@@ -60,7 +62,7 @@ export function NoteDetail({
     subject: noteSubject(note),
     status: note.status,
     statusField: noteStatus,
-    replyToId: note.authorId,
+    replyToId: note.author,
     breadcrumb: breadcrumbs ? (
       <Breadcrumbs crumbs={breadcrumbs} />
     ) : (
@@ -76,7 +78,7 @@ export function NoteDetail({
           <>
             <Icon name="chevron-right" size={12} />
             <button className={link} onClick={() => onBackToShot(shot.id)}>
-              {shot.code}
+              {shot.name}
             </button>
             <Icon name="chevron-right" size={12} />
             <button className={link} onClick={() => onBackToShot(shot.id)}>
@@ -90,13 +92,13 @@ export function NoteDetail({
     ),
     messages: [note, ...replies].map((n, i) => ({
       id: n.id,
-      authorId: n.authorId,
-      toId: n.toId,
-      body: n.body,
-      at: n.createdAt,
-      attachments: i === 0 && n.frame !== undefined ? [`${version.code}_frame${n.frame}${n.hasMarkup ? '_markup' : ''}.png`] : undefined,
+      authorId: n.author,
+      toId: n.to.map((id) => teams.find((team) => team.id === id)?.name ?? personName(id)).join(', '),
+      body: n.name,
+      at: n.created_at,
+      attachments: i === 0 && n.frame !== undefined ? [`${version.name}_frame${n.frame}${n.has_markup ? '_markup' : ''}.png`] : undefined,
       preview:
-        i === 0 && n.frame !== undefined ? <FrameGrab seed={version.code} frame={n.frame} markup={n.hasMarkup} large /> : undefined,
+        i === 0 && n.frame !== undefined ? <FrameGrab seed={version.name} frame={n.frame} markup={n.has_markup} large /> : undefined,
     })),
     events,
     sidePane: [
@@ -105,8 +107,11 @@ export function NoteDetail({
         fields: [
           { label: 'Status', value: <ChoicePill field={noteStatus} code={note.status} pillStyle={direction.pillStyle} display="long" /> },
           { label: 'Type', value: <Chip>{kind}</Chip> },
-          { label: 'To', value: <PersonChip personId={note.toId} /> },
-          { label: 'From', value: <PersonChip personId={note.authorId} /> },
+          { label: 'To', value: note.to.map((id) => {
+            const team = teams.find((item) => item.id === id);
+            return team ? <span key={id}>{team.name}</span> : <PersonChip key={id} personId={id} />;
+          }) },
+          { label: 'From', value: <PersonChip personId={note.author} /> },
           {
             label: 'Cc',
             value: (
@@ -133,13 +138,13 @@ export function NoteDetail({
             label: 'Shot',
             value: shot ? (
               <button className="font-medium text-accent hover:underline" onClick={() => onBackToShot(shot.id)}>
-                {shot.code}
+                {shot.name}
               </button>
             ) : (
               '-'
             ),
           },
-          { label: 'Version', value: <span className="truncate font-mono text-xs">{version.code}</span> },
+          { label: 'Version', value: <span className="truncate font-mono text-xs">{version.name}</span> },
           { label: 'Version status', value: <ChoicePill field={versionStatus} code={version.status} pillStyle={direction.pillStyle} display={statusDisplay} /> },
           { label: 'Task', value: task.name },
           { label: 'Frame', value: <span className="font-mono text-xs">{note.frame ?? '-'}</span> },
@@ -151,8 +156,8 @@ export function NoteDetail({
           note.frame !== undefined
             ? [
                 {
-                  label: note.hasMarkup ? 'Frame + markup' : 'Frame grab',
-                  value: <FrameGrab seed={version.code} markup={note.hasMarkup} />,
+                  label: note.has_markup ? 'Frame + markup' : 'Frame grab',
+                  value: <FrameGrab seed={version.name} markup={note.has_markup} />,
                 },
               ]
             : [{ label: 'None', value: <span className="text-fg-subtle">-</span> }],
@@ -160,7 +165,7 @@ export function NoteDetail({
       {
         title: 'Dates',
         fields: [
-          { label: 'Created', value: formatDateTime(note.createdAt) },
+          { label: 'Created', value: formatDateTime(note.created_at) },
           { label: 'Updated', value: formatDateTime(updated) },
         ],
       },

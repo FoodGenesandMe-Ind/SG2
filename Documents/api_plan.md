@@ -16,9 +16,9 @@ isProject: false
 
 # API plan
 
-Living document under Documents. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md) (product requirements the API must serve), [architecture.md](architecture.md) (stack and Event/query decisions), [roadmap.md](../roadmap.md) (§1.12 Public API and SDK), [product_master_plan.md](product_master_plan.md) (vision). Where this plan and the fundamentals overlap, the fundamentals win on *what* the product does; this plan wins on *how the public API exposes it*.
+Living document under Documents. Companions: [Expectations_Fundamentals.md](Expectations_Fundamentals.md) (product requirements the API must serve), [architecture.md](architecture.md) (stack and Event/query decisions), [Product_roadmap.md](../Product_roadmap.md) (§1.12 Public API and SDK), [product_master_plan.md](product_master_plan.md) (vision). Where this plan and the fundamentals overlap, the fundamentals win on *what* the product does; this plan wins on *how the public API exposes it*.
 
-Working product name: **SGPipeline**. The API is the product surface that pipeline TDs, DCC tools, the web app, the desktop agent, MCP agents, and client automations all share. There is no private UI-only API.
+Working product name: **SGPipeline**. The API is the product surface that pipeline TDs, DCC tools, the web app, the companion mobile app ([mobile_plan.md](mobile_plan.md)), the desktop agent, MCP agents, and client automations all share. There is no private UI-only API. Mobile is a first-class API consumer under the same permissions. Timecard totals (regular, OT, and PTO hours by day and by week) are computed server-side for every client, including the phone.
 
 **Thesis.** Autodesk Flow Production Tracking (formerly Shotgun / ShotGrid) proved that a CRUD + filter + schema + events spine is enough for studios to build decades of tooling. We do everything that spine can do. Then we close the gaps Autodesk documented as “you can’t do this with the API,” fix the traps independent probes keep finding, and ship the capabilities production managers and artists keep asking for in community threads.
 
@@ -84,7 +84,7 @@ Everything below is something studios already build against. SGPipeline must cov
 | Session UUID | Correlate batches of API calls in the event log |
 | Permissions follow the authenticated principal | Script vs human vs sudo change what you can see |
 
-**Our parity:** OIDC / SAML via IdP (architecture), named API keys as first-class integrations with their own permission sets, user tokens, optional sudo with audit, session correlation IDs on every write.
+**Our parity:** OIDC / SAML via IdP (architecture), named API keys as first-class integrations with their own Permission roles, user tokens, optional sudo with audit, session correlation IDs on every write.
 
 ### 2.2 CRUD and query (the spine)
 
@@ -109,7 +109,7 @@ Python methods / REST equivalents:
 
 **Data types (must round-trip):** text, number, float, checkbox, currency, date, date_time, duration, timecode, footage, status_list, entity, multi_entity, addressing, tag_list, url / file link (local + remote), image / filmstrip (read), password, serializable, color/status display metadata.
 
-**Status and List values by name:** reads, writes, filters, and exports use a value's long name ("In Progress"); writes and filters also accept the short name ("IP"). Values are per project, so the same name may differ in look between projects, and cross-project queries match by name. The internal id that keeps renames safe is never required and need not be exposed.
+**Status and List values by name (decided 2026-12-16):** reads, writes, filters, and exports use a value's long name ("In Progress"); writes and filters also accept the short name ("IP"). Values are per project, so the same name may differ in look between projects, and cross-project queries match by name. The internal id that keeps renames safe stays private.
 
 ### 2.3 Schema as API
 
@@ -266,9 +266,9 @@ Drawn from architecture and fundamentals; restated as API law:
 1. **One public API.** Web, desktop, DCC, MCP, and client scripts share endpoints and permissions.
 2. **Permissions and layered config applied in the query engine**, not after fetch.
 3. **Schema, pages, formulas, conditional formatting, and query fields are data** — readable and writable under permission.
-4. **Events are transactional with the change** — if it happened, the event exists; strictly increasing IDs per company; immutable.
+4. **Events are transactional with the change** — if it happened, the event exists; strictly increasing IDs per company; immutable system fields. The Event table is a system table. Nobody can create or delete an event. System Event fields stay read-only to everyone, including admins. A Company admin can add custom Event fields, and only those custom fields can be updated.
 5. **Query fields and calculated fields evaluate on the server** and are returnable/exportable (fundamentals §29) — clients must not re-implement the query. `schema.fields.evaluate` takes the parent ids on the page and returns every query field's values in one grouped query. A query per row is the Flow performance bug. Evaluation uses the same permission filters as reading records.
-6. **Tokens** (`current_user`, `today`, `assigned_to`, …) work in filters, permissions, and formulas the same way in API and UI.
+6. **Tokens** (`current_person`, `today`, `assigned_to`, …) work in filters, permissions, and formulas the same way in API and UI.
 7. **UUIDs strategically** for public IDs where renumbering/merge would hurt; integer cursors fine for event streaming.
 8. **Versioned REST + OpenAPI**; Python SDK is the TD-facing primary; TypeScript client generated for the web app.
 9. **Cloud and on-prem same codebase** — no API that only works in Autodesk’s cloud.
@@ -366,7 +366,7 @@ See **§9** for the fully baked contract (schema, ordering, webhooks, AMIs, auto
 
 ## 9. Events, webhooks, and Action Menu Items (deep dive)
 
-Flow’s integration power is not the CRUD alone—it is the **EventLogEntry stream**, **webhooks**, and **Action Menu Items (AMIs)**. Studios automate pipelines by reacting to that stream. Our earlier sections only sketched this; this section is the contract. Roadmap: [../roadmap.md](../roadmap.md) §1.5, §1.12, §2.3, §8.3. Architecture guarantees: [architecture.md](architecture.md) §4.8. Agent tools: [all_app_actions.md](all_app_actions.md).
+Flow’s integration power is not the CRUD alone—it is the **EventLogEntry stream**, **webhooks**, and **Action Menu Items (AMIs)**. Studios automate pipelines by reacting to that stream. Our earlier sections only sketched this; this section is the contract. Roadmap: [../Product_roadmap.md](../Product_roadmap.md) §1.5, §1.12, §2.3, §8.3. Architecture guarantees: [architecture.md](architecture.md) §4.8. Agent tools: [all_app_actions.md](all_app_actions.md).
 
 ### 9.1 How Flow / ShotGrid handles events
 
@@ -470,7 +470,7 @@ flowchart TB
 | `id` | Strictly increasing integer **per company** (cursor resume) |
 | `uuid` | Stable public id |
 | `type` | Taxonomy below |
-| `table` / `record_id` | Subject record (null for some auth/config events) |
+| `table` / `record` | Subject record (null for some auth/config events) |
 | `project_id` | When scoped |
 | `actor` | `{ kind: user\|api_key\|assistant, id, on_behalf_of? }` |
 | `changes` | `[{ field, old, new }]` for updates |
@@ -478,7 +478,7 @@ flowchart TB
 | `correlation_id` / `session_id` | Tie UI window, AMI, or batch |
 | `created_at` | Immutable timestamp |
 
-**Immutability.** Events are never edited or deleted in place. Retention export may remove a **range** and write a **gap marker** event so consumers know the hole is intentional (architecture open #22 / roadmap P4 — **recommended yes**).
+**Immutability.** The platform writes events. Nobody can create or delete an event, including admins. System Event fields stay read-only. A Company admin can add custom Event fields, and only those custom fields can be updated, for example to mark an event as handled or to record which API user processed it. Retention export may remove a **range** and write a **gap marker** event so consumers know the hole is intentional (architecture open #22 / roadmap P4 — **recommended yes**). Open: removing a hosted range conflicts with nobody deleting an event. Writing a custom application event is still open.
 
 #### Type taxonomy
 
@@ -501,7 +501,7 @@ Python: `events.since(id, **filters)`. Lag metrics for ops. Browseable as Compan
 
 #### Built-in automations
 
-“When X then Y” rules consume **this same stream** (not a second bus). Phase 1: MVP + webhooks/cursor. Phase 8: richer rule builder ([../roadmap.md](../roadmap.md) §8.3).
+“When X then Y” rules consume **this same stream** (not a second bus). Phase 1: MVP + webhooks/cursor. Phase 8: richer rule builder ([../Product_roadmap.md](../Product_roadmap.md) §8.3).
 
 #### Permissions and redaction
 
@@ -604,11 +604,11 @@ Success metric: a TD can port a `find` / `batch` / event plugin in a day, and ga
 
 ## 12. Phased delivery
 
-Tied to [roadmap.md](../roadmap.md):
+Tied to [Product_roadmap.md](../Product_roadmap.md):
 
 | Phase | API deliverable |
 | --- | --- |
-| **1 — Platform core** | Auth, schema, records CRUD, `PageQuery` find, batch, events cursor, webhooks MVP, uploads MVP, OpenAPI, Python SDK skeleton, API keys with permission sets (§1.5, §1.12) |
+| **1 — Platform core** | Auth, schema, records CRUD, `PageQuery` find, batch, events cursor, webhooks MVP, uploads MVP, OpenAPI, Python SDK skeleton, API keys with Permission roles (§1.5, §1.12) |
 | **1 close-the-gaps** | Pages + conditional formatting + query fields + permissions via API (the six Autodesk can’ts) |
 | **2 — Entity pack** | Production entities, notes/follow/activity, work schedule, AMI actions, publish metadata |
 | **3 — Desktop / DCC** | Path resolve, context, upload/local link, manifest reads |
@@ -625,11 +625,12 @@ First production milestone (roadmap): company, template, project, Shots/Assets/T
 ## 13. Open
 
 - Redact hidden fields in event payloads vs omit those change rows entirely (lean: redact field values).
-- Exact URL naming (`/tables/shots` vs `/entity/Shot`) — lean human/REST-friendly with SDK aliases for Shotgun names.
+- Public REST URLs: **decided 2026-12-16** as `/tables/shots`. Shotgun SDK aliases (`/entity/Shot`) remain a compatibility layer.
 - Integer vs UUID external ids per table — strategy per fundamentals §31; decide before public beta.
 - How far the `shotgun_api3` compatibility shim goes in v1 vs “familiar but native” only.
 - Webhook batching and max delivery concurrency defaults for free vs paid tiers.
 - Whether summarize/query-field cost is soft-warn or hard-cap on free tier.
+- Self-metering thresholds: what query or page-load time counts as unacceptable, and when a still-slow load files an issue with HQ (see [architecture.md](architecture.md) §4.3.1).
 - GraphQL schedule — after REST query engine is proven only.
 - Public changelog / deprecation SLA length (propose: 12 months for stable; 3 months for preview).
 

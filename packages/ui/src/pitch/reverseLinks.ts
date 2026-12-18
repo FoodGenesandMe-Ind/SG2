@@ -1,0 +1,278 @@
+import { apiNameFromLabel, resolveTableConfig, tables, type EffectiveField } from '@sgp/mock-data';
+import { idsOfValue, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
+
+const SHARED = new Set(['project', 'created_by', 'updated_by']);
+const reverseIndex = new Map<string, string>();
+
+/** A reverse link field by its code, for readers that only have the code. */
+export function reverseFieldByCode(code: string): EffectiveField | undefined {
+  const reverseOf = reverseIndex.get(code);
+  if (!reverseOf) return undefined;
+  return { api_name: code, label: code, type: 'multi_link', hidden: false, reverseOf };
+}
+
+export interface ReverseWrite {
+  table: string;
+  id: string;
+  patch: Record<string, unknown>;
+}
+
+let liveRecords: (table: string) => AnyRecord[] = (table) => recordsOf(table);
+let fieldsOfTable: (table: string) => EffectiveField[] = (table) => resolveTableConfig(table, null)?.fields ?? [];
+let sessionExtra: Record<string, EffectiveField[]> = {};
+
+/** Session records and fields, so reverse values follow edits made on this page. */
+export function setLinkContext(
+  records: (table: string) => AnyRecord[],
+  fields: (table: string) => EffectiveField[],
+  extra: Record<string, EffectiveField[]> = {},
+) {
+  liveRecords = records;
+  fieldsOfTable = fields;
+  sessionExtra = extra;
+  reverseFieldCache.clear();
+}
+
+function pointsAtRecords(field: EffectiveField) {
+  return !field.reverseOf && !field.related && (field.type === 'link' || field.type === 'multi_link' || field.type === 'person');
+}
+
+function targetsOf(field: EffectiveField): string[] {
+  if (field.type === 'person') return ['Person'];
+  return field.linkTo ?? [];
+}
+
+function apiOf(field: EffectiveField) {
+  return field.api_name ?? apiNameFromLabel(field);
+}
+
+function shippedLabel(ownerField: string, fallback: string) {
+  if (ownerField === 'parent_task') return 'Sub-tasks';
+  if (ownerField === 'depends_on') return 'Needed by';
+  if (ownerField === 'reply_to') return 'Replies';
+  return fallback;
+}
+
+const reverseFieldCache = new Map<string, EffectiveField[]>();
+
+function extraKey(extra: Record<string, EffectiveField[]>) {
+  return Object.keys(extra)
+    .sort()
+    .map((code) => `${code}:${(extra[code] ?? []).map((field) => `${field.api_name},${field.label},${field.type},${(field.linkTo ?? []).join('.')}`).join(';')}`)
+    .join('|');
+}
+
+/** Reverse link fields that belong on `table`, derived from every field that points at it. */
+export function reverseFieldsFor(table: string, projectId: string | null, extra: Record<string, EffectiveField[]> = sessionExtra): EffectiveField[] {
+  const cacheKey = `${table}\0${projectId ?? ''}\0${extraKey(extra)}`;
+  const cached = reverseFieldCache.get(cacheKey);
+  if (cached) return cached;
+  const found = deriveReverseFields(table, projectId, extra);
+  reverseFieldCache.set(cacheKey, found);
+  return found;
+}
+
+function deriveReverseFields(table: string, projectId: string | null, extra: Record<string, EffectiveField[]>): EffectiveField[] {
+  const own = [
+    ...(resolveTableConfig(table, projectId)?.fields ?? []),
+    ...(extra[table] ?? []),
+  ];
+  const takenLabels = new Set(own.map((field) => field.label));
+  const takenCodes = new Set(own.filter((field) => !field.reverseOf).map((field) => field.api_name));
+  const found: EffectiveField[] = [];
+
+  const add = (field: EffectiveField) => {
+    if (takenCodes.has(field.api_name) || found.some((item) => item.api_name === field.api_name)) return;
+    if (field.reverseOf) reverseIndex.set(field.api_name, field.reverseOf);
+    if (takenLabels.has(field.label)) field = { ...field, label: `${field.label} via ${field.reverseOf?.split('.')[1] ?? field.label}` };
+    takenCodes.add(field.api_name);
+    takenLabels.add(field.label);
+    found.push(field);
+  };
+
+  if (table === 'Project') {
+    add({ api_name: 'links_project_reverse',
+      label: 'Records',
+      type: 'multi_link',
+      linkTo: tables.filter((item) => item.fields.some((field) => field.api_name === 'project')).map((item) => item.api_name),
+      reverseOf: 'links.project',
+      hidden: true,
+    });
+  }
+  if (table === 'Person') {
+    add({ api_name: 'links_created_by_reverse',
+      label: 'Created',
+      type: 'multi_link',
+      linkTo: tables.map((item) => item.api_name),
+      reverseOf: 'links.created_by',
+      hidden: true,
+    });
+    add({ api_name: 'links_updated_by_reverse',
+      label: 'Updated',
+      type: 'multi_link',
+      linkTo: tables.map((item) => item.api_name),
+      reverseOf: 'links.updated_by',
+      hidden: true,
+    });
+  }
+
+  for (const owner of tables) {
+    const fields = [...(resolveTableConfig(owner.api_name, projectId)?.fields ?? []), ...(extra[owner.api_name] ?? [])];
+    for (const field of fields) {
+      if (!pointsAtRecords(field) || SHARED.has(field.api_name)) continue;
+      if (!targetsOf(field).includes(table)) continue;
+      if (own.some((item) => item.reverseOf === `${owner.api_name}.${field.api_name}`)) continue;
+      const api_name = `${owner.api_name.toLowerCase()}_${apiOf(field)}_reverse`;
+      const base = shippedLabel(field.api_name, tableLabel(owner.api_name));
+      add({ api_name,
+        label: base,
+        type: 'multi_link',
+        linkTo: [owner.api_name],
+        reverseOf: `${owner.api_name}.${field.api_name}`,
+        hidden: false,
+      });
+    }
+  }
+  return found;
+}
+
+/** Reverse API names this owning field produces, one per table it points at. */
+export function reverseCodesOf(ownerTable: string, field: EffectiveField): string[] {
+  if (field.reverseOf || field.related) return [];
+  if (!(field.type === 'link' || field.type === 'multi_link' || field.type === 'person')) return [];
+  if (SHARED.has(field.api_name)) return [];
+  const api_name = `${ownerTable.toLowerCase()}_${apiOf(field)}_reverse`;
+  return targetsOf(field).map(() => api_name);
+}
+
+export function withReverseFields(table: string, projectId: string | null, fields: EffectiveField[], extra: Record<string, EffectiveField[]> = {}): EffectiveField[] {
+  const kept = fields.filter((field) => !field.reverseOf);
+  const patches = new Map(fields.filter((field) => field.reverseOf).map((field) => [field.api_name, field]));
+  const derived = reverseFieldsFor(table, projectId, extra).map((field) => {
+    const patch = patches.get(field.api_name);
+    return patch ? { ...field, label: patch.label ?? field.label, hidden: patch.hidden ?? field.hidden } : field;
+  });
+  return [...kept, ...derived];
+}
+
+function ownerRecords(table: string) {
+  return liveRecords(table);
+}
+
+function tableOf(record: AnyRecord) {
+  for (const table of tables) {
+    if (liveRecords(table.api_name).some((item) => item.id === record.id)) return table.api_name;
+  }
+  return tables[0]?.api_name ?? '';
+}
+
+function ownerLocked(owner: AnyRecord) {
+  return owner.locked === true || owner.locked === 'locked';
+}
+
+let reverseIdsCache = new Map<string, string[]>();
+let reverseIdsPending = false;
+
+/** Ids the reverse field lists for this record, read from the owning side. */
+export function reverseIdsOf(record: AnyRecord, field: EffectiveField): string[] {
+  if (!field.reverseOf) return [];
+  const cacheKey = `${record.id}\0${field.api_name}\0${field.reverseOf}`;
+  const cached = reverseIdsCache.get(cacheKey);
+  if (cached) return cached;
+  const ids = readReverseIds(record, field);
+  reverseIdsCache.set(cacheKey, ids);
+  if (!reverseIdsPending) {
+    reverseIdsPending = true;
+    queueMicrotask(() => {
+      reverseIdsCache = new Map();
+      reverseIdsPending = false;
+    });
+  }
+  return ids;
+}
+
+function readReverseIds(record: AnyRecord, field: EffectiveField): string[] {
+  if (!field.reverseOf) return [];
+  const [ownerTable, ownerField] = field.reverseOf.split('.');
+  if (!ownerTable || !ownerField) return [];
+  const owners = ownerTable === 'links' ? tables.map((item) => item.api_name) : [ownerTable];
+  const ids: string[] = [];
+  for (const code of owners) {
+    for (const owner of ownerRecords(code)) {
+      if (idsOfValue(owner[ownerField]).includes(record.id)) ids.push(owner.id);
+    }
+  }
+  return ids;
+}
+
+export function reverseReadOnly(field: EffectiveField) {
+  return field.reverseOf === 'links.project' || field.reverseOf === 'links.created_by' || field.reverseOf === 'links.updated_by';
+}
+
+/** Add or remove single links on the owning field so the reverse lists `nextIds`. */
+export function reverseWrites(record: AnyRecord, field: EffectiveField, nextIds: string[]): ReverseWrite[] | { move: string } {
+  if (!field.reverseOf || reverseReadOnly(field)) return [];
+  const [ownerTable, ownerField] = field.reverseOf.split('.');
+  if (!ownerTable || !ownerField || ownerTable === 'links') return [];
+  const ownerDef = fieldsOfTable(ownerTable).find((item) => item.api_name === ownerField) ?? resolveTableConfig(ownerTable, null)?.fields.find((item) => item.api_name === ownerField);
+  const current = new Set(reverseIdsOf(record, field));
+  const next = new Set(nextIds);
+  const writes: ReverseWrite[] = [];
+  for (const id of nextIds) {
+    if (current.has(id)) continue;
+    const owner = ownerRecords(ownerTable).find((item) => item.id === id);
+    if (!owner || ownerLocked(owner)) continue;
+    const held = idsOfValue(owner[ownerField]);
+    if (ownerDef?.type === 'link' || ownerDef?.type === 'person') {
+      if (held[0] && held[0] !== record.id) {
+        const current = (ownerDef?.linkTo ?? [tableOf(record)]).flatMap((code) => {
+          const found = ownerRecords(code).find((item) => item.id === held[0]);
+          return found ? [recordName(code, found)] : [];
+        })[0] ?? held[0];
+        const here = recordName(tableOf(record), record);
+        return { move: `${recordName(ownerTable, owner)} is in ${current}. Move it to ${here}?` };
+      }
+      writes.push({ table: ownerTable, id, patch: { [ownerField]: record.id } });
+    } else {
+      writes.push({ table: ownerTable, id, patch: { [ownerField]: [...held.filter((item) => item !== record.id), record.id] } });
+    }
+  }
+  for (const id of current) {
+    if (next.has(id)) continue;
+    const owner = ownerRecords(ownerTable).find((item) => item.id === id);
+    if (!owner || ownerLocked(owner)) continue;
+    if (ownerDef?.type === 'link' || ownerDef?.type === 'person') writes.push({ table: ownerTable, id, patch: { [ownerField]: null } });
+    else writes.push({ table: ownerTable, id, patch: { [ownerField]: idsOfValue(owner[ownerField]).filter((item) => item !== record.id) } });
+  }
+  return writes;
+}
+
+let applyWrites: ((writes: ReverseWrite[]) => void) | null = null;
+
+export function setReverseWriter(write: ((writes: ReverseWrite[]) => void) | null) {
+  applyWrites = write;
+}
+
+export function applyReverseEdit(record: AnyRecord, field: EffectiveField, ids: string[]) {
+  const writes = reverseWrites(record, field, ids);
+  if ('move' in writes) {
+    if (!window.confirm(writes.move)) return false;
+    const [ownerTable, ownerField] = (field.reverseOf ?? '').split('.');
+    const forced = ids.flatMap((id) => {
+      const owner = liveRecords(ownerTable ?? '').find((item) => item.id === id);
+      if (!owner || !ownerField) return [];
+      return [{ table: ownerTable!, id, patch: { [ownerField]: record.id } }];
+    });
+    applyWrites?.(forced);
+    return true;
+  }
+  applyWrites?.(writes);
+  return true;
+}
+
+export function linkedRecordTable(field: EffectiveField, id: string): string | undefined {
+  for (const table of field.linkTo ?? []) {
+    if (ownerRecords(table).some((record) => record.id === id)) return table;
+  }
+  return field.linkTo?.[0];
+}

@@ -1,7 +1,86 @@
-import type { EffectiveField } from '@sgp/mock-data';
+import { tableHasProject, tables, type EffectiveField } from '@sgp/mock-data';
 import { createContext } from 'react';
-import { idsOfValue, type AnyRecord } from './records';
-import { conditionOf, MEMBERSHIPS, type RoleDraft } from './roles';
+import { findRecord, idsOfValue, nameKey, type AnyRecord } from './records';
+import { conditionOf, type RoleDraft } from './roles';
+import { getCompanyAssignments, getCompanyRoles, getMemberships } from './roleStore';
+
+/** Shown in place of a linked record the viewer cannot read. */
+export const RESTRICTED_LINK = 'restricted';
+export const RESTRICTED_LINK_TITLE = 'You do not have permission to this link. Contact your Admin for more information.';
+
+/** Whether the viewer may read this linked record. */
+export type LinkRead = (table: string, id: string) => boolean;
+
+export const LinkReadContext = createContext<LinkRead | null>(null);
+
+function readConditionMet(when: string, record: AnyRecord, fields: EffectiveField[], viewerId: string): boolean | null {
+  const named = (label: string) => fields.find((item) => item.label === label);
+  const both = when.match(/^'(.+)' is the current person and '(.+)' is (true|false)$/);
+  if (both) {
+    const person = named(both[1]!);
+    const flag = named(both[2]!);
+    const personMet = !person || idsOfValue(record[person.api_name]).includes(viewerId);
+    const flagMet = !flag || !!record[flag.api_name] === (both[3] === 'true');
+    return personMet && flagMet;
+  }
+  const person = when.match(/^'(.+)' is the current person$/);
+  if (person) {
+    const target = named(person[1]!);
+    return !target || idsOfValue(record[target.api_name]).includes(viewerId);
+  }
+  const flag = when.match(/^'(.+)' is (true|false)$/);
+  if (flag) {
+    const target = named(flag[1]!);
+    return !target || !!record[target.api_name] === (flag[2] === 'true');
+  }
+  return null;
+}
+
+function roleAccessAllowsRead(role: RoleDraft | undefined, table: string, record: AnyRecord, fields: EffectiveField[], viewerId: string): boolean {
+  if (!role) return false;
+  const access = role.tables[table];
+  if (!access) return false;
+  const values = Object.values(access);
+  if (values.length > 0 && values.every((item) => item.kind === 'hidden')) return false;
+  const nameAccess = access[nameKey(table)];
+  if (nameAccess?.kind === 'hidden') return false;
+  const condition = role.conditions?.[table]?.[nameKey(table)];
+  if (!condition || condition.column !== 'read') return true;
+  const known = fields.length ? fields : (tables.find((item) => item.api_name === table)?.fields ?? []).map((field) => ({ ...field, hidden: false }));
+  return readConditionMet(condition.when, record, known, viewerId) !== false;
+}
+
+/** The role that governs this record: the project role when the record has a project, otherwise the Company role. */
+export function roleForRecord(roles: RoleDraft[], viewerId: string, table: string, record: AnyRecord): RoleDraft | undefined {
+  const def = tables.find((item) => item.api_name === table);
+  const projectId = typeof record.project === 'string' ? record.project : null;
+  if (def && tableHasProject(def) && projectId) {
+    const roleId = getMemberships().find((item) => item.personId === viewerId && item.projectId === projectId)?.roleId;
+    return roles.find((item) => item.id === roleId);
+  }
+  const companyRoleId = getCompanyAssignments().find((item) => item.personId === viewerId)?.roleId ?? 'co-default';
+  return getCompanyRoles().find((item) => item.id === companyRoleId);
+}
+
+/** Whether the viewer may read this record. Permissions follow the record, not the page. */
+export function canReadRecord(roles: RoleDraft[], viewerId: string, table: string, record: AnyRecord, fields: EffectiveField[]): boolean {
+  return roleAccessAllowsRead(roleForRecord(roles, viewerId, table, record), table, record, fields, viewerId);
+}
+
+/** False when the viewer cannot read the linked record, or its read condition is not met. */
+export function canReadLinkedRecord(
+  roles: RoleDraft[],
+  viewerId: string,
+  _projectId: string,
+  table: string,
+  id: string,
+  fields: EffectiveField[],
+  overrides?: Partial<Record<string, AnyRecord[]>>,
+): boolean {
+  const found = findRecord([table], id, overrides);
+  if (!found) return false;
+  return canReadRecord(roles, viewerId, table, found.record, fields);
+}
 
 /** Why the viewer cannot change this field on this record, or null when they can. */
 export type EditBlock = (record: AnyRecord, field: EffectiveField) => string | null;
@@ -11,32 +90,31 @@ export const EditBlockContext = createContext<EditBlock | null>(null);
 
 /**
  * The viewer's project permission may allow Edit on a field only under a condition, as the Permissions page sets it
- * ("Edit only when 'Assigned to' is the current user"). A record that does not meet it reads only, and the reason is
+ * ("Edit only when 'Assigned to' is the current person"). A record that does not meet it reads only, and the reason is
  * that condition. Conditions this check cannot read do not block.
  */
 export function conditionBlock(
   roles: RoleDraft[],
   viewerId: string,
-  projectId: string,
+  _projectId: string,
   table: string,
   record: AnyRecord,
   field: EffectiveField,
   fields: EffectiveField[],
 ): string | null {
-  const roleId = MEMBERSHIPS.find((item) => item.personId === viewerId && item.projectId === projectId)?.roleId;
-  const role = roles.find((item) => item.id === roleId);
-  const condition = role ? conditionOf(role, table, field.code) : undefined;
+  const role = roleForRecord(roles, viewerId, table, record);
+  const condition = role ? conditionOf(role, table, field.api_name) : undefined;
   if (!role || !condition || condition.column !== 'edit') return null;
   const named = (label: string) => fields.find((item) => item.label === label);
-  const person = condition.when.match(/^'(.+)' is the current user$/);
+  const person = condition.when.match(/^'(.+)' is the current person$/);
   const flag = condition.when.match(/^'(.+)' is (true|false)$/);
   let met = true;
   if (person) {
     const target = named(person[1]);
-    met = !target || idsOfValue(record[target.code]).includes(viewerId);
+    met = !target || idsOfValue(record[target.api_name]).includes(viewerId);
   } else if (flag) {
     const target = named(flag[1]);
-    met = !target || !!record[target.code] === (flag[2] === 'true');
+    met = !target || !!record[target.api_name] === (flag[2] === 'true');
   }
   return met ? null : `${field.label}: ${condition.summary} (your permission: ${role.name}).`;
 }

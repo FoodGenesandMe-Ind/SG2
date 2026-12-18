@@ -39,9 +39,9 @@ const plannedScreens = [
 
 const VIEWER_ID = 'p01';
 
-/** Statuses belong to each project, so a shot's status reads through its project's Shot Status field. */
-function statusLabel(projectId: string, code: string) {
-  return choiceLabel(resolveTableConfig('Shot', projectId)?.fields.find((field) => field.code === 'status') ?? { type: 'status' }, code);
+/** Shot status is Company field configuration; a project's shots use the same Status field. */
+function statusLabel(_projectId: string, code: string) {
+  return choiceLabel(resolveTableConfig('Shot', null)?.fields.find((field) => field.api_name === 'status') ?? { type: 'status' }, code);
 }
 
 function NavLevelOutline({ level }: { level: NavLevel }) {
@@ -58,9 +58,6 @@ function NavLevelOutline({ level }: { level: NavLevel }) {
         {level.pages.map((page) => (
           <li key={page.id}>Page {page.name}</li>
         ))}
-        {level.multiProject && (
-          <li>Multi-project pages: {level.multiProject.map((p) => p.name).join(', ') || 'empty'}</li>
-        )}
         <li>Personal: {level.personal.map((p) => p.name).join(', ') || 'empty'}</li>
       </ul>
     </li>
@@ -69,7 +66,7 @@ function NavLevelOutline({ level }: { level: NavLevel }) {
 
 export function App() {
   const nav = buildNavTree(VIEWER_ID);
-  const productions = projects.filter((p) => !p.isTemplate);
+  const productions = projects.filter((p) => !p.is_template);
   const counts = [
     ['Projects', productions.length],
     ['Templates', templates.length],
@@ -121,7 +118,7 @@ export function App() {
           ))}
         </ul>
         {productions.map((project) => {
-          const projectShots = shots.filter((s) => s.projectId === project.id);
+          const projectShots = shots.filter((s) => s.project === project.id);
           const byStatus = [...new Set(projectShots.map((s) => s.status))].map(
             (code) => `${statusLabel(project.id, code)} ${projectShots.filter((s) => s.status === code).length}`,
           );

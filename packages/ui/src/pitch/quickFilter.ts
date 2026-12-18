@@ -39,7 +39,7 @@ export type QuickFilterSection =
 export function isDeferredFilterField(field: EffectiveField): boolean {
   if (field.type === 'number' || field.type === 'date') return true;
   if (field.type !== 'calculated') return false;
-  return field.code === 'totalFrames' || field.code === 'animationDue' || !!field.display || !!field.dateFormat;
+  return field.api_name === 'total_frames' || field.api_name === 'animation_due' || !!field.display || !!field.dateFormat;
 }
 
 const TIER_ORDER: Record<QuickFilterTier, number> = { facet: 0, text: 1, band: 2 };
@@ -125,9 +125,9 @@ export function shotFieldRaw(
     if (isDateResult(value)) return value.slice(0, 10);
     return String(value);
   }
-  const raw = shot[field.code];
+  const raw = shot[field.api_name];
   if (raw == null || raw === '') return null;
-  if (field.type === 'multi-entity') return linkedNameList(field, linkIdsOf(shot, field)).join(', ') || null;
+  if (field.type === 'multi_link') return linkedNameList(field, linkIdsOf(shot, field), shot).join(', ') || null;
   if (typeof raw === 'number' || typeof raw === 'boolean') return raw;
   if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
   return String(raw);
@@ -316,13 +316,13 @@ function textMatches(haystack: string, query: string): boolean {
 
 function isNumericField(field: EffectiveField): boolean {
   if (field.type === 'number') return true;
-  if (field.type === 'calculated' && (field.code === 'totalFrames' || field.display)) return true;
+  if (field.type === 'calculated' && (field.api_name === 'total_frames' || field.display)) return true;
   return false;
 }
 
 function isDateField(field: EffectiveField): boolean {
   if (field.type === 'date') return true;
-  if (field.type === 'calculated' && (field.code === 'animationDue' || field.dateFormat)) return true;
+  if (field.type === 'calculated' && (field.api_name === 'animation_due' || field.dateFormat)) return true;
   return false;
 }
 
@@ -336,14 +336,12 @@ function discreteLabel(field: EffectiveField, key: string): { label: string; col
   return { label: key };
 }
 
-/** Linked record ids on a multi-entity field (e.g. assetIds → ['a-pip', …]). */
-function multiEntityIds(shot: AnyRecord, field: EffectiveField): string[] {
-  const raw = shot[field.code];
-  if (!Array.isArray(raw)) return [];
-  return raw.map(String).filter(Boolean);
+/** Linked record ids on a multi_link field (e.g. assets → ['a-pip', …]). */
+function multiLinkIds(shot: AnyRecord, field: EffectiveField): string[] {
+  return linkIdsOf(shot, field);
 }
 
-function multiEntityLabel(field: EffectiveField, id: string): string {
+function multiLinkLabel(field: EffectiveField, id: string): string {
   return linkedName(field, id);
 }
 
@@ -360,7 +358,7 @@ export function analyzeQuickFilters(
   const sections: QuickFilterSection[] = [];
 
   for (const field of columns) {
-    if (field.code === 'id' || field.code === 'locked') continue;
+    if (field.api_name === 'id' || field.api_name === 'locked') continue;
 
     if (field.type === 'media') {
       let yes = 0;
@@ -457,7 +455,7 @@ export function analyzeQuickFilters(
       continue;
     }
 
-    if (field.type === 'status' || field.type === 'list' || field.type === 'checkbox' || field.type === 'entity' || field.type === 'user') {
+    if (field.type === 'status' || field.type === 'list' || field.type === 'checkbox' || field.type === 'link' || field.type === 'person') {
       const counts = new Map<string, number>();
       for (const shot of shots) {
         const raw = shotFieldRaw(shot, field, fields);
@@ -487,12 +485,12 @@ export function analyzeQuickFilters(
       continue;
     }
 
-    if (field.type === 'multi-entity') {
+    if (field.type === 'multi_link') {
       // Facet each linked record: “How many shots on this page use Pip?”
       const counts = new Map<string, number>();
       let blank = 0;
       for (const shot of shots) {
-        const ids = multiEntityIds(shot, field);
+        const ids = multiLinkIds(shot, field);
         if (ids.length === 0) {
           blank += 1;
           continue;
@@ -504,7 +502,7 @@ export function analyzeQuickFilters(
       const options: QuickFilterOption[] = [...counts.entries()]
         .map(([id, count]) => ({
           key: id,
-          label: multiEntityLabel(field, id),
+          label: multiLinkLabel(field, id),
           count,
         }))
         .sort(byCountDesc);
@@ -611,8 +609,8 @@ function optionMatchesShot(
     return false;
   }
 
-  if (field.type === 'multi-entity') {
-    const ids = multiEntityIds(shot, field);
+  if (field.type === 'multi_link') {
+    const ids = multiLinkIds(shot, field);
     if (optionKey === '__blank__') return ids.length === 0;
     return ids.includes(optionKey);
   }
@@ -636,7 +634,7 @@ export function applyQuickFilter(
 ): AnyRecord[] {
   return shots.filter((shot) => {
     for (const section of sections) {
-      const code = section.field.code;
+      const code = section.field.api_name;
       if (section.kind === 'search') {
         const query = state.searches[code] ?? '';
         if (!query.trim()) continue;

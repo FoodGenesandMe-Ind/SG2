@@ -17,7 +17,7 @@ export interface DataGroup<T> {
   children: DataGroup<T>[];
 }
 
-const NOT_GROUPABLE = new Set(['media', 'multi-entity', 'todos']);
+const NOT_GROUPABLE = new Set(['media', 'multi_link', 'todos']);
 
 export function isGroupable(type: string) {
   return !NOT_GROUPABLE.has(type);
@@ -38,13 +38,13 @@ export function groupingResetKey(levels: GroupLevel[] | undefined) {
   return (levels ?? []).map((level) => `${level.field}:${level.direction}`).join('\n') || 'flat';
 }
 
-const NOT_TASK_GROUPS = new Set(['id', 'projectId', 'parentTaskId']);
+const NOT_TASK_GROUPS = new Set(['id', 'project', 'parent_task']);
 
 /** Fields a gantt of tasks can group by: the Task table's own groupable fields. `linkLabel` names the record the tasks belong to. */
 export function taskGroupFields(linkLabel: string, projectId: string | null) {
   return (resolveTableConfig('Task', projectId)?.fields ?? [])
-    .filter((field) => !field.hidden && isGroupable(field.type) && !NOT_TASK_GROUPS.has(field.code))
-    .map((field) => ({ code: field.code, label: field.code === 'entityId' ? linkLabel : field.label, type: field.type }));
+    .filter((field) => !field.hidden && isGroupable(field.type) && !NOT_TASK_GROUPS.has(field.api_name))
+    .map((field) => ({ api_name: field.api_name, label: field.api_name === 'link' ? linkLabel : field.label, type: field.type }));
 }
 
 function compare(a: number | string, b: number | string) {

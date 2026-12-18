@@ -2,7 +2,7 @@ import {
   tables,
   type ConditionalFormat,
   type EffectiveField,
-  type EntityLinkDisplay,
+  type LinkDisplay,
   type GroupLevel,
   type NumberDisplay,
   type StatusDisplay,
@@ -11,6 +11,7 @@ import { formatNumber } from './numberDisplay';
 import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { CellEditor, choiceKind, choiceOptions, choiceValue, commitField, fieldEditable, fieldEditText } from './cellEdit';
 import { ChoiceEditor } from './ChoiceEditor';
+import { IconCellEditor } from './IconCellEditor';
 import { onShotSurfaceContextMenu } from './recordActions';
 import { placeholderThumb } from './color';
 import { AddFieldsButton, SortArrow, trackWidth, useColumnLayout } from './columns';
@@ -23,16 +24,19 @@ import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
 import { ChoicePill, isChoiceField } from './StatusPill';
 import { useToast } from './Toast';
 import { FitList } from './FitList';
-import { EditBlockContext } from './editRules';
+import { applyReverseEdit } from './reverseLinks';
+import { EditBlockContext, LinkReadContext, type EditBlock, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { derivedNote } from './subtaskStatus';
-import { foldSplitCodes, queryDescription, QueryCell, QueryExpandProvider, QuerySourceContext, splitColumns, type SplitField } from './queryFields';
+import { foldSplitCodes, queryDescription, QueryCell, QueryExpandProvider, QuerySourceContext, SplitHeaderLabel, splitColumns, type SplitField } from './queryFields';
 import { canWrap } from './wrap';
-import { PersonChip } from './people';
+import { RecordPager, useRecordPage } from './recordPages';
+import { PersonLink } from './people';
 import { useRecordNav } from './recordNav';
 import {
   linkedName,
   linkedNameList,
   linkedTable,
+  projectPermissionLinks,
   linkIdsOf,
   cellText,
   formatDate,
@@ -54,15 +58,15 @@ const TYPE_WIDTH: Partial<Record<EffectiveField['type'], string>> = {
   duration: '4.5rem',
   date: '7rem',
   calculated: '7.5rem',
-  'multi-entity': '11rem',
+  'multi_link': '11rem',
   query: '9rem',
   todos: '7.5rem',
   checkbox: '7.5rem',
 };
 function startWidth(field: EffectiveField | undefined, nameField: string) {
   if (!field) return '8rem';
-  if (field.code === 'description') return 'minmax(14rem, 1fr)';
-  if (field.code === nameField) return '9rem';
+  if (field.api_name === 'description') return 'minmax(14rem, 1fr)';
+  if (field.api_name === nameField) return '9rem';
   if ('splitOf' in field && field.splitOf) return '18rem';
   return TYPE_WIDTH[field.type] ?? '8rem';
 }
@@ -82,19 +86,31 @@ export function MultiLinkCell({
   ids: string[];
   names: string[];
   wrap: boolean;
-  linkDisplay?: EntityLinkDisplay;
+  linkDisplay?: LinkDisplay;
   /** The record that holds the links, named on the list page a count opens ("Tasks linked to 010_0010"). */
   owner: string;
 }) {
   const nav = useRecordNav();
-  if (linkDisplay?.countOnly && field.type === 'multi-entity') {
+  const linkRead = useContext(LinkReadContext);
+  const readable = (id: string) => {
+    const linkedId = field.api_name === 'project_permissions' ? (id.split(':')[1] ?? id) : id;
+    const table = field.api_name === 'project_permissions' ? 'Permission' : linkedTable(field, linkedId);
+    return !table || !linkRead || linkRead(table, linkedId);
+  };
+  const [loaded, setLoaded] = useState(10);
+  const order = ids
+    .map((id, index) => ({ id, name: readable(id) ? (names[index] ?? id) : RESTRICTED_LINK }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const orderedIds = order.map((item) => item.id);
+  const orderedNames = order.map((item) => item.name);
+  if (linkDisplay?.countOnly && field.type === 'multi_link') {
     if (ids.length === 0) return null;
     const noun = field.label;
     return (
       <button
         type="button"
         className="truncate text-left text-accent hover:underline"
-        title={`${ids.length} linked in ${noun}: ${names.join(', ')}. ${nav ? 'Click to open them as a list.' : PREVIEW_ONLY}`}
+        title={`${ids.length} linked in ${noun}: ${ids.map((id, index) => (readable(id) ? names[index] : RESTRICTED_LINK)).join(', ')}. ${nav ? 'Click to open them as a list.' : PREVIEW_ONLY}`}
         onClick={(event) => {
           event.stopPropagation();
           nav?.openLinked({ field, ids, owner });
@@ -106,31 +122,60 @@ export function MultiLinkCell({
   }
   const showIcon = !!linkDisplay?.icon;
   const showLink = !!linkDisplay?.hyperlink;
+  const visibleIds = wrap ? orderedIds.slice(0, loaded) : orderedIds;
+  const visibleNames = wrap ? orderedNames.slice(0, loaded) : orderedNames;
+  const more = wrap && orderedIds.length > loaded;
+  const loadMore = more ? (
+    <button
+      type="button"
+      className="text-accent hover:underline"
+      title={`${Math.min(loaded, orderedIds.length)} of ${orderedIds.length} linked records are shown. Click to show 10 more.`}
+      onClick={(event) => {
+        event.stopPropagation();
+        setLoaded((count) => count + 10);
+      }}
+    >
+      {Math.min(loaded, orderedIds.length)} of {orderedIds.length}
+    </button>
+  ) : null;
   if (!showIcon && !showLink) {
     return wrap ? (
-      <span className="min-w-0 whitespace-normal break-words">{names.join(', ')}</span>
+      <span className="min-w-0 whitespace-normal break-words">
+        {visibleIds.map((id, index) => (
+          <span key={id} title={readable(id) ? undefined : RESTRICTED_LINK_TITLE}>
+            {index > 0 ? ', ' : ''}
+            {visibleNames[index]}
+          </span>
+        ))}
+        {loadMore && <> {loadMore}</>}
+      </span>
     ) : (
-      <FitList names={names} />
+      <FitList names={orderedNames} title={orderedNames.includes(RESTRICTED_LINK) ? RESTRICTED_LINK_TITLE : undefined} />
     );
   }
   return (
     <span
       className={`flex min-w-0 items-center gap-x-1 ${wrap ? 'flex-wrap whitespace-normal' : 'truncate'}`}
-      title={names.join(', ')}
+      title={orderedNames.includes(RESTRICTED_LINK) ? RESTRICTED_LINK_TITLE : orderedNames.join(', ')}
     >
-      {ids.map((id, index) => {
-        const name = names[index] ?? id;
-        const table = tables.find((item) => item.code === linkedTable(field, id));
+      {visibleIds.map((id, index) => {
+        const name = visibleNames[index] ?? id;
+        const table = tables.find((item) => item.api_name === linkedTable(field, id));
         const iconName = table?.icon ?? 'box';
-        const label = showLink ? (
+        const label = !readable(id) ? (
+          <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+            {RESTRICTED_LINK}
+          </span>
+        ) : showLink ? (
           <button
             type="button"
             className="text-accent hover:underline"
             title={nav ? `Open ${name} (${table?.label ?? 'linked record'}) on its own page.` : `${name}. ${PREVIEW_ONLY}`}
             onClick={(event) => {
               event.stopPropagation();
-              const target = linkedTable(field, id);
-              if (target) nav?.openRecord(target, id);
+              const linkedId = field.api_name === 'project_permissions' ? (id.split(':')[1] ?? id) : id;
+              const target = field.api_name === 'project_permissions' ? 'Permission' : linkedTable(field, linkedId);
+              if (target) nav?.openRecord(target, linkedId);
             }}
           >
             {name}
@@ -141,15 +186,16 @@ export function MultiLinkCell({
         return (
           <span key={id} className="inline-flex max-w-full items-center gap-1">
             {showIcon && (
-              <span className="flex shrink-0" title={`${name} is a record in ${table?.label ?? 'another table'}`}>
+              <span className="flex shrink-0" title={readable(id) ? `${name} is a record in ${table?.label ?? 'another table'}` : RESTRICTED_LINK_TITLE}>
                 <Icon name={iconName} size={12} className="text-fg-subtle" />
               </span>
             )}
             {label}
-            {index < ids.length - 1 && <span className="text-fg-subtle">,</span>}
+            {index < visibleIds.length - 1 && <span className="text-fg-subtle">,</span>}
           </span>
         );
       })}
+      {loadMore}
     </span>
   );
 }
@@ -176,8 +222,8 @@ export function RecordCell({
   fields?: EffectiveField[];
   /** The whole value shows over several lines (a view setting for text and multi-link fields). */
   wrap?: boolean;
-  /** Icon / hyperlink options for multi-entity fields in this view. */
-  linkDisplay?: EntityLinkDisplay;
+  /** Icon / hyperlink options for multi_link fields in this view. */
+  linkDisplay?: LinkDisplay;
 }) {
   if (field.type === 'calculated') {
     const value = calculateField(field, shot as unknown as Record<string, unknown>, fields ?? [field]);
@@ -186,16 +232,27 @@ export function RecordCell({
     return <span className={`tabular-nums ${wrap ? 'min-w-0 whitespace-normal break-words' : 'truncate'}`}>{dated ? formatDate(value.slice(0, 10), field.dateFormat) : formulaText(value)}</span>;
   }
   if (field.type === 'number' && field.display) {
-    const raw = shot[field.code];
+    const raw = shot[field.api_name];
     return typeof raw === 'number' ? <DisplayedNumber value={raw} display={field.display} /> : null;
   }
-  if (field.type === 'query') return <QueryCell field={field} record={shot} direction={direction} statusDisplay={statusDisplay} />;
+  if (field.type === 'query') return <QueryCell field={field} record={shot} direction={direction} statusDisplay={statusDisplay} wrap={wrap} />;
   const name = String(shot[nameField] ?? shot.id);
   if (field.type === 'media') {
     return <span className="aspect-video w-full min-w-9 rounded-sm" style={{ background: placeholderThumb(name) }} aria-label={`${name} thumbnail`} />;
   }
-  const raw = shot[field.code];
-  if (field.code === nameField) {
+  const raw = shot[field.api_name];
+  if (field.type === 'icon') {
+    return typeof raw === 'string' && raw ? (
+      <span className="flex items-center text-fg-muted" title={`${field.label}: ${raw}`}>
+        <Icon name={raw} size={15} />
+      </span>
+    ) : (
+      <span className="text-fg-subtle" title={`No ${field.label.toLowerCase()} set`}>
+        -
+      </span>
+    );
+  }
+  if (field.api_name === nameField) {
     return onOpenRecord ? (
       <RecordNameLink code={name} wrap={wrap} onOpen={() => onOpenRecord(shot.id)} />
     ) : (
@@ -213,14 +270,21 @@ export function RecordCell({
   }
   if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
   if (field.type === 'todos') return <TodoCell raw={raw} />;
-  if (field.type === 'multi-entity') {
+  if (field.type === 'multi_link') {
+    if (field.api_name === 'project_permissions') {
+      const links = projectPermissionLinks(shot.id);
+      return <MultiLinkCell field={field} ids={links.map((item) => item.id)} names={links.map((item) => item.name)} wrap={wrap} linkDisplay={linkDisplay} owner={name} />;
+    }
     const ids = linkIdsOf(shot, field);
-    return <MultiLinkCell field={field} ids={ids} names={linkedNameList(field, ids)} wrap={wrap} linkDisplay={linkDisplay} owner={name} />;
+    return <MultiLinkCell field={field} ids={ids} names={linkedNameList(field, ids, shot)} wrap={wrap} linkDisplay={linkDisplay} owner={name} />;
   }
-  if (field.type === 'entity' && typeof raw === 'string' && raw && (linkDisplay?.icon || linkDisplay?.hyperlink)) {
+  if (field.type === 'link' && typeof raw === 'string' && raw && (linkDisplay?.icon || linkDisplay?.hyperlink)) {
     return <MultiLinkCell field={field} ids={[raw]} names={linkedNameList(field, [raw])} wrap={wrap} linkDisplay={linkDisplay} owner={name} />;
   }
-  if (field.type === 'user' && typeof raw === 'string' && raw) return <PersonChip personId={raw} />;
+  if (field.type === 'link' && typeof raw === 'string' && raw) {
+    return <MultiLinkCell field={field} ids={[raw]} names={linkedNameList(field, [raw])} wrap={wrap} linkDisplay={linkDisplay} owner={name} />;
+  }
+  if (field.type === 'person' && typeof raw === 'string' && raw) return <PersonLink personId={raw} />;
   const numeric = field.type === 'number' || field.type === 'duration' || field.type === 'date';
   return (
     <span className={`${wrap ? 'min-w-0 whitespace-normal break-words' : 'truncate'} ${numeric ? 'tabular-nums' : ''}`}>
@@ -322,24 +386,31 @@ export function useInlineEdit({
   onEditRecord,
   onToggleLock,
   nameField,
+  table,
+  editBlock: editBlockOverride,
 }: {
   /** Tab moves between cells inside this element only. */
   rootRef: RefObject<HTMLElement | null>;
   shots: AnyRecord[];
   /** The table's name field, which every cell reads as the record's name. */
   nameField: string;
+  /** Table code, so Event system fields stay read-only. */
+  table?: string;
   lockOf?: (shotId: string) => LockState;
   /** Absent for viewers who can only read records. */
   onEditRecord?: (shotId: string, patch: Partial<AnyRecord>) => void;
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
+  /** Permission conditions for a surface outside the page's own table (a record's detail page). Absent: the page's. */
+  editBlock?: EditBlock | null;
 }) {
   // A field can show twice on one card (header and body), so the open editor is pinned to one place: its slot.
-  const [editing, setEditing] = useState<{ shotId: string; code: string; slot: string } | null>(null);
+  const [editing, setEditing] = useState<{ shotId: string; api_name: string; slot: string } | null>(null);
   const [flashes, setFlashes] = useState<Record<string, Flash>>({});
   const [lockedNotice, setLockedNotice] = useState<{ shotId: string; n: number; message?: string } | null>(null);
   const toast = useToast();
-  const editBlock = useContext(EditBlockContext);
+  const pageEditBlock = useContext(EditBlockContext);
+  const editBlock = editBlockOverride === undefined ? pageEditBlock : editBlockOverride;
   const isLocked = (shotId: string) => (lockOf?.(shotId) ?? 'open') !== 'open';
   const blockOf = (shotId: string, field: EffectiveField) => {
     const record = shots.find((shot) => shot.id === shotId);
@@ -372,27 +443,27 @@ export function useInlineEdit({
 
   const startEdit = (shotId: string, field: EffectiveField, slot: string) => {
     // The lock itself stays editable on a locked record; only the system's lock is fixed.
-    if (field.code === 'locked') {
+    if (field.api_name === 'locked') {
       if (!onToggleLock) return;
       if (lockOf?.(shotId) === 'system') {
         setLockedNotice((current) => ({ shotId, n: (current?.n ?? 0) + 1 }));
         return;
       }
-      setEditing({ shotId, code: field.code, slot });
+      setEditing({ shotId, api_name: field.api_name, slot });
       return;
     }
-    if (!fieldEditable(field) || !canChange(shotId, field)) return;
-    setEditing({ shotId, code: field.code, slot });
+    if (!fieldEditable(field, table) || !canChange(shotId, field)) return;
+    setEditing({ shotId, api_name: field.api_name, slot });
   };
 
   const finishEdit = (shot: AnyRecord, field: EffectiveField, slot: string, value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => {
-    const key = `${shot.id}:${field.code}`;
+    const key = `${shot.id}:${field.api_name}`;
     const cellKey = `${key}:${slot}`;
     if (how === 'cancel') {
       setEditing(null);
       return;
     }
-    if (field.code === 'locked') {
+    if (field.api_name === 'locked') {
       setEditing(null);
       if ((value === 'locked') !== isLocked(shot.id)) {
         onToggleLock?.(shot.id);
@@ -400,14 +471,15 @@ export function useInlineEdit({
       }
       return;
     }
-    const result = commitField(field, value, shot, shots, lockOf?.(shot.id) ?? 'open');
+    const result = commitField(field, value, shot, shots, lockOf?.(shot.id) ?? 'open', table);
     if (!result.ok) {
       markFlash(key, 'bad');
       setEditing(null);
       return;
     }
     if (result.changed) {
-      onEditRecord?.(shot.id, result.patch);
+      if (result.reverse) applyReverseEdit(result.reverse.record, result.reverse.field, result.reverse.ids);
+      else onEditRecord?.(shot.id, result.patch);
       markFlash(key, 'ok');
     }
     if (tab === 0) {
@@ -420,7 +492,7 @@ export function useInlineEdit({
     );
     const index = cells.findIndex((cell) => cell.dataset.editCell === cellKey);
     const next = cells[index + tab];
-    if (next?.dataset.shotId && next.dataset.field) setEditing({ shotId: next.dataset.shotId, code: next.dataset.field, slot: next.dataset.slot ?? 'cell' });
+    if (next?.dataset.shotId && next.dataset.field) setEditing({ shotId: next.dataset.shotId, api_name: next.dataset.field, slot: next.dataset.slot ?? 'cell' });
     else setEditing(null);
   };
 
@@ -454,10 +526,13 @@ export function useInlineEdit({
     cellProps: (shot: AnyRecord, field: EffectiveField, slot = 'cell') => ({
       slot,
       nameField,
-      editing: editing?.shotId === shot.id && editing.code === field.code && editing.slot === slot,
-      blocked: onEditRecord && fieldEditable(field) && editBlock ? (editBlock(shot, field) ?? undefined) : undefined,
-      derived: derivedNote(shot, field) ?? undefined,
-      flash: flashes[`${shot.id}:${field.code}`],
+      table,
+      editing: editing?.shotId === shot.id && editing.api_name === field.api_name && editing.slot === slot,
+      blocked: onEditRecord && fieldEditable(field, table) && editBlock ? (editBlock(shot, field) ?? undefined) : undefined,
+      derived:
+        derivedNote(shot, field) ??
+        (table === 'Event' && field.system ? 'Event fields are written by the system. Nobody can edit them.' : undefined),
+      flash: flashes[`${shot.id}:${field.api_name}`],
       onEdit: () => startEdit(shot.id, field, slot),
       onCommit: (value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => finishEdit(shot, field, slot, value, how, tab),
     }),
@@ -533,6 +608,7 @@ export function EditableCell({
   statusDisplay,
   onOpenRecord,
   fields,
+  table,
   alignEnd = false,
   inline = false,
   wrap = false,
@@ -554,12 +630,14 @@ export function EditableCell({
   statusDisplay: StatusDisplay;
   onOpenRecord?: (shotId: string) => void;
   fields?: EffectiveField[];
+  /** Table code for Event read-only system fields. */
+  table?: string;
   alignEnd?: boolean;
   /** Sits in a line of other values (a card header or body) instead of filling a table cell. */
   inline?: boolean;
   /** The view wraps this field: the whole value shows over several lines. */
   wrap?: boolean;
-  linkDisplay?: EntityLinkDisplay;
+  linkDisplay?: LinkDisplay;
   /** The record's lock, shown when this is the Locked field. */
   lock?: LockState;
   /** Replaces the plain value, for example a status pill that changes with the card's width. */
@@ -575,9 +653,9 @@ export function EditableCell({
   onEdit: () => void;
   onCommit: (value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => void;
 }) {
-  const isLock = field.code === 'locked';
-  const editable = fieldEditable(field);
-  const kind = isLock ? 'single' : choiceKind(field);
+  const isLock = field.api_name === 'locked';
+  const editable = fieldEditable(field, table);
+  const kind = isLock ? 'single' : choiceKind(field, table);
   const cellRef = useRef<HTMLSpanElement>(null);
   const options = () =>
     isLock
@@ -586,7 +664,7 @@ export function EditableCell({
           isChoiceField(field) ? { ...option, node: <ChoicePill field={field} code={option.id} pillStyle={direction.pillStyle} display="long" /> } : option,
         );
   const value =
-    field.code === 'locked' ? (
+    field.api_name === 'locked' ? (
       <LockValue state={lock ?? 'open'} />
     ) : (
       children ?? (
@@ -607,10 +685,10 @@ export function EditableCell({
     <span
       ref={cellRef}
       className={`relative flex min-w-0 items-center ${inline ? 'max-w-full' : 'h-full flex-1'} ${inline && editing && !kind ? 'min-w-28' : ''} ${alignEnd ? 'justify-end text-right' : ''}`}
-      data-edit-cell={editable ? `${shot.id}:${field.code}:${slot}` : undefined}
+      data-edit-cell={editable ? `${shot.id}:${field.api_name}:${slot}` : undefined}
       data-slot={slot}
       data-shot-id={shot.id}
-      data-field={field.code}
+      data-field={field.api_name}
       title={isLock && lock === 'system' ? 'Locked by the system. This cannot be unlocked.' : blocked ?? undefined}
       onDoubleClick={(event) => {
         if (!editable && !isLock) return;
@@ -629,6 +707,11 @@ export function EditableCell({
             multiple={kind === 'multi'}
             onCommit={onCommit}
           />
+        </>
+      ) : editing && field.type === 'icon' ? (
+        <>
+          {value}
+          <IconCellEditor anchorRef={cellRef} value={String(shot[field.api_name] ?? '')} onCommit={onCommit} />
         </>
       ) : editing ? (
         <CellEditor value={fieldEditText(field, shot)} numeric={field.type === 'number'} date={field.type === 'date'} onCommit={onCommit} />
@@ -697,8 +780,8 @@ export function TableGrid({
   sort?: GroupLevel[];
   /** Text and multi-link fields this table view wraps. */
   wrapFields?: string[];
-  /** Icon / hyperlink options per multi-entity field in this view. */
-  linkDisplay?: Record<string, EntityLinkDisplay>;
+  /** Icon / hyperlink options per multi_link field in this view. */
+  linkDisplay?: Record<string, LinkDisplay>;
   /** A click on a column header: sort by it, or reverse it. */
   onSortColumn?: (code: string) => void;
   /** The eye after the last header: opens Page > Configure > Display for the Table view. */
@@ -706,29 +789,47 @@ export function TableGrid({
 }) {
   const { settings, groups, allRecords } = model;
   const tableRef = useRef<HTMLDivElement>(null);
-  const edit = useInlineEdit({ rootRef: tableRef, shots: allRecords, nameField: model.kind.nameField, lockOf, onEditRecord, onToggleLock });
+  const edit = useInlineEdit({
+    rootRef: tableRef,
+    shots: allRecords,
+    nameField: model.kind.nameField,
+    table: model.kind.table,
+    lockOf,
+    onEditRecord,
+    onToggleLock,
+  });
   const querySource = useContext(QuerySourceContext) ?? { table: model.kind.table, projectId: model.projectId };
   const columns: SplitField[] = (columnOrder ? columnOrder.map(model.fieldByCode).filter((f): f is EffectiveField => !!f) : model.columns).flatMap((field) =>
     splitColumns(field, querySource, allRecords),
   );
   const statusDisplay = statusDisplayOverride ?? settings.status?.statusDisplay ?? 'long';
-  const fieldOf = (code: string) => columns.find((c) => c.code === code);
+  const fieldOf = (code: string) => columns.find((c) => c.api_name === code);
   const widthOf = (code: string) =>
     trackWidth(columnWidths, code, isChoiceField(fieldOf(code)) ? STATUS_WIDTH[statusDisplay] : startWidth(fieldOf(code), model.kind.nameField));
   const layout = useColumnLayout({
     tableRef,
-    order: columns.map((c) => c.code),
+    order: columns.map((c) => c.api_name),
     onOrder: onColumnOrder ? (order) => onColumnOrder(foldSplitCodes(order)) : undefined,
     onWidth: onColumnWidth,
-    flexible: columns.filter((c) => widthOf(c.code).includes('fr')).map((c) => c.code),
+    flexible: columns.filter((c) => widthOf(c.api_name).includes('fr')).map((c) => c.api_name),
   });
-  const template = `1.75rem ${columns.map((c) => widthOf(c.code)).join(' ')}${onAddFields ? ' 2rem' : ''}`;
+  const template = `1.75rem ${columns.map((c) => widthOf(c.api_name)).join(' ')}${onAddFields ? ' 2rem' : ''}`;
+  // A split query field's columns sit under one header row that names the query field once, across its neighbors.
+  const splitRuns: Array<{ key: string; parent: string; start: number; span: number; label: string; field?: EffectiveField }> = [];
+  columns.forEach((col, index) => {
+    const parent = col.splitOf?.api_name;
+    if (!parent || !col.splitOf) return;
+    const last = splitRuns[splitRuns.length - 1];
+    if (last && last.parent === parent && last.start + last.span === index + 2) last.span += 1;
+    else splitRuns.push({ key: `${parent}:${index}`, parent, start: index + 2, span: 1, label: col.splitOf.label, field: model.fieldByCode(parent) });
+  });
+  const headerRows = splitRuns.length > 0 ? 2 : 1;
   const thumbColumn = columns.find((c) => c.type === 'media');
-  const thumbTrack = thumbColumn ? trackWidth(columnWidths, thumbColumn.code, THUMB_COLUMN) : '0px';
+  const thumbTrack = thumbColumn ? trackWidth(columnWidths, thumbColumn.api_name, THUMB_COLUMN) : '0px';
   // Cells have 0.5rem padding on each side; the thumbnail fills the rest at 16:9 with 2px above and below.
   const baseRowHeight = `max(var(--sgp-row-compact), calc((${thumbTrack} - 1rem) * 9 / 16 + 4px))`;
   // A wrapping column lets a row grow past one line; otherwise every row keeps the same height.
-  const wrapped = (col: EffectiveField) => canWrap(col) && wrapFields.includes(col.code);
+  const wrapped = (col: EffectiveField) => canWrap(col) && wrapFields.includes(col.api_name);
   // Query cells open their linked records in place, so those rows can grow too.
   const wraps = columns.some((col) => wrapped(col) || col.type === 'query');
   const recordRowHeight = wraps ? { minHeight: baseRowHeight } : { height: baseRowHeight };
@@ -736,7 +837,7 @@ export function TableGrid({
   const headerText = direction.headerCase === 'upper' ? 'text-xs uppercase tracking-wide' : 'text-sm';
   /** Numbers, and calculated fields that give a number, sit on the right, header and cells alike. */
   const numeric = (code: string) => {
-    const field = model.fieldByCode(code) ?? model.fields.find((item) => item.code === code);
+    const field = model.fieldByCode(code) ?? model.fields.find((item) => item.api_name === code);
     return kindOf(field, model.fields) === 'number';
   };
   const align = (code: string) => (numeric(code) ? 'justify-end text-right' : '');
@@ -747,7 +848,7 @@ export function TableGrid({
 
   /** The Total row and group rows each lay out around the summaries that show in them. */
   const rowLayout = (place: SummaryPlace) => {
-    const first = columns.findIndex((c) => summaryShowsIn(model, c.code, place));
+    const first = columns.findIndex((c) => summaryShowsIn(model, c.api_name, place));
     return {
       place,
       any: first >= 0,
@@ -764,9 +865,9 @@ export function TableGrid({
   const summaryCells = (rows: AnyRecord[], layout: ReturnType<typeof rowLayout>) => {
     const summaries = summariesFor(model, rows, layout.place);
     return layout.trailing.map((col) => {
-      const summary = summaries.find((s) => s.field.code === col.code);
+      const summary = summaries.find((s) => s.field.api_name === col.api_name);
       return (
-        <span key={col.code} className={`flex h-full min-w-0 items-center overflow-hidden px-2 ${cellLine} ${align(col.code)}`}>
+        <span key={col.api_name} className={`flex h-full min-w-0 items-center overflow-hidden px-2 ${cellLine} ${align(col.api_name)}`}>
           {summary && <SummaryValue summary={summary} fill />}
         </span>
       );
@@ -775,10 +876,14 @@ export function TableGrid({
 
   const selection = useRowSelection(allRecords.map((s) => s.id));
   const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), groupingResetKey(model.grouping));
+  const { pageCount, safePage, setPage, onThisPage, groupOnPage } = useRecordPage(allRecords, groups, model.grouping, model.kind.parentField);
+  const linkRead = useContext(LinkReadContext);
+  const cannotRead = (id: string) => !!linkRead && !!model.kind.table && !linkRead(model.kind.table, id);
   let rowIndex = 0;
 
   return (
     <QueryExpandProvider recordIds={allRecords.map((record) => record.id)}>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <div
       className="min-w-0 flex-1 overflow-auto bg-surface"
       data-record-surface
@@ -787,9 +892,39 @@ export function TableGrid({
     >
       <div ref={tableRef} className="relative min-w-max" role="table" aria-label={model.kind.label}>
         {layout.overlay}
+        {splitRuns.length > 0 && (
+          <div
+            className={`sticky top-0 z-20 grid items-center border-b border-line bg-surface-sunken font-medium text-fg-muted ${headerText}`}
+            style={{ gridTemplateColumns: template, ...rowHeight }}
+            role="row"
+            data-block
+          >
+            {splitRuns.map((run) => (
+              <span
+                key={run.key}
+                role="columnheader"
+                aria-colspan={run.span}
+                aria-label={run.label}
+                className="flex h-full min-w-0 items-center gap-1 border-x border-line px-2"
+                style={{ gridColumn: `${run.start} / span ${run.span}` }}
+                title={`${run.label}. Query field, split into one column for each value. ${run.field ? queryDescription(run.field, querySource) : ''} Right-click for options.`}
+                onContextMenu={(event) => {
+                  if (!onColumnContextMenu || !run.field) return;
+                  event.preventDefault();
+                  onColumnContextMenu(event, run.field);
+                }}
+              >
+                <span title="Query field" className="flex shrink-0">
+                  <Icon name="sigma" size={12} className="text-fg-subtle" />
+                </span>
+                <span className="truncate">{run.label}</span>
+              </span>
+            ))}
+          </div>
+        )}
         <div
-          className={`sticky top-0 z-20 grid items-center border-b border-line-strong bg-surface-sunken font-medium text-fg-muted ${headerText}`}
-          style={{ gridTemplateColumns: template, ...rowHeight }}
+          className={`sticky z-20 grid items-center border-b border-line-strong bg-surface-sunken font-medium text-fg-muted ${headerText}`}
+          style={{ gridTemplateColumns: template, top: splitRuns.length > 0 ? 'var(--sgp-row-compact)' : 0, ...rowHeight }}
           role="row"
           data-block
         >
@@ -798,16 +933,22 @@ export function TableGrid({
           </span>
           {columns.map((col) => (
             <span
-              key={col.code}
-              {...layout.headerProps(col.code, col.label, col.type === 'media' ? undefined : onSortColumn)}
-              className={`relative flex h-full min-w-0 cursor-grab items-center gap-1 px-2 hover:bg-row-hover ${cellLine} ${align(col.code)} ${
-                layout.movingCode === col.code ? 'opacity-50' : ''
+              key={col.api_name}
+              {...layout.headerProps(col.api_name, col.label, col.type === 'media' ? undefined : onSortColumn)}
+              className={`relative flex h-full min-w-0 cursor-grab items-center gap-1 px-2 hover:bg-row-hover ${cellLine} ${align(col.api_name)} ${
+                layout.movingCode === col.api_name ? 'opacity-50' : ''
               }`}
               role="columnheader"
               aria-label={col.label}
               title={`${col.label}. ${col.type === 'calculated' ? 'Calculated field. ' : ''}${
                 col.type === 'query' ? `Query field. ${queryDescription(col, querySource)} ${col.query?.show.kind === 'summary' && col.query.show.summary === 'breakdown' ? 'Sorting uses the share at the furthest status. ' : ''}` : ''
-              }${onSortColumn && col.type !== 'media' ? 'Click to sort, drag' : 'Drag'} to move, right-click for options`}
+              }${
+                onSortColumn && col.type !== 'media'
+                  ? col.type === 'query' && col.query?.show.kind === 'summary' && col.query.show.summary === 'breakdown'
+                    ? 'Click to sort by how far along the status bar is (empty first when ascending). Drag'
+                    : 'Click to sort (empty first when ascending, last when descending). Drag'
+                  : 'Drag'
+              } to move, right-click for options`}
               onContextMenu={(event) => {
                 if (!onColumnContextMenu) return;
                 event.preventDefault();
@@ -815,18 +956,20 @@ export function TableGrid({
               }}
             >
               {col.type === 'calculated' && <Icon name="square-function" size={12} className="shrink-0 text-fg-subtle" />}
-              {col.type === 'query' && (
+              {col.type === 'query' && !col.splitOf && (
                 <span title="Query field" className="flex shrink-0">
                   <Icon name="sigma" size={12} className="text-fg-subtle" />
                 </span>
               )}
               {col.type === 'media' ? (
                 <Icon name="image" size={13} className="mx-auto shrink-0 text-fg-subtle" />
+              ) : col.splitOf ? (
+                <SplitHeaderLabel splitOf={col.splitOf} direction={direction} />
               ) : (
                 <span className="truncate">{col.label}</span>
               )}
-              <SortArrow sort={sort} code={col.code} />
-              {layout.handle(col.code, col.label)}
+              <SortArrow sort={sort} code={col.api_name} />
+              {layout.handle(col.api_name, col.label)}
             </span>
           ))}
           {onAddFields && (
@@ -839,7 +982,7 @@ export function TableGrid({
         {totalLayout.any && (
           <div
             className="sticky z-10 grid items-center border-b border-line-strong bg-surface-sunken text-sm"
-            style={{ gridTemplateColumns: template, top: 'var(--sgp-row-compact)', ...(totalLayout.stacked ? twoLines : rowHeight) }}
+            style={{ gridTemplateColumns: template, top: `calc(var(--sgp-row-compact) * ${headerRows})`, ...(totalLayout.stacked ? twoLines : rowHeight) }}
             aria-label="Totals"
             data-block
           >
@@ -855,7 +998,7 @@ export function TableGrid({
           </div>
         )}
 
-        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: allRecords, children: [] } satisfies RecordGroup] : groups).map(function renderGroup(group) {
+        {(groups.length === 0 ? [{ id: 'all', label: '', detail: '', depth: 0, rows: allRecords, children: [] } satisfies RecordGroup] : groups.filter((group) => pageCount === 1 || groupOnPage(group))).map(function renderGroup(group) {
           const open = group.id === 'all' || openGroups.has(group.id);
           const shotRow = (shot: (typeof allRecords)[number]) => {
               const selected = selection.isSelected(shot.id);
@@ -879,22 +1022,29 @@ export function TableGrid({
                   style={{ gridTemplateColumns: template, ...recordRowHeight, ...styleCss(format.row) }}
                 >
                   <span className={`flex h-full items-center justify-center ${cellLine}`}>
-                    <RowTypeIcon icon={model.kind.icon} selected={selected} label={recordLabel(model.kind, shot)} />
+                    <RowTypeIcon icon={model.kind.icon} selected={selected} label={cannotRead(shot.id) ? RESTRICTED_LINK : recordLabel(model.kind, shot)} />
                   </span>
                   {edit.lockedNotice(shot.id, true)}
                   {columns.map((col) => (
                     <span
-                      key={col.code}
-                      data-col={col.code}
-                      className={`flex h-full min-w-0 items-center overflow-hidden px-2 ${wrapped(col) ? 'py-1' : ''} ${cellLine} ${align(col.code)} ${formatClass(format.cells[col.code])}`}
-                      style={styleCss(format.cells[col.code])}
+                      key={col.api_name}
+                      data-col={col.api_name}
+                      className={`flex h-full min-w-0 items-center overflow-hidden px-2 ${wrapped(col) ? 'py-1' : ''} ${cellLine} ${align(col.api_name)} ${formatClass(format.cells[col.api_name])}`}
+                      style={styleCss(format.cells[col.api_name])}
                       role="cell"
                     >
-                      {sub && col.code === model.kind.nameField && (
+                      {sub && col.api_name === model.kind.nameField && (
                         <span className="flex shrink-0 items-center pr-1 text-fg-subtle" title={`A sub-row of ${linkedName(model.fieldByCode(parentField!) ?? col, String(parentId))}`}>
                           <Icon name="corner-down-right" size={12} />
                         </span>
                       )}
+                      {cannotRead(shot.id) ? (
+                        col.api_name === model.kind.nameField ? (
+                          <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
+                            {RESTRICTED_LINK}
+                          </span>
+                        ) : null
+                      ) : (
                       <EditableCell
                         field={col}
                         shot={shot}
@@ -902,12 +1052,13 @@ export function TableGrid({
                         statusDisplay={statusDisplay}
                         onOpenRecord={onOpenRecord}
                         fields={model.fields}
-                        alignEnd={numeric(col.code)}
+                        alignEnd={numeric(col.api_name)}
                         wrap={wrapped(col)}
-                        linkDisplay={linkDisplay?.[col.code]}
+                        linkDisplay={linkDisplay?.[col.api_name]}
                         lock={lockOf?.(shot.id)}
                         {...edit.cellProps(shot, col)}
                       />
+                      )}
                     </span>
                   ))}
                 </div>
@@ -946,11 +1097,13 @@ export function TableGrid({
               {groupLayout.any && summaryCells(group.rows, groupLayout)}
             </div>
             )}
-            {open && (group.children.length > 0 ? group.children.map(renderGroup) : group.rows.map(shotRow))}
+            {open && (group.children.length > 0 ? group.children.filter((child) => pageCount === 1 || groupOnPage(child)).map(renderGroup) : onThisPage(group.rows).map(shotRow))}
           </div>
           );
         })}
       </div>
+    </div>
+      <RecordPager pageCount={pageCount} safePage={safePage} setPage={setPage} />
       {edit.toast}
     </div>
     </QueryExpandProvider>

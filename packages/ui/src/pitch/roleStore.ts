@@ -1,30 +1,124 @@
 import { useSyncExternalStore } from 'react';
-import { PROJECT_ROLES, type RoleDraft } from './roles';
+import type { Project } from '@sgp/mock-data';
+import { setPersonPermissions, setSessionProjects } from './records';
+import {
+  COMPANY_ASSIGNMENTS,
+  COMPANY_ROLES,
+  MEMBERSHIPS,
+  PROJECT_ROLES,
+  READ,
+  type CompanyAssignment,
+  type Membership,
+  type RoleDraft,
+} from './roles';
+
+const EVENT_SYSTEM_FIELDS = new Set(
+  ['id', 'at', 'who', 'kind', 'table', 'record', 'project', 'field', 'old_value', 'new_value', 'description'],
+);
+
+function readOnlyEvents(role: RoleDraft): RoleDraft {
+  const event = role.tables.Event;
+  if (!event) return role;
+  const next = Object.fromEntries(
+    Object.entries(event).map(([code, access]) => {
+      if (!EVENT_SYSTEM_FIELDS.has(code)) return [code, access];
+      return [code, access.kind === 'hidden' ? access : READ];
+    }),
+  );
+  return { ...role, tables: { ...role.tables, Event: next } };
+}
 
 /**
- * Project permissions for the session, shared by the Permissions page and Configure > Data,
- * so a field permission changed in one shows in the other.
+ * Permissions and membership for the session, shared by the Permissions page,
+ * navigation, record checks, and project creation.
  */
-let projectRoles: RoleDraft[] = structuredClone(PROJECT_ROLES);
+let projectRoles: RoleDraft[] = structuredClone(PROJECT_ROLES).map(readOnlyEvents);
+let companyRoles: RoleDraft[] = structuredClone(COMPANY_ROLES).map(readOnlyEvents);
+let memberships: Membership[] = MEMBERSHIPS.map((item) => ({ ...item }));
+let companyAssignments: CompanyAssignment[] = COMPANY_ASSIGNMENTS.map((item) => ({ ...item }));
+let sessionProjects: Project[] = [];
 const listeners = new Set<() => void>();
+
+setSessionProjects(() => sessionProjects);
+setPersonPermissions((personId) => ({
+  company_permission: companyAssignments.find((item) => item.personId === personId)?.roleId,
+  project_permissions: memberships.filter((item) => item.personId === personId).map((item) => item.roleId),
+}));
+
+function emit() {
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 export function getProjectRoles(): RoleDraft[] {
   return projectRoles;
 }
 
 export function setProjectRoles(next: RoleDraft[] | ((prev: RoleDraft[]) => RoleDraft[])) {
-  projectRoles = typeof next === 'function' ? next(projectRoles) : next;
-  for (const listener of listeners) listener();
+  projectRoles = (typeof next === 'function' ? next(projectRoles) : next).map(readOnlyEvents);
+  emit();
+}
+
+export function getCompanyRoles(): RoleDraft[] {
+  return companyRoles;
+}
+
+export function setCompanyRoles(next: RoleDraft[] | ((prev: RoleDraft[]) => RoleDraft[])) {
+  companyRoles = (typeof next === 'function' ? next(companyRoles) : next).map(readOnlyEvents);
+  emit();
+}
+
+export function getMemberships(): Membership[] {
+  return memberships;
+}
+
+export function setMemberships(next: Membership[] | ((prev: Membership[]) => Membership[])) {
+  memberships = typeof next === 'function' ? next(memberships) : next;
+  emit();
+}
+
+export function getCompanyAssignments(): CompanyAssignment[] {
+  return companyAssignments;
+}
+
+export function setCompanyAssignments(next: CompanyAssignment[] | ((prev: CompanyAssignment[]) => CompanyAssignment[])) {
+  companyAssignments = typeof next === 'function' ? next(companyAssignments) : next;
+  emit();
+}
+
+export function getSessionProjects(): Project[] {
+  return sessionProjects;
+}
+
+export function addSessionProject(project: Project) {
+  sessionProjects = [...sessionProjects, project];
+  emit();
+}
+
+function useStoreValue<T>(read: () => T): T {
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 export function useProjectRoles(): [RoleDraft[], typeof setProjectRoles] {
-  const roles = useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    getProjectRoles,
-    getProjectRoles,
-  );
-  return [roles, setProjectRoles];
+  return [useStoreValue(getProjectRoles), setProjectRoles];
+}
+
+export function useCompanyRoles(): [RoleDraft[], typeof setCompanyRoles] {
+  return [useStoreValue(getCompanyRoles), setCompanyRoles];
+}
+
+export function useMemberships(): [Membership[], typeof setMemberships] {
+  return [useStoreValue(getMemberships), setMemberships];
+}
+
+export function useCompanyAssignments(): [CompanyAssignment[], typeof setCompanyAssignments] {
+  return [useStoreValue(getCompanyAssignments), setCompanyAssignments];
+}
+
+export function useSessionProjects(): Project[] {
+  return useStoreValue(getSessionProjects);
 }

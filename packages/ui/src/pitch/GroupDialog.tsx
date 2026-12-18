@@ -23,9 +23,7 @@ function keyed(level: GroupLevel): DraftLevel {
 const plain = (rows: GroupLevel[]) => rows.map(({ field, direction }) => ({ field, direction }));
 const orderOf = (rows: GroupLevel[]) => JSON.stringify(plain(rows));
 
-export interface GroupField {
-  code: string;
-  label: string;
+export interface GroupField { api_name: string; label: string;
   /** Field type, shown beside the name in the menu. */
   type?: string;
 }
@@ -62,14 +60,14 @@ function LevelList({
     onReorder: (keys) => set(keys.map((key) => rowsRef.current.find((row) => row.key === key)!)),
   });
   const used = new Set(rows.map((level) => level.field));
-  const unused = fields.filter((field) => !used.has(field.code));
+  const unused = fields.filter((field) => !used.has(field.api_name));
   const full = max !== undefined && rows.length >= max;
   const set = (next: DraftLevel[]) => {
     rowsRef.current = next;
     onRows(next);
   };
   const update = (key: string, change: Partial<GroupLevel>) => set(rowsRef.current.map((row) => (row.key === key ? { ...row, ...change } : row)));
-  const labelOf = (code: string) => fields.find((field) => field.code === code)?.label ?? 'level';
+  const labelOf = (code: string) => fields.find((field) => field.api_name === code)?.label ?? 'level';
 
   return (
     <div className="flex flex-col gap-2" data-level-list={name}>
@@ -77,7 +75,7 @@ function LevelList({
       <div ref={reorder.listRef} className="relative flex flex-col gap-2">
       {reorder.indicator}
       {rows.map((level, index) => {
-        const options = fields.filter((field) => field.code === level.field || !used.has(field.code));
+        const options = fields.filter((field) => field.api_name === level.field || !used.has(field.api_name));
         return (
           <div key={level.key} {...reorder.itemProps(level.key)} data-level className={`flex items-center gap-2 rounded-md transition-opacity ${reorder.dimClass(level.key)}`}>
             <button
@@ -97,7 +95,7 @@ function LevelList({
               onChange={(event) => update(level.key, { field: event.target.value })}
             >
               {options.map((field) => (
-                <option key={field.code} value={field.code}>
+                <option key={field.api_name} value={field.api_name}>
                   {field.label}{field.type ? ` ${fieldTypeLabel(field)}` : ''}
                 </option>
               ))}
@@ -133,8 +131,8 @@ function LevelList({
           const current = rowsRef.current;
           if (max !== undefined && current.length >= max) return;
           const taken = new Set(current.map((row) => row.field));
-          const next = fields.find((field) => !taken.has(field.code));
-          if (next) set([...current, keyed({ field: next.code, direction: 'asc' })]);
+          const next = fields.find((field) => !taken.has(field.api_name));
+          if (next) set([...current, keyed({ field: next.api_name, direction: 'asc' })]);
         }}
       >
         <Icon name="plus" /> {addLabel}
@@ -239,14 +237,14 @@ function CompactLevelColumn({
   onRows: (rows: DraftLevel[]) => void;
 }) {
   const used = new Set(rows.map((level) => level.field));
-  const unused = fields.filter((field) => !used.has(field.code));
+  const unused = fields.filter((field) => !used.has(field.api_name));
   const full = max !== undefined && rows.length >= max;
   const canAdd = unused.length > 0 && !full;
   const update = (key: string, change: Partial<GroupLevel>) => onRows(rows.map((row) => (row.key === key ? { ...row, ...change } : row)));
   const add = () => {
     if (!canAdd) return;
     const next = unused[0];
-    if (next) onRows([...rows, keyed({ field: next.code, direction: 'asc' })]);
+    if (next) onRows([...rows, keyed({ field: next.api_name, direction: 'asc' })]);
   };
   const addTitle = full ? 'Ten levels is the most' : unused.length === 0 ? 'Every field is already used' : `Add another ${name === 'group' ? 'grouping' : 'sort'} level`;
 
@@ -271,10 +269,10 @@ function CompactLevelColumn({
   return (
     <div className="flex min-w-0 flex-col gap-1.5" data-level-list={name} aria-label={label}>
       {rows.map((level, index) => {
-        const options = fields.filter((field) => field.code === level.field || !used.has(field.code));
+        const options = fields.filter((field) => field.api_name === level.field || !used.has(field.api_name));
         const last = index === rows.length - 1;
         const hopLabel = hopFields ? relatedField(level.field, hopFields, projectId)?.label : undefined;
-        const fieldLabel = hopLabel ?? fields.find((field) => field.code === level.field)?.label ?? 'level';
+        const fieldLabel = hopLabel ?? fields.find((field) => field.api_name === level.field)?.label ?? 'level';
         return (
           <div key={level.key} className="flex min-w-0 items-center gap-1.5">
             <span className="w-16 shrink-0 text-sm text-fg-muted">{index === 0 ? label : nextLabel}</span>
@@ -297,7 +295,7 @@ function CompactLevelColumn({
                 onChange={(event) => update(level.key, { field: event.target.value })}
               >
                 {options.map((field) => (
-                  <option key={field.code} value={field.code}>
+                  <option key={field.api_name} value={field.api_name}>
                     {field.label}{field.type ? ` ${fieldTypeLabel(field)}` : ''}
                   </option>
                 ))}

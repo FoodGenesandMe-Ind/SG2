@@ -1,26 +1,90 @@
-import { buildNavTree, type EffectiveTable, type NavLevel, type Page } from '@sgp/mock-data';
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { buildNavTree, pages as savedPages, type EffectiveTable, type NavLevel, type Page } from '@sgp/mock-data';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { Icon } from './Icon';
-import { COMPANY_FOLDER_NAV, companyNavVisible } from './roles';
-import { VIEW_ICON } from './tablePage';
+import { PaneResizeHandle } from './paneResize';
+import { COMPANY_FOLDER_NAV, companyNavVisible, projectIdsFor } from './roles';
+import { useCompanyAssignments, useCompanyRoles, useMemberships, useSessionProjects } from './roleStore';
+import { defaultTablePages, pageProject, VIEW_ICON } from './tablePage';
+import { useArchivedProjects } from './archiveStore';
+import { useProjectIcons } from './projectIconStore';
+import { recordById } from './records';
+import { recycledProjectIds, useRecycled } from './recycleStore';
 
-export type NavMode = 'docked' | 'undocked';
+/** Default / min / max width of the open left navigation (px). */
+export const NAV_WIDTH_DEFAULT = 256;
+export const NAV_WIDTH_MIN = 180;
+export const NAV_WIDTH_MAX = 480;
+
+/** Special left-nav destination id for the current person's Home page. */
+export const HOME_PAGE_ID = 'home';
+
+/** Special left-nav destination id for Admin > Permissions. */
+export const PERMISSIONS_PAGE_ID = 'permissions';
+
+/** Special left-nav destination id for Recycle bin. Recycle bin stays last in the Company space. */
+export const RECYCLE_BIN_PAGE_ID = 'recycle-bin';
+
+/** One expandable row that shares a level with siblings for Cmd+click open/close all. */
+type ExpandPeer = { key: string; defaultExpanded: boolean };
 
 interface NavContext {
   activePageId: string;
   onOpenPage?: (pageId: string) => void;
+  onUnarchiveProject?: (projectId: string) => void;
   pageNames?: Record<string, string>;
+  pages: Page[];
   viewerId: string;
+  projectIds: string[];
+  navVisible: (navId: string) => boolean;
+  isExpanded: (key: string, defaultExpanded?: boolean) => boolean;
+  toggleExpanded: (
+    key: string,
+    defaultExpanded?: boolean,
+    event?: { metaKey: boolean; ctrlKey: boolean },
+    peers?: ExpandPeer[],
+  ) => void;
 }
 
-const NavCtx = createContext<NavContext>({ activePageId: '', viewerId: 'p01' });
+const NavCtx = createContext<NavContext>({
+  activePageId: '',
+  pages: savedPages,
+  viewerId: 'p01',
+  projectIds: [],
+  navVisible: () => true,
+  isExpanded: (_key, defaultExpanded = true) => defaultExpanded,
+  toggleExpanded: () => {},
+});
 
-/** Survives docking and undocking, so the tree reopens exactly where it was. */
+/** Survives open and shut, so the tree reopens exactly where it was. */
 let savedScrollTop = 0;
+
+/** Folder / section expand state across open and shut. Missing keys use the default. */
+const expandedByKey: Record<string, boolean> = {};
 
 function pageIcon(page: Page) {
   return page.type === 'dashboard' ? 'layout-dashboard' : VIEW_ICON[page.view];
+}
+
+const LEVEL_TOGGLE_HINT = 'Cmd+click to open or close all at this level.';
+
+function folderTitle(name: string, expanded: boolean) {
+  return expanded
+    ? `${name} folder is open. Click to collapse it. ${LEVEL_TOGGLE_HINT}`
+    : `${name} folder is closed. Click to open it. ${LEVEL_TOGGLE_HINT}`;
+}
+
+function sectionTitle(label: string, expanded: boolean, detail: string) {
+  return expanded
+    ? `${label} is open: ${detail} Click to collapse. ${LEVEL_TOGGLE_HINT}`
+    : `${label} is closed: ${detail} Click to open. ${LEVEL_TOGGLE_HINT}`;
 }
 
 function Row({
@@ -28,40 +92,61 @@ function Row({
   icon,
   label,
   active,
+  holdsHere,
   expandable,
   expanded,
   count,
   strong,
   onClick,
+  onContextMenu,
   title,
+  disabled,
 }: {
   depth: number;
   icon?: string;
   label: ReactNode;
   active?: boolean;
+  /** Closed folder that holds the page you are on. */
+  holdsHere?: boolean;
   expandable?: boolean;
   expanded?: boolean;
   count?: number;
   strong?: boolean;
-  onClick?: () => void;
+  onClick?: (event?: { metaKey: boolean; ctrlKey: boolean }) => void;
+  onContextMenu?: (event: { clientX: number; clientY: number; preventDefault: () => void }) => void;
   title?: string;
+  disabled?: boolean;
 }) {
+  const lit = active || holdsHere;
   return (
     <div
-      role={onClick ? 'link' : undefined}
-      tabIndex={onClick ? 0 : undefined}
+      role={onClick || disabled ? 'button' : undefined}
+      tabIndex={onClick || disabled ? 0 : undefined}
       aria-current={active ? 'page' : undefined}
+      aria-disabled={disabled || undefined}
+      aria-expanded={expandable ? expanded : undefined}
       title={title}
-      onClick={onClick}
-      className={`flex items-center gap-1.5 rounded-sm pr-2 text-sm hover:bg-row-hover ${onClick ? 'cursor-pointer' : ''} ${
-        active ? 'bg-nav-active font-medium text-fg' : strong ? 'font-semibold text-fg' : 'text-fg-muted'
-      }`}
+      onClick={onClick && !disabled ? (event) => onClick({ metaKey: event.metaKey, ctrlKey: event.ctrlKey }) : undefined}
+      onContextMenu={onContextMenu}
+      onKeyDown={
+        onClick && !disabled
+          ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                onClick({ metaKey: event.metaKey, ctrlKey: event.ctrlKey });
+              }
+            }
+          : undefined
+      }
+      className={`flex items-center gap-1.5 rounded-sm pr-2 text-sm ${disabled ? 'cursor-default text-fg-subtle opacity-60' : `hover:bg-row-hover ${onClick ? 'cursor-pointer' : ''} ${
+        lit ? 'bg-nav-active font-medium text-fg' : strong ? 'font-semibold text-fg' : 'text-fg-muted'
+      } ${holdsHere ? 'sgp-nav-folder-here' : ''}`}`}
       style={{ height: 'var(--sgp-row-compact)', paddingLeft: `${0.25 + depth * 0.875}rem` }}
     >
       <span className="flex w-3 shrink-0 justify-center text-fg-subtle">
         {expandable && <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={12} />}
       </span>
-      {icon && <Icon name={icon} className={`shrink-0 ${active ? 'text-accent' : 'text-fg-subtle'}`} />}
+      {icon && <Icon name={icon} className={`shrink-0 ${lit ? 'text-accent' : 'text-fg-subtle'}`} />}
       <span className="truncate">{label}</span>
       {count !== undefined && <span className="ml-auto text-xs text-fg-subtle">{count}</span>}
     </div>
@@ -70,8 +155,8 @@ function Row({
 
 /** Company tables that map to a left-nav permission. */
 function tableNavId(code: string): string | null {
-  if (code === 'Person' || code === 'PermissionSet' || code === 'Template') {
-    return code === 'Person' ? 'users' : null;
+  if (code === 'Person' || code === 'Permission' || code === 'Template' || code === 'Team') {
+    return code === 'Person' || code === 'Team' ? 'people' : null;
   }
   if (code === 'Table') return 'tables';
   if (code === 'Event') return 'events';
@@ -80,134 +165,342 @@ function tableNavId(code: string): string | null {
   return null;
 }
 
-function TableRows({ tables, depth, viewerId }: { tables: EffectiveTable[]; depth: number; viewerId: string }) {
+const NO_OPEN_PERMISSION = 'You do not have permission to open this.';
+const TEMPLATE_PROJECTS_ABOUT =
+  "Template projects you are on. Design their pages and dashboards and add sample records; those records stay out of Company pages, dashboards, and every other project. Status changes made here are shown in Company's Configure, like any project's.";
+const TEMPLATE_PROJECT_ABOUT =
+  'Template project. Its records are samples: they stay out of Company pages, dashboards, and other projects. Its pages are what new projects start from.';
+
+/** True when this page is company-scoped, or the viewer has permission on its project. */
+function canOpenPage(page: Page, projectIds: string[]): boolean {
+  if (page.type !== 'table') return true;
+  const projectId = pageProject(page);
+  return !projectId || projectIds.includes(projectId);
+}
+
+/** A shared table page for this table. Company opens an unscoped page. A project opens a page bound to that project. */
+function pageIdForTable(code: string, label: string, from: Page[], projectId: string | null): string | undefined {
+  if (code === 'Permission') return PERMISSIONS_PAGE_ID;
+  return pageForTable(code, label, from, projectId)?.id;
+}
+
+function folderHoldsPage(
+  tables: Array<Pick<EffectiveTable, 'api_name' | 'label'>>,
+  pages: Page[],
+  from: Page[],
+  projectId: string | null,
+  activePageId: string,
+): boolean {
+  if (pages.some((page) => page.id === activePageId)) return true;
+  return tables.some((table) => pageIdForTable(table.api_name, table.label, from, projectId) === activePageId);
+}
+
+function levelHoldsPage(level: NavLevel, from: Page[], activePageId: string): boolean {
+  const projectId = level.scope.level === 'project' ? level.scope.projectId : null;
+  if (folderHoldsPage(level.tables, level.pages, from, projectId, activePageId)) return true;
+  if (level.personal.some((page) => page.id === activePageId)) return true;
+  return level.folders.some(({ tables, pages }) => folderHoldsPage(tables, pages, from, projectId, activePageId));
+}
+
+function pageForTable(code: string, label: string, from: Page[], projectId: string | null): Page | undefined {
+  const matches = from.filter((page) => page.type === 'table' && page.shared && page.query.table === code);
+  const named = (list: Page[]) => list.find((page) => page.name === label) ?? list[0];
+  if (projectId) {
+    const scoped = matches.filter((page) => page.type === 'table' && pageProject(page) === projectId);
+    if (scoped.length) return named(scoped);
+  } else {
+    const unscoped = matches.filter((page) => page.type === 'table' && !pageProject(page));
+    if (unscoped.length) return named(unscoped);
+  }
+  return projectId ? named(matches) : undefined;
+}
+
+/**
+ * Pages that are only the default view of a table already listed here. The table row opens that page, so listing the
+ * page again would show two "People" / "Teams" / "Shots" rows and highlight both.
+ */
+function pagesNotShownAsTables(
+  pages: Page[],
+  tables: Array<Pick<EffectiveTable, 'api_name' | 'label'>>,
+  from: Page[],
+  projectId: string | null,
+): Page[] {
+  const opened = new Set(
+    tables.flatMap((table) => {
+      if (table.api_name === 'Permission') return [];
+      const page = pageForTable(table.api_name, table.label, from, projectId);
+      return page ? [page.id] : [];
+    }),
+  );
+  return pages.filter((page) => !opened.has(page.id));
+}
+
+function TableRows({ tables, depth, projectId }: { tables: EffectiveTable[]; depth: number; projectId: string | null }) {
+  const { activePageId, onOpenPage, navVisible, pages, projectIds } = useContext(NavCtx);
   return tables
     .filter((table) => {
-      const navId = tableNavId(table.code);
-      return !navId || companyNavVisible(viewerId, navId);
+      const navId = tableNavId(table.api_name);
+      return !navId || navVisible(navId);
     })
-    .map((table) => <Row key={table.code} depth={depth} icon={table.icon} label={table.label} title={table.label} />);
+    .map((table) => {
+      if (table.api_name === 'Permission') {
+        return (
+          <Row
+            key={table.api_name}
+            depth={depth}
+            icon={table.icon}
+            label={table.label}
+            active={activePageId === PERMISSIONS_PAGE_ID}
+            onClick={onOpenPage ? () => onOpenPage(PERMISSIONS_PAGE_ID) : undefined}
+            title="Permissions. Open Project permissions, Company permissions, and People."
+          />
+        );
+      }
+      const page = pageForTable(table.api_name, table.label, pages, projectId);
+      const blocked = !!page && !canOpenPage(page, projectIds);
+      return (
+        <Row
+          key={table.api_name}
+          depth={depth}
+          icon={table.icon}
+          label={table.label}
+          active={page?.id === activePageId}
+          disabled={blocked}
+          onClick={page && onOpenPage && !blocked ? () => onOpenPage(page.id) : undefined}
+          title={
+            blocked
+              ? `${table.label}. ${NO_OPEN_PERMISSION}`
+              : page
+                ? `${table.label}. Open the ${page.name} page.`
+                : `${table.label}. No page to open yet.`
+          }
+        />
+      );
+    });
 }
 
 function PageRows({ pages, depth }: { pages: Page[]; depth: number }) {
-  const { activePageId, onOpenPage, pageNames } = useContext(NavCtx);
-  return pages.map((page) => (
-    <Row
-      key={page.id}
-      depth={depth}
-      icon={pageIcon(page)}
-      label={pageNames?.[page.id] ?? page.name}
-      active={page.id === activePageId}
-      onClick={onOpenPage ? () => onOpenPage(page.id) : undefined}
-      title={pageNames?.[page.id] ?? page.name}
-    />
-  ));
+  const { activePageId, onOpenPage, pageNames, projectIds } = useContext(NavCtx);
+  return pages.map((page) => {
+    const blocked = !canOpenPage(page, projectIds);
+    const label = pageNames?.[page.id] ?? page.name;
+    return (
+      <Row
+        key={page.id}
+        depth={depth}
+        icon={pageIcon(page)}
+        label={label}
+        active={page.id === activePageId}
+        disabled={blocked}
+        onClick={onOpenPage && !blocked ? () => onOpenPage(page.id) : undefined}
+        title={blocked ? `${label}. ${NO_OPEN_PERMISSION}` : label}
+      />
+    );
+  });
 }
 
-function CompanySystemDestinations({ depth, viewerId }: { depth: number; viewerId: string }) {
-  const items = [
-    { id: 'inbox', icon: 'inbox', label: 'Inbox', title: 'Inbox: notes addressed to you' },
-    { id: 'tasks', icon: 'square-check', label: 'Tasks', title: 'Tasks: your tasks across projects' },
-    { id: 'timecards', icon: 'clock', label: 'Timecards', title: 'Timecards: your time entries' },
-  ] as const;
+function HomeRow({ depth }: { depth: number }) {
+  const { activePageId, onOpenPage, navVisible } = useContext(NavCtx);
+  if (!navVisible('home')) return null;
   return (
-    <>
-      {items.map(
-        (item) =>
-          companyNavVisible(viewerId, item.id) && (
-            <Row key={item.id} depth={depth} icon={item.icon} label={item.label} title={item.title} />
-          ),
-      )}
-    </>
+    <Row
+      depth={depth}
+      icon="home"
+      label="Home"
+      active={activePageId === HOME_PAGE_ID}
+      onClick={onOpenPage ? () => onOpenPage(HOME_PAGE_ID) : undefined}
+      title="Home: your Notes, Tasks, Timecards, and Activity. Home stays first in the Company space."
+    />
+  );
+}
+
+function RecycleBinRow({ depth }: { depth: number }) {
+  const { activePageId, onOpenPage } = useContext(NavCtx);
+  const recycled = useRecycled();
+  return (
+    <Row
+      depth={depth}
+      icon="trash"
+      label="Recycle bin"
+      active={activePageId === RECYCLE_BIN_PAGE_ID}
+      count={recycled.length || undefined}
+      onClick={onOpenPage ? () => onOpenPage(RECYCLE_BIN_PAGE_ID) : undefined}
+      title={
+        recycled.length
+          ? `Recycle bin holds ${recycled.length} deleted ${recycled.length === 1 ? 'record' : 'records'}. Open it to restore or empty. Recycle bin stays last in the Company space.`
+          : 'Recycle bin is empty. Deleted records appear here so you can restore them. Recycle bin stays last in the Company space.'
+      }
+    />
+  );
+}
+
+function ExpandableBranch({
+  expandKey,
+  depth,
+  icon,
+  collapsedIcon,
+  label,
+  defaultExpanded,
+  count,
+  strong,
+  titleOpen,
+  titleClosed,
+  levelPeers,
+  containsActive,
+  onContextMenu,
+  children,
+}: {
+  expandKey: string;
+  depth: number;
+  icon: string;
+  collapsedIcon?: string;
+  label: ReactNode;
+  defaultExpanded: boolean;
+  count?: number;
+  strong?: boolean;
+  titleOpen: string;
+  titleClosed: string;
+  /** Siblings at this depth; Cmd+click opens or closes all of them. */
+  levelPeers?: ExpandPeer[];
+  containsActive?: boolean;
+  onContextMenu?: (event: { clientX: number; clientY: number; preventDefault: () => void }) => void;
+  children: ReactNode;
+}) {
+  const { isExpanded, toggleExpanded } = useContext(NavCtx);
+  const isOpen = isExpanded(expandKey, defaultExpanded);
+  const holdsHere = !!containsActive && !isOpen;
+  return (
+    <div className="flex flex-col gap-0.5">
+      <Row
+        depth={depth}
+        icon={isOpen ? icon : (collapsedIcon ?? icon)}
+        label={label}
+        expandable
+        expanded={isOpen}
+        count={count}
+        strong={strong}
+        holdsHere={holdsHere}
+        onClick={(event) => toggleExpanded(expandKey, defaultExpanded, event, levelPeers)}
+        onContextMenu={onContextMenu}
+        title={
+          holdsHere
+            ? `This folder is closed and holds the page you are on. Click to open it. ${LEVEL_TOGGLE_HINT}`
+            : isOpen
+              ? titleOpen
+              : titleClosed
+        }
+      />
+      {isOpen && children}
+    </div>
   );
 }
 
 /** The contents of one level (Company or a project), starting at the given depth. */
 function LevelItems({ level, depth, company }: { level: NavLevel; depth: number; company?: boolean }) {
-  const { viewerId } = useContext(NavCtx);
-  const showMyPages = !company || companyNavVisible(viewerId, 'myPages');
+  const { activePageId, navVisible, pages: knownPages } = useContext(NavCtx);
+  const projectId = level.scope.level === 'project' ? level.scope.projectId : null;
+  const showMyPages = !!company && navVisible('myPages');
 
   const folders = level.folders.filter(({ folder }) => {
     if (!company) return true;
     if (folder.id === 'f-studio') {
-      // Studio admin holds Users, Tables, and other admin tables; show when any of those are allowed.
-      return companyNavVisible(viewerId, 'users') || companyNavVisible(viewerId, 'tables');
+      // Admin holds Projects, Events, People, Tables, and other admin tables.
+      return (
+        navVisible('people') ||
+        navVisible('tables') ||
+        navVisible('events') ||
+        navVisible('projects')
+      );
     }
     const navId = COMPANY_FOLDER_NAV[folder.id];
-    return !navId || companyNavVisible(viewerId, navId);
+    return !navId || navVisible(navId);
   });
+
+  const folderEntries = folders.flatMap(({ folder, tables, pages }) => {
+    const studio = folder.id === 'f-studio';
+    const visibleTables = tables.filter((table) => {
+      const navId = tableNavId(table.api_name);
+      if (!company || !navId) return true;
+      return navVisible(navId);
+    });
+    const folderPages = studio
+      ? pages.filter((page) => {
+          if (page.name === 'Tables' || page.id === 'pg-tables') return navVisible('tables');
+          return true;
+        })
+      : pages;
+    // Tables at this level (e.g. Shots) already open their default page; don't list that page again in a folder.
+    const visiblePages = pagesNotShownAsTables(folderPages, [...visibleTables, ...level.tables], knownPages, projectId);
+    if (studio && visibleTables.length === 0 && visiblePages.length === 0) return [];
+    return [{ folder, visibleTables, visiblePages }];
+  });
+
+  const myPagesKey = `my-pages:${company ? 'company' : level.label}`;
+  const levelPeers: ExpandPeer[] = [
+    ...folderEntries.map(({ folder }) => ({ key: `folder:${folder.id}`, defaultExpanded: true })),
+    ...(showMyPages ? [{ key: myPagesKey, defaultExpanded: level.personal.length > 0 }] : []),
+  ];
 
   return (
     <>
-      {company && <CompanySystemDestinations depth={depth} viewerId={viewerId} />}
-      <TableRows tables={level.tables} depth={depth} viewerId={viewerId} />
-      {folders.map(({ folder, tables, pages }) => {
-        const studio = folder.id === 'f-studio';
-        const visibleTables = tables.filter((table) => {
-          const navId = tableNavId(table.code);
-          if (!company || !navId) return true;
-          return companyNavVisible(viewerId, navId);
-        });
-        const visiblePages = studio
-          ? pages.filter((page) => {
-              if (page.name === 'Tables' || page.id === 'pg-tables') return companyNavVisible(viewerId, 'tables');
-              return true;
-            })
-          : pages;
-        if (studio && visibleTables.length === 0 && visiblePages.length === 0) return null;
-        return (
-          <div key={folder.id} className="flex flex-col gap-0.5">
-            <Row
-              depth={depth}
-              icon="folder-open"
-              label={folder.name}
-              expandable
-              expanded
-              title={`${folder.name} folder`}
-            />
-            <TableRows tables={visibleTables} depth={depth + 1} viewerId={viewerId} />
-            <PageRows pages={visiblePages} depth={depth + 1} />
-          </div>
-        );
-      })}
+      {company && <HomeRow depth={depth} />}
+      {showMyPages && (
+        <ExpandableBranch
+          expandKey={myPagesKey}
+          depth={depth}
+          icon="user"
+          label="My Pages"
+          defaultExpanded={level.personal.length > 0}
+          count={level.personal.length}
+          levelPeers={levelPeers}
+          containsActive={level.personal.some((page) => page.id === activePageId)}
+          titleOpen={sectionTitle('My Pages', true, 'Your personal pages. My Pages stays second in the Company space.')}
+          titleClosed={sectionTitle('My Pages', false, 'Your personal pages. My Pages stays second in the Company space.')}
+        >
+          <PageRows pages={level.personal} depth={depth + 1} />
+        </ExpandableBranch>
+      )}
+      <TableRows tables={level.tables} depth={depth} projectId={projectId} />
+      {folderEntries.map(({ folder, visibleTables, visiblePages }) => (
+        <ExpandableBranch
+          key={folder.id}
+          expandKey={`folder:${folder.id}`}
+          depth={depth}
+          icon="folder-open"
+          collapsedIcon="folder"
+          label={folder.name}
+          defaultExpanded
+          levelPeers={levelPeers}
+          containsActive={folderHoldsPage(visibleTables, visiblePages, knownPages, projectId, activePageId)}
+          titleOpen={folderTitle(folder.name, true)}
+          titleClosed={folderTitle(folder.name, false)}
+        >
+          <TableRows tables={visibleTables} depth={depth + 1} projectId={projectId} />
+          <PageRows pages={visiblePages} depth={depth + 1} />
+        </ExpandableBranch>
+      ))}
       <PageRows
-        pages={
+        pages={pagesNotShownAsTables(
           company
             ? level.pages.filter((page) => {
                 const table = page.type === 'table' ? page.query.table : null;
-                if (table === 'Issue') return companyNavVisible(viewerId, 'issues');
-                if (table === 'Event') return companyNavVisible(viewerId, 'events');
+                if (table === 'Issue') return navVisible('issues');
+                if (table === 'Event') return navVisible('events');
                 return true;
               })
-            : level.pages
-        }
+            : level.pages,
+          [...level.tables, ...level.folders.flatMap((folder) => folder.tables)],
+          knownPages,
+          projectId,
+        )}
         depth={depth}
       />
-      {level.multiProject && companyNavVisible(viewerId, 'companyPages') && (
-        <>
-          <Row depth={depth} icon="layers" label="Multi-project pages" expandable expanded title="Pages that span projects" />
-          <PageRows pages={level.multiProject} depth={depth + 1} />
-        </>
-      )}
-      {showMyPages && (
-        <>
-          <Row
-            depth={depth}
-            icon="user"
-            label="My Pages"
-            expandable
-            expanded={level.personal.length > 0}
-            count={level.personal.length}
-            title="My Pages: your personal pages"
-          />
-          <PageRows pages={level.personal} depth={depth + 1} />
-        </>
-      )}
+      {company && <RecycleBinRow depth={depth} />}
     </>
   );
 }
 
-function NavHeader({ mode, onToggleDock }: { mode: NavMode; onToggleDock: () => void }) {
+function NavHeader({ onCollapse }: { onCollapse: () => void }) {
   return (
     <div className="flex shrink-0 items-center gap-1 border-b border-line p-2">
       <label
@@ -223,36 +516,52 @@ function NavHeader({ mode, onToggleDock }: { mode: NavMode; onToggleDock: () => 
       </label>
       <button
         className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg"
-        title={mode === 'docked' ? 'Undock navigation' : 'Dock navigation'}
-        aria-label={mode === 'docked' ? 'Undock navigation' : 'Dock navigation'}
-        onClick={onToggleDock}
+        title="Collapse navigation. It stays closed until you open it again."
+        aria-label="Collapse navigation"
+        onClick={onCollapse}
       >
-        <Icon name={mode === 'docked' ? 'panel-left-close' : 'pin'} size={15} />
+        <Icon name="panel-left-close" size={15} />
       </button>
     </div>
   );
 }
 
 function NavPanel({
-  mode,
-  onToggleDock,
+  onCollapse,
   viewerId,
   extraPages,
 }: {
-  mode: NavMode;
-  onToggleDock: () => void;
+  onCollapse: () => void;
   viewerId: string;
   extraPages: Page[];
 }) {
-  const nav = buildNavTree(viewerId, extraPages);
+  const [memberships] = useMemberships();
+  const sessionProjects = useSessionProjects();
+  const archived = useArchivedProjects();
+  const projectIcons = useProjectIcons();
+  /** The icon set on the project's Icon field; projects without one show the Projects table icon. */
+  const projectIcon = (level: NavLevel) => {
+    const id = level.scope.level === 'project' ? level.scope.projectId : '';
+    const icon = projectIcons[id] ?? recordById('Project', id)?.icon;
+    return typeof icon === 'string' && icon ? icon : 'clapperboard';
+  };
+  useRecycled();
+  const nav = buildNavTree(viewerId, extraPages, {
+    projectIds: projectIdsFor(viewerId, memberships),
+    extraProjects: sessionProjects,
+    archivedProjectIds: Object.keys(archived),
+    deletedProjectIds: recycledProjectIds(),
+  });
   const scrollRef = useRef<HTMLDivElement>(null);
-  const showProjects = companyNavVisible(viewerId, 'projects');
+  const { activePageId, navVisible, onUnarchiveProject, pages: knownPages } = useContext(NavCtx);
+  const [projectMenu, setProjectMenu] = useState<{ projectId: string; name: string; x: number; y: number } | null>(null);
+  const showProjects = navVisible('projects');
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = savedScrollTop;
   }, []);
   return (
     <>
-      <NavHeader mode={mode} onToggleDock={onToggleDock} />
+      <NavHeader onCollapse={onCollapse} />
       <div
         ref={scrollRef}
         className="min-h-0 flex-1 overflow-y-auto p-2"
@@ -263,117 +572,262 @@ function NavPanel({
           {showProjects && (
             <>
               <span className="mt-3 px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Projects</span>
-              {nav.projects.map((level, i) => (
-                <div key={level.label} className="flex flex-col gap-0.5">
-                  <Row depth={0} icon="clapperboard" label={level.label} expandable expanded={i === 0} strong />
-                  {i === 0 && <LevelItems level={level} depth={1} />}
-                </div>
-              ))}
+              {(() => {
+                const projectPeers: ExpandPeer[] = nav.projects.map((peer, index) => ({
+                  key: `project:${peer.label}`,
+                  defaultExpanded: index === 0,
+                }));
+                return nav.projects.map((level, i) => (
+                  <ExpandableBranch
+                    key={level.label}
+                    expandKey={`project:${level.label}`}
+                    depth={0}
+                    icon={projectIcon(level)}
+                    label={level.label}
+                    defaultExpanded={i === 0}
+                    strong
+                    levelPeers={projectPeers}
+                    containsActive={levelHoldsPage(level, knownPages, activePageId)}
+                    titleOpen={sectionTitle(level.label, true, 'Project pages and folders.')}
+                    titleClosed={sectionTitle(level.label, false, 'Project pages and folders.')}
+                  >
+                    <LevelItems level={level} depth={1} />
+                  </ExpandableBranch>
+                ));
+              })()}
+              <ExpandableBranch
+                expandKey="folder:archive"
+                depth={0}
+                icon="archive"
+                collapsedIcon="archive"
+                label="Archived"
+                defaultExpanded={nav.archived.length > 0}
+                count={nav.archived.length}
+                containsActive={nav.archived.some((level) => levelHoldsPage(level, knownPages, activePageId))}
+                titleOpen={sectionTitle('Archived', true, 'Archived projects.')}
+                titleClosed={
+                  nav.archived.length
+                    ? sectionTitle('Archived', false, 'Archived projects.')
+                    : 'Archived is empty. Archive a project from the Projects table Context menu.'
+                }
+              >
+                {nav.archived.length === 0 ? (
+                  <Row depth={1} label="No archived projects" title="Archived is empty. Archive a project from the Projects table Context menu." disabled />
+                ) : (
+                  nav.archived.map((level) => {
+                    const projectId = level.scope.level === 'project' ? level.scope.projectId : '';
+                    return (
+                      <ExpandableBranch
+                        key={level.label}
+                        expandKey={`archived:${level.label}`}
+                        depth={1}
+                        icon={projectIcon(level)}
+                        label={level.label}
+                        defaultExpanded={false}
+                        containsActive={levelHoldsPage(level, knownPages, activePageId)}
+                        titleOpen={sectionTitle(level.label, true, 'Archived project. Right-click to Unarchive. Unarchive works on the project only.')}
+                        titleClosed={sectionTitle(level.label, false, 'Archived project. Right-click to Unarchive. Unarchive works on the project only.')}
+                        onContextMenu={
+                          onUnarchiveProject && projectId
+                            ? (event) => {
+                                event.preventDefault();
+                                setProjectMenu({ projectId, name: level.label, x: event.clientX, y: event.clientY });
+                              }
+                            : undefined
+                        }
+                      >
+                        <LevelItems level={level} depth={2} />
+                      </ExpandableBranch>
+                    );
+                  })
+                )}
+              </ExpandableBranch>
+              <ExpandableBranch
+                expandKey="folder:template-projects"
+                depth={0}
+                icon="layout-template"
+                collapsedIcon="layout-template"
+                label="Template projects"
+                defaultExpanded={false}
+                count={nav.templates.length}
+                containsActive={nav.templates.some((level) => levelHoldsPage(level, knownPages, activePageId))}
+                titleOpen={sectionTitle('Template projects', true, TEMPLATE_PROJECTS_ABOUT)}
+                titleClosed={
+                  nav.templates.length
+                    ? sectionTitle('Template projects', false, TEMPLATE_PROJECTS_ABOUT)
+                    : 'You are not on any template project.'
+                }
+              >
+                {nav.templates.length === 0 ? (
+                  <Row depth={1} label="No template projects" title="You are not on any template project." disabled />
+                ) : (
+                  nav.templates.map((level) => (
+                    <ExpandableBranch
+                      key={level.label}
+                      expandKey={`template:${level.label}`}
+                      depth={1}
+                      icon={projectIcon(level)}
+                      label={level.label}
+                      defaultExpanded={false}
+                      containsActive={levelHoldsPage(level, knownPages, activePageId)}
+                      titleOpen={sectionTitle(level.label, true, TEMPLATE_PROJECT_ABOUT)}
+                      titleClosed={sectionTitle(level.label, false, TEMPLATE_PROJECT_ABOUT)}
+                    >
+                      <LevelItems level={level} depth={2} />
+                    </ExpandableBranch>
+                  ))
+                )}
+              </ExpandableBranch>
             </>
           )}
         </div>
       </div>
+      {projectMenu && onUnarchiveProject && (
+        <div className="fixed inset-0 z-50" onMouseDown={() => setProjectMenu(null)}>
+          <div
+            role="menu"
+            aria-label="Project actions"
+            className="fixed z-50 flex w-52 flex-col rounded-md border border-line-strong bg-surface-raised p-1 text-fg"
+            style={{ left: projectMenu.x, top: projectMenu.y, boxShadow: 'var(--sgp-shadow-overlay)' }}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button
+              role="menuitem"
+              className="flex w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-row-hover"
+              style={{ height: 'var(--sgp-row-compact)' }}
+              title={`Unarchive ${projectMenu.name}. The project returns to the live Projects list.`}
+              onClick={() => {
+                onUnarchiveProject(projectMenu.projectId);
+                setProjectMenu(null);
+              }}
+            >
+              <Icon name="archive-restore" className="text-fg-subtle" /> Unarchive
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }
 
 /**
- * Docked: the panel is part of the layout and pushes content over.
- * Undocked: a slim rail; opening it floats the panel over the content until it is dismissed or docked again.
+ * Open: the panel is part of the layout, pushes the page, and stays open until collapsed.
+ * Shut: a slim rail with an open control. No pin — open and shut are the only modes.
  */
 export function NavTreeSpecimen({
   activePageId,
   onOpenPage,
+  onUnarchiveProject,
   pageNames,
   viewerId = 'p01',
   ...props
-}: NavBodyProps & Omit<NavContext, 'viewerId'> & { viewerId?: string }) {
+}: NavBodyProps & Omit<NavContext, 'viewerId' | 'projectIds' | 'navVisible' | 'isExpanded' | 'toggleExpanded' | 'pages'> & { viewerId?: string }) {
+  // Tick forces a re-render when module-level expand state changes (survives open/shut).
+  const [, setTick] = useState(0);
+  const [companyAssignments] = useCompanyAssignments();
+  const [companyRoles] = useCompanyRoles();
+  const [memberships] = useMemberships();
+  const sessionProjects = useSessionProjects();
+  const projectIds = projectIdsFor(viewerId, memberships);
+  const navVisible = (navId: string) => companyNavVisible(viewerId, navId, companyAssignments, companyRoles);
+  const isExpanded = (key: string, defaultExpanded = true) => expandedByKey[key] ?? defaultExpanded;
+  const toggleExpanded = (
+    key: string,
+    defaultExpanded = true,
+    event?: { metaKey: boolean; ctrlKey: boolean },
+    peers?: ExpandPeer[],
+  ) => {
+    if (event && (event.metaKey || event.ctrlKey) && peers && peers.length > 0) {
+      const allOpen = peers.every((peer) => expandedByKey[peer.key] ?? peer.defaultExpanded);
+      for (const peer of peers) expandedByKey[peer.key] = !allOpen;
+    } else {
+      expandedByKey[key] = !(expandedByKey[key] ?? defaultExpanded);
+    }
+    setTick((n) => n + 1);
+  };
   return (
-    <NavCtx.Provider value={{ activePageId, onOpenPage, pageNames, viewerId }}>
+    <NavCtx.Provider
+      value={{
+        activePageId,
+        onOpenPage,
+        onUnarchiveProject,
+        pageNames,
+        pages: [...savedPages, ...(props.extraPages ?? defaultTablePages(sessionProjects))],
+        viewerId,
+        projectIds,
+        navVisible,
+        isExpanded,
+        toggleExpanded,
+      }}
+    >
       <NavBody {...props} viewerId={viewerId} />
     </NavCtx.Provider>
   );
 }
 
 interface NavBodyProps {
-  mode: NavMode;
-  overlayOpen: boolean;
-  onToggleDock: () => void;
-  onToggleOverlay: () => void;
+  open: boolean;
+  onToggle: () => void;
+  width: number;
+  onWidthChange: (width: number) => void;
   viewerId?: string;
   /** Pages saved during this session. */
   extraPages?: Page[];
-  /**
-   * Host after `main` for the undocked panel. Portaling here keeps sticky gantt
-   * headers from painting over the nav (Chrome sticky compositing).
-   */
-  overlayHost?: HTMLElement | null;
-}
-
-function NavOverlay({
-  onToggleDock,
-  viewerId,
-  extraPages,
-}: {
-  onToggleDock: () => void;
-  viewerId: string;
-  extraPages: Page[];
-}) {
-  return (
-    <nav
-      aria-label="Navigation"
-      className="pointer-events-auto absolute top-0 bottom-0 left-10 z-50 isolate flex w-64 flex-col border-r border-line-strong bg-nav"
-      style={{ boxShadow: 'var(--sgp-shadow-overlay)', transform: 'translateZ(0)' }}
-    >
-      <NavPanel mode="undocked" onToggleDock={onToggleDock} viewerId={viewerId} extraPages={extraPages} />
-    </nav>
-  );
 }
 
 function NavBody({
-  mode,
-  overlayOpen,
-  onToggleDock,
-  onToggleOverlay,
+  open,
+  onToggle,
+  width,
+  onWidthChange,
   viewerId = 'p01',
   extraPages = [],
-  overlayHost = null,
 }: NavBodyProps) {
-  if (mode === 'docked') {
+  const startResize = (event: ReactPointerEvent<HTMLElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = width;
+    const move = (next: PointerEvent) => {
+      const nextWidth = Math.min(NAV_WIDTH_MAX, Math.max(NAV_WIDTH_MIN, startWidth + (next.clientX - startX)));
+      onWidthChange(nextWidth);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  if (open) {
     return (
-      <nav aria-label="Navigation" className="flex w-64 shrink-0 flex-col border-r border-line bg-nav">
-        <NavPanel mode={mode} onToggleDock={onToggleDock} viewerId={viewerId} extraPages={extraPages} />
+      <nav
+        aria-label="Navigation"
+        className="relative z-10 flex shrink-0 flex-col border-r border-line bg-nav"
+        style={{ width }}
+      >
+        <NavPanel onCollapse={onToggle} viewerId={viewerId} extraPages={extraPages} />
+        <PaneResizeHandle
+          label="Resize navigation"
+          title="Drag to resize the navigation. Double-click to reset."
+          onPointerDown={startResize}
+          onDoubleClick={() => onWidthChange(NAV_WIDTH_DEFAULT)}
+        />
       </nav>
     );
   }
 
-  const overlay =
-    overlayOpen &&
-    (overlayHost ? (
-      createPortal(
-        <NavOverlay onToggleDock={onToggleDock} viewerId={viewerId} extraPages={extraPages} />,
-        overlayHost,
-      )
-    ) : (
-      <NavOverlay onToggleDock={onToggleDock} viewerId={viewerId} extraPages={extraPages} />
-    ));
-
   return (
-    <>
-      <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-line bg-nav py-2">
-        <button
-          className={`flex size-7 items-center justify-center rounded-md hover:bg-row-hover hover:text-fg ${
-            overlayOpen ? 'bg-nav-active text-fg' : 'text-fg-muted'
-          }`}
-          title="Show navigation"
-          aria-label="Show navigation"
-          aria-expanded={overlayOpen}
-          onClick={onToggleOverlay}
-        >
-          <Icon name="panel-left-open" size={15} />
-        </button>
-      </div>
-      {overlay}
-    </>
+    <div className="relative z-10 flex w-10 shrink-0 flex-col items-center gap-1 border-r border-line bg-nav py-2">
+      <button
+        className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg"
+        title="Open navigation. It stays open until you collapse it."
+        aria-label="Open navigation"
+        aria-expanded={false}
+        onClick={onToggle}
+      >
+        <Icon name="panel-left-open" size={15} />
+      </button>
+    </div>
   );
 }
