@@ -9,6 +9,7 @@ import {
   useProjectsMayCustomizeStatuses,
 } from './companySettingsStore';
 import { setTableInGlobalSearch, useExcludedSearchTables } from './globalSearchStore';
+import { hexToHsv, hsvToHex, normalizeHex } from './color';
 import { blankName, nameTaken } from './nameRules';
 import { THUMB_SIZE, ThumbSizeSlider } from './PageControls';
 import { tableIcon } from './records';
@@ -306,13 +307,108 @@ function ThemeColorPicker({
           />
         ))}
       </div>
+      <ThemeColorSelector label={label} color={color} onChange={onChange} />
+    </div>
+  );
+}
+
+/** Saturation, brightness, hue, and hex, shown in the row so no extra swatch has to be clicked. */
+function ThemeColorSelector({ label, color, onChange }: { label: string; color: string; onChange: (color: string) => void }) {
+  const hsv = hexToHsv(color);
+  const hsvRef = useRef(hsv);
+  hsvRef.current = hsv;
+  const [hexDraft, setHexDraft] = useState(normalizeHex(color) ?? color);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const hueRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setHexDraft(normalizeHex(color) ?? color);
+  }, [color]);
+
+  const commitHsv = (next: { h: number; s: number; v: number }) => {
+    const hex = hsvToHex(next.h, next.s, next.v);
+    setHexDraft(hex);
+    onChange(hex);
+  };
+
+  const pickPanel = (clientX: number, clientY: number) => {
+    const rect = panelRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return;
+    const s = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const v = Math.min(1, Math.max(0, 1 - (clientY - rect.top) / rect.height));
+    commitHsv({ h: hsvRef.current.h, s, v });
+  };
+
+  const pickHue = (clientY: number) => {
+    const rect = hueRef.current?.getBoundingClientRect();
+    if (!rect || rect.height === 0) return;
+    const h = Math.min(360, Math.max(0, ((clientY - rect.top) / rect.height) * 360));
+    commitHsv({ h, s: hsvRef.current.s, v: hsvRef.current.v });
+  };
+
+  return (
+    <div className="flex items-center gap-2" data-theme-selector>
+      <div
+        ref={panelRef}
+        role="slider"
+        tabIndex={0}
+        aria-label={`${label} saturation and brightness`}
+        aria-valuetext={normalizeHex(color) ?? color}
+        title={`${label} saturation and brightness. Drag to change the color.`}
+        className="relative size-28 shrink-0 cursor-crosshair rounded-sm border border-line-strong"
+        style={{
+          background: `linear-gradient(to top, black, transparent), linear-gradient(to right, white, hsl(${hsv.h} 100% 50%))`,
+        }}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          pickPanel(event.clientX, event.clientY);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) pickPanel(event.clientX, event.clientY);
+        }}
+      >
+        <span
+          className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-fg"
+          style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%` }}
+        />
+      </div>
+      <div
+        ref={hueRef}
+        role="slider"
+        tabIndex={0}
+        aria-label={`${label} hue`}
+        aria-valuemin={0}
+        aria-valuemax={360}
+        aria-valuenow={Math.round(hsv.h)}
+        title={`${label} hue. Drag to change the hue.`}
+        className="relative h-28 w-3 shrink-0 cursor-pointer rounded-sm border border-line-strong"
+        style={{
+          background: 'linear-gradient(to bottom, hsl(0 100% 50%), hsl(60 100% 50%), hsl(120 100% 50%), hsl(180 100% 50%), hsl(240 100% 50%), hsl(300 100% 50%), hsl(360 100% 50%))',
+        }}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          pickHue(event.clientY);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) pickHue(event.clientY);
+        }}
+      >
+        <span
+          className="pointer-events-none absolute left-1/2 h-1 w-4 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-fg bg-surface-raised"
+          style={{ top: `${(hsv.h / 360) * 100}%` }}
+        />
+      </div>
       <input
-        type="color"
-        aria-label={`${label} color`}
-        title={`Pick any color for ${label}`}
-        value={color}
-        onChange={(event) => onChange(event.target.value)}
-        className="size-6 cursor-pointer rounded-sm bg-transparent"
+        className="w-24 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent"
+        style={{ height: 'var(--sgp-row-compact)' }}
+        value={hexDraft}
+        aria-label={`${label} hex color`}
+        title={`${label} color as a hex value`}
+        onChange={(event) => {
+          const next = event.target.value;
+          setHexDraft(next);
+          const hex = normalizeHex(next);
+          if (hex) onChange(hex);
+        }}
       />
     </div>
   );
