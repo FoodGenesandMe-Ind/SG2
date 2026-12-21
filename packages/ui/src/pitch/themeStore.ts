@@ -169,6 +169,23 @@ export function createCustomTheme(startId: string, name: string): CustomTheme | 
   return theme;
 }
 
+/** Add a custom theme whose colors come from a starting palette. */
+export function createCustomThemeFromColors(name: string, colors: ThemeColors, mode: ThemeMode, startId: string): CustomTheme | null {
+  const trimmed = name.trim();
+  if (!trimmed || nameIsTaken(trimmed)) return null;
+  const theme: CustomTheme = {
+    id: `custom-${nextCustom++}`,
+    name: trimmed,
+    mode,
+    colors: { ...colors },
+    startId,
+  };
+  customThemes = [...customThemes, theme];
+  applySelectedId(theme.id);
+  emit();
+  return theme;
+}
+
 /** Copy a starting theme onto the Themes page and select it. Colors are edited there. */
 export function createCustomThemeCopy(startId: string): CustomTheme | null {
   const start = startTheme(startId);

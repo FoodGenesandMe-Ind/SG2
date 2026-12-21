@@ -710,7 +710,7 @@ export function SettingsPage({
                 type="button"
                 className={`mt-3 self-start text-sm text-accent hover:underline ${canChange ? '' : 'cursor-default opacity-40 no-underline'}`}
                 disabled={!canChange}
-                title={blocked ?? 'Start a custom theme from an existing theme'}
+                title={blocked ?? 'Start a custom theme from an existing theme or a palette'}
                 onClick={() => setCustomOpen(true)}
               >
                 + Custom theme
@@ -819,7 +819,7 @@ export function SettingsPage({
         </div>
         )}
       </div>
-      {customOpen ? <CustomThemeDialog onClose={() => setCustomOpen(false)} /> : null}
+      {customOpen ? <CustomThemeDialog currentMode={sessionTheme?.mode ?? currentMode} onClose={() => setCustomOpen(false)} /> : null}
     </div>
   );
 }

@@ -36,6 +36,16 @@ export function hsvToHex(h: number, s: number, v: number): string {
   return `#${channel(r)}${channel(g)}${channel(b)}`;
 }
 
+/** Mix two colors. `amount` is the share of the second color, from 0 to 1. */
+export function mixHex(from: string, to: string, amount: number): string {
+  const a = normalizeHex(from) ?? '#000000';
+  const b = normalizeHex(to) ?? '#000000';
+  const t = Math.min(1, Math.max(0, amount));
+  const channel = (hex: string, index: number) => parseInt(hex.slice(index, index + 2), 16);
+  const mix = (index: number) => Math.round(channel(a, index) * (1 - t) + channel(b, index) * t).toString(16).padStart(2, '0');
+  return `#${mix(1)}${mix(3)}${mix(5)}`;
+}
+
 /** Picks dark or light text for any client-chosen background color (WCAG relative luminance). */
 export function readableTextOn(hex: string): string {
   const value = hex.replace('#', '');
