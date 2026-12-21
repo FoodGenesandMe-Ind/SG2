@@ -410,6 +410,7 @@ export function Specimen({
   const [fieldsMode, setFieldsMode] = useState<'fields' | 'view'>('view');
   const [fieldsSection, setFieldsSection] = useState<'fields' | 'formats' | 'group' | 'data' | 'summary'>(initialFieldsSection);
   const [settingsTable, setSettingsTable] = useState(tables[0]?.api_name ?? 'Shot');
+  const settingsDatabaseLeave = useRef<((then: () => void) => void) | null>(null);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [createRecordOpen, setCreateRecordOpen] = useState(false);
   const [createdRecord, setCreatedRecord] = useState<{ id: string; ids?: string[]; n: number } | null>(null);
@@ -1017,9 +1018,16 @@ export function Specimen({
   const activePageId = detail?.kind === 'issue' ? 'pg-issues' : pageId;
   const openPage = (id: string) => {
     if (id !== HOME_PAGE_ID && id !== PERMISSIONS_PAGE_ID && id !== RECYCLE_BIN_PAGE_ID && id !== SETTINGS_PAGE_ID && !dashboardPage(id) && !tablePage(id)) return;
-    setPageId(id);
-    setQuickFilter(emptyQuickFilter());
-    closeDetail();
+    const go = () => {
+      setPageId(id);
+      setQuickFilter(emptyQuickFilter());
+      closeDetail();
+    };
+    if (pageId === SETTINGS_PAGE_ID && id !== SETTINGS_PAGE_ID) {
+      (settingsDatabaseLeave.current ?? ((then) => then()))(go);
+      return;
+    }
+    go();
   };
   const homeContent = (
     <PersonDetail
@@ -1535,6 +1543,7 @@ export function Specimen({
                             canChange={permissionsFor(viewerId).manages_schema}
                             currentMode={shownMode}
                             onThemeSaved={(name, undo) => offerUndo(`undo: save on ${name}`, undo)}
+                            databaseLeaveRef={settingsDatabaseLeave}
                             database={
                               <SettingsDatabase
                                 table={settingsTable}
@@ -1548,6 +1557,9 @@ export function Specimen({
                                     .map((record) => ({ ...record, ...recordPatches[code]?.[record.id] }))
                                 }
                                 onSelect={setSettingsTable}
+                                onLeaveGuard={(guard) => {
+                                  settingsDatabaseLeave.current = guard;
+                                }}
                                 onTableLabel={(code, label) => setTableLabels((all) => ({ ...all, [code]: label }))}
                                 onSave={(code, fields) => {
                                   const config = resolveTableConfig(code, null);
@@ -2205,6 +2217,7 @@ function SettingsDatabase({
   onSelect,
   onTableLabel,
   onSave,
+  onLeaveGuard,
 }: {
   table: string;
   tableLabels: Record<string, string>;
@@ -2215,6 +2228,7 @@ function SettingsDatabase({
   onSelect: (table: string) => void;
   onTableLabel: (table: string, label: string) => void;
   onSave: (table: string, fields: DraftField[]) => void;
+  onLeaveGuard?: (guard: ((then: () => void) => void) | null) => void;
 }) {
   const label = tableLabels[table] ?? tables.find((item) => item.api_name === table)?.label ?? table;
   const shown = fields.filter((field) => !field.hidden && field.api_name !== 'locked').map((field) => field.api_name);
@@ -2279,6 +2293,7 @@ function SettingsDatabase({
       takenTableNames={schemaTables.filter((item) => item.api_name !== table).map((item) => item.label)}
       schemaTables={schemaTables}
       onSchemaTable={onSelect}
+      onLeaveGuard={onLeaveGuard}
       onSave={(_shown, next, views) => {
         if (views?.queryTableLabel) onTableLabel(table, views.queryTableLabel);
         onSave(table, next);

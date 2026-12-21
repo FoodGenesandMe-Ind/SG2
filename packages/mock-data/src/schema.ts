@@ -344,7 +344,7 @@ const catalog: TableDef[] = [
     ],
     fields: [
       { api_name: 'project', label: 'Project', type: 'link', linkTo: ['Project'], system: true },
-      { api_name: 'code', label: 'Asset code', type: 'text', system: true },
+      { api_name: 'code', label: 'Asset code', type: 'text' },
       { api_name: 'name', label: 'Asset name', type: 'text', system: true },
       { api_name: 'type', label: 'Type', type: 'list', options: assetTypeOptions, validValues: codesOf(assetTypeOptions), listIcons: true },
       { api_name: 'status', label: 'Status', type: 'status', system: true, validValues: workflowStatuses },

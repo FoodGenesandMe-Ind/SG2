@@ -1,5 +1,5 @@
 import { tables } from '@sgp/mock-data';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { CustomThemeDialog } from './CustomThemeDialog';
 import { Icon } from './Icon';
 import {
@@ -418,6 +418,7 @@ export function SettingsPage({
   currentMode = 'dark',
   onThemeSaved,
   database,
+  databaseLeaveRef,
 }: {
   tableLabels?: Record<string, string>;
   /** Off when the viewer can open Settings but cannot change Company settings. */
@@ -428,6 +429,8 @@ export function SettingsPage({
   onThemeSaved?: (name: string, undo: () => void) => void;
   /** Page > Configure > Database, with every table and no Query. */
   database?: ReactNode;
+  /** Leave guard from Settings > Database: asks before leaving with unsaved changes. */
+  databaseLeaveRef?: MutableRefObject<((then: () => void) => void) | null>;
 }) {
   const excluded = useExcludedSearchTables();
   const allowStatuses = useProjectsMayCustomizeStatuses();
@@ -446,6 +449,12 @@ export function SettingsPage({
   const listed = [...tables]
     .map((table) => ({ api_name: table.api_name, label: tableLabels?.[table.api_name] ?? table.label }))
     .sort((a, b) => a.label.localeCompare(b.label) || a.api_name.localeCompare(b.api_name));
+  const selectTab = (next: 'search' | 'projects' | 'themes' | 'database') => {
+    if (next === tab) return;
+    const go = () => setTab(next);
+    if (tab === 'database') (databaseLeaveRef?.current ?? ((then) => then()))(go);
+    else go();
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-raised text-fg" role="region" aria-label="Settings">
@@ -458,7 +467,7 @@ export function SettingsPage({
             className={fileTab(tab === 'search')}
             style={TAB_HEIGHT}
             title={`Global Search${tab === 'search' ? ' (open)' : ''}: which tables Global Search includes`}
-            onClick={() => setTab('search')}
+            onClick={() => selectTab('search')}
           >
             <Icon name="search" size={14} className={tab === 'search' ? 'text-accent' : 'text-fg-subtle'} />
             Global Search
@@ -470,7 +479,7 @@ export function SettingsPage({
             className={fileTab(tab === 'projects')}
             style={TAB_HEIGHT}
             title={`Projects${tab === 'projects' ? ' (open)' : ''}: whether projects may customize their own system Status fields and Detail Pages`}
-            onClick={() => setTab('projects')}
+            onClick={() => selectTab('projects')}
           >
             <Icon name={tableIcon('Project')} size={14} className={tab === 'projects' ? 'text-accent' : 'text-fg-subtle'} />
             Projects
@@ -482,7 +491,7 @@ export function SettingsPage({
             className={fileTab(tab === 'themes')}
             style={TAB_HEIGHT}
             title={`Themes${tab === 'themes' ? ' (open)' : ''}: preset and custom color themes`}
-            onClick={() => setTab('themes')}
+            onClick={() => selectTab('themes')}
           >
             <Icon name="palette" size={14} className={tab === 'themes' ? 'text-accent' : 'text-fg-subtle'} />
             Themes
@@ -494,7 +503,7 @@ export function SettingsPage({
             className={fileTab(tab === 'database')}
             style={TAB_HEIGHT}
             title={`Database${tab === 'database' ? ' (open)' : ''}: field configuration for every table`}
-            onClick={() => setTab('database')}
+            onClick={() => selectTab('database')}
           >
             <Icon name="database" size={14} className={tab === 'database' ? 'text-accent' : 'text-fg-subtle'} />
             Database

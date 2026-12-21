@@ -15,6 +15,7 @@ import {
   type TableView,
 } from '@sgp/mock-data';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { FlipList } from './FlipList';
 import { FieldRow, PlaceList, type ListPlace, type Placement } from './fieldRows';
 import { RulesBoard } from './FieldFormats';
@@ -222,6 +223,7 @@ export function ManageFieldsDialog({
   databaseOnly = false,
   schemaTables,
   onSchemaTable,
+  onLeaveGuard,
 }: {
   tableLabel: string;
   fields: EffectiveField[];
@@ -309,6 +311,11 @@ export function ManageFieldsDialog({
   /** Settings > Database: the first pane lists these tables, and the query stays hidden. */
   schemaTables?: Array<{ api_name: string; label: string }>;
   onSchemaTable?: (table: string) => void;
+  /**
+   * Registers a leave guard so a parent (Settings tabs, left nav) can ask before navigating away
+   * with unsaved changes. Pass null on unmount.
+   */
+  onLeaveGuard?: (guard: ((then: () => void) => void) | null) => void;
 }) {
   const [draftFields, setDraftFields] = useState<EffectiveField[]>(() => fields.map((field) => ({ ...field })));
   const [draftTaskFields, setDraftTaskFields] = useState<EffectiveField[]>(() => taskFields.map((field) => ({ ...field })));
@@ -449,6 +456,18 @@ export function ManageFieldsDialog({
     JSON.stringify(draftRoles) !== JSON.stringify(savedRoles) ||
     pageName !== saved.pageName ||
     (!!views && !!saved.views && sortedKey(views) !== sortedKey(saved.views));
+  const dirtyLeaveLabel = databaseOnly ? tableLabel : pageName || tableLabel;
+  const dirtyLeaveChanges = [
+    databaseOnly
+      ? 'Unsaved changes. Save changes the table for everyone.'
+      : mode === 'view'
+        ? 'Unsaved changes. Save keeps them on this page; field configuration in Database also changes the table for everyone.'
+        : 'Unsaved changes. A formula, a status list, or a uniqueness rule changes the table for everyone.',
+  ];
+  /** A field form with changes not yet updated; leaving it asks whether to keep them. */
+  const pendingEdit = useRef<PendingEdit | null>(null);
+  const [leaveAsk, setLeaveAsk] = useState<{ edit: PendingEdit; then: () => void } | null>(null);
+  const replaying = useRef(false);
   const save = () => {
     const nextViews = views ? { ...views, pageName } : views;
     onSave(visible, draftFields, nextViews);
@@ -469,6 +488,18 @@ export function ManageFieldsDialog({
     setSaved({ fields: stored, shown: visible, views: nextViews, pageName });
     setViews(nextViews);
   };
+  /** Puts drafts back to what was last saved. */
+  const revert = () => {
+    setDraftFields(saved.fields.map((field) => ({ ...field })));
+    setDraftTaskFields(savedTaskFields.map((field) => ({ ...field })));
+    setVisible([...saved.shown]);
+    setViews(saved.views ? structuredClone(saved.views) : undefined);
+    setPageName(saved.pageName);
+    setNameDraft(saved.pageName);
+    setNaming(false);
+    setDraftRoles(structuredClone(savedRoles));
+    pendingEdit.current = null;
+  };
   /** Writes page fields straight through, as if saved; the dialog's other unsaved changes stay pending. */
   const persistFields = (nextFields: EffectiveField[], nextShown = saved.shown, nextViews = saved.views) => {
     onSave(nextShown, nextFields, nextViews);
@@ -478,15 +509,33 @@ export function ManageFieldsDialog({
     onSaveTaskFields?.(next);
     setSavedTaskFields(next);
   };
-  /** A field form with changes not yet updated; leaving it asks whether to keep them. */
-  const pendingEdit = useRef<PendingEdit | null>(null);
-  const [leaveAsk, setLeaveAsk] = useState<{ edit: PendingEdit; then: () => void } | null>(null);
-  const replaying = useRef(false);
   const leave = (then: () => void) => {
     const edit = pendingEdit.current;
-    if (edit) setLeaveAsk({ edit, then });
-    else then();
+    if (edit) {
+      setLeaveAsk({ edit, then });
+      return;
+    }
+    if (dirty) {
+      setLeaveAsk({
+        edit: {
+          label: dirtyLeaveLabel,
+          changes: dirtyLeaveChanges,
+          keep: save,
+          discard: revert,
+        },
+        then,
+      });
+      return;
+    }
+    then();
   };
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  useEffect(() => {
+    if (!onLeaveGuard) return;
+    onLeaveGuard((then) => leaveRef.current(then));
+    return () => onLeaveGuard(null);
+  }, [onLeaveGuard]);
   const requestClose = () => leave(onClose);
   /** Clicking a control outside the open field (another field, a tab, Save, Close) leaves it. */
   const guardLeave = (event: ReactMouseEvent) => {
@@ -507,13 +556,15 @@ export function ManageFieldsDialog({
   };
   const answerLeave = (keep: boolean) => {
     if (!leaveAsk) return;
-    if (keep) leaveAsk.edit.keep();
-    else leaveAsk.edit.discard();
+    const { edit, then } = leaveAsk;
     pendingEdit.current = null;
     setLeaveAsk(null);
-    // After the kept change renders, so what follows (Save, another field) sees it.
-    const { then } = leaveAsk;
-    setTimeout(then, 0);
+    // Apply keep/discard before asking again, so a kept field form can still hit the Save warning.
+    flushSync(() => {
+      if (keep) edit.keep();
+      else edit.discard();
+    });
+    leaveRef.current(then);
   };
   const trackPending = (edit: PendingEdit | null) => {
     pendingEdit.current = edit;
@@ -1978,7 +2029,7 @@ export function ManageFieldsDialog({
               ))}
             </div>
           )}
-          <button className="text-fg-subtle hover:text-fg" aria-label="Close" title="Close without saving the unsaved changes" onClick={onClose}>
+          <button className="text-fg-subtle hover:text-fg" aria-label="Close" title="Close. Unsaved changes ask whether to keep them." onClick={requestClose}>
             <Icon name="x" />
           </button>
         </header>
@@ -2150,14 +2201,30 @@ export function ManageFieldsDialog({
                   : 'Unsaved changes. A formula, a status list, or a uniqueness rule changes the table for everyone.'}
           </span>
           {embedded ? null : (
-          <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onClose}>
+          <button
+            className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
+            style={height}
+            title="Close. Unsaved changes ask whether to keep them."
+            onClick={requestClose}
+          >
             Close
           </button>
           )}
           <button
+            type="button"
+            className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover disabled:cursor-default disabled:opacity-40"
+            style={height}
+            disabled={!dirty}
+            title={dirty ? 'Put this back to what was last saved.' : 'No unsaved changes.'}
+            onClick={revert}
+          >
+            Revert to Saved
+          </button>
+          <button
             className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${dirty ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
             style={height}
             disabled={!dirty}
+            title={dirty ? 'Save these changes.' : 'Change something first.'}
             onClick={save}
           >
             Save
@@ -2198,7 +2265,7 @@ function LeaveFieldAsk({ edit, onAnswer, onStay }: { edit: PendingEdit; onAnswer
             type="button"
             className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
             style={height}
-            title={`Drop these changes; ${edit.label} stays as it was`}
+            title={`Drop these changes. ${edit.label} stays as it was.`}
             onClick={() => onAnswer(false)}
           >
             No
@@ -2207,7 +2274,7 @@ function LeaveFieldAsk({ edit, onAnswer, onStay }: { edit: PendingEdit; onAnswer
             type="button"
             className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
             style={height}
-            title={`Update ${edit.label} with these changes`}
+            title={`Keep the changes to ${edit.label}.`}
             autoFocus
             onClick={() => onAnswer(true)}
           >

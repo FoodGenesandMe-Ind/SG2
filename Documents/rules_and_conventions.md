@@ -20,7 +20,7 @@ Three layers, always:
 
 `api_name` **is the shared catalog key** on both `TableDef` and `FieldDef`. Do not use field `code` or table `table_name` for that key. Relabeling changes `label` only.
 
-`code` remains only where it means something else: `ListValue.code` (private status/list short id), and ordinary record fields whose `api_name` is `code` (Project code, Asset code). Project code is a user-created example field, not a system field.
+`code` remains only where it means something else: `ListValue.code` (private status/list short id), and ordinary record fields whose `api_name` is `code` (Project code, Asset code). Project code and Asset code are user-created example fields, not system fields.
 
 Rules already in force:
 
@@ -80,7 +80,7 @@ Rules already in force:
 | **Unarchive**                                   | Restore (for a project)                            | Bring an archived project back from Archived. Works on the project, not on its pages or records.                                                             |
 | **Delete**                                      | retire                                             | Send a record to Recycle bin.                                                                                                                                |
 | **Configure > Database**                        | Configure > Data                                   | Schema configuration tab.                                                                                                                                    |
-| **name**                                        | `body` / `description` as the record name field    | The field that holds the record’s name is `name` (including Note and Event). Project code and Asset code stay as ordinary fields whose `api_name` is `code`. Project code is a user-created example, not system. |
+| **name**                                        | `body` / `description` as the record name field    | The field that holds the record’s name is `name` (including Note and Event). Project code and Asset code stay as ordinary fields whose `api_name` is `code`. Both are user-created examples, not system. |
 | **api_name**                                    | field `code`, table `table_name`                   | Shared schema key on `TableDef` and `FieldDef`.                                                                                                              |
 | **ListValue.code** on records                   | storing the long name on records                   | Private short id for Status and List values (`ip`, `wtg`, …). UI shows names; API accepts long and short.                                                    |
 
