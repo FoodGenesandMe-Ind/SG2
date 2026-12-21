@@ -1,4 +1,4 @@
-import { hexToHsv, hsvToHex, mixHex } from './color';
+import { hexToHsv, hsvToHex } from './color';
 import type { ThemeColors, ThemeMode } from './themeCatalog';
 
 export const PALETTE_KINDS = [
@@ -14,8 +14,20 @@ function wrapHue(hue: number): number {
   return ((hue % 360) + 360) % 360;
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 function shade(hue: number, saturation: number, value: number): string {
-  return hsvToHex(wrapHue(hue), Math.min(1, Math.max(0, saturation)), Math.min(1, Math.max(0, value)));
+  return hsvToHex(wrapHue(hue), clamp(saturation, 0, 1), clamp(value, 0, 1));
+}
+
+/** Hues that belong to this harmony, starting with the picked color. */
+function harmonyHues(kind: PaletteKind, hue: number): number[] {
+  if (kind === 'complementary') return [hue, hue + 180];
+  if (kind === 'triadic') return [hue, hue + 120, hue + 240];
+  if (kind === 'analogous') return [hue - 30, hue, hue + 30, hue + 60];
+  return [hue, hue, hue, hue];
 }
 
 /** Colors shown on the harmony bar, derived from the color picked in the dialog. */
@@ -34,31 +46,51 @@ export function harmonyColors(kind: PaletteKind, seed: string): string[] {
   return [-30, 0, 30, 60].map((offset) => shade(h + offset, sat, Math.max(v, 0.45)));
 }
 
-/** Keep the accent readable on the current light or dark surfaces. */
-function usableAccent(seed: string, mode: ThemeMode): string {
-  const { h, s, v } = hexToHsv(seed);
-  if (mode === 'dark' && v < 0.48) return shade(h, Math.max(s, 0.38), 0.64);
-  if (mode === 'light' && (v > 0.72 || s < 0.18)) return shade(h, Math.max(s, 0.42), Math.min(v, 0.5));
-  return seed;
-}
-
 /**
- * Build a theme from a harmony. Surfaces and text stay with the theme showing now.
- * The accent follows the picked color. A second harmony color tints the selected row.
+ * Build every theme swatch from the picked color and the harmony.
+ * Dark and light keep the current mode's contrast: dark surfaces with light text, or the reverse.
+ * Monochromatic keeps one hue. The other harmonies place their extra hues on selected, hover, and accent roles.
  */
-export function themeFromPalette(base: ThemeColors, mode: ThemeMode, kind: PaletteKind, seed: string): ThemeColors {
-  const bar = harmonyColors(kind, seed);
-  const accent = usableAccent(seed, mode);
-  const second = bar[1] ?? accent;
-  const accentHover = mode === 'dark' ? mixHex(accent, '#ffffff', 0.18) : mixHex(accent, '#000000', 0.16);
-  const accentSubtle = mixHex(base.bg, accent, mode === 'dark' ? 0.28 : 0.18);
-  const selected = mixHex(base.bg, second, mode === 'dark' ? 0.32 : 0.2);
+export function themeFromPalette(mode: ThemeMode, kind: PaletteKind, seed: string): ThemeColors {
+  const picked = hexToHsv(seed);
+  const hues = harmonyHues(kind, picked.h);
+  const main = hues[kind === 'analogous' ? 1 : 0] ?? picked.h;
+  const second = hues[kind === 'analogous' ? 2 : 1] ?? main;
+  const third = hues[kind === 'triadic' ? 2 : kind === 'analogous' ? 3 : 0] ?? main;
+  const chroma = picked.s < 0.08 ? picked.s : Math.max(picked.s, 0.42);
+  const dark = mode === 'dark';
+
+  const surfaceSat = chroma * (dark ? 0.55 : 0.28);
+  const textSat = chroma * (dark ? 0.16 : 0.38);
+  const accentValue = dark ? Math.max(picked.v, 0.58) : Math.min(Math.max(picked.v, 0.42), 0.62);
+  const accentSat = picked.s < 0.08 ? picked.s : Math.max(picked.s, 0.5);
+
+  const bg = shade(main, surfaceSat, dark ? 0.14 : 0.94);
+  const surface = shade(main, surfaceSat * 0.92, dark ? 0.18 : 0.98);
+  const text = shade(main, textSat, dark ? 0.93 : 0.16);
+  const accent = shade(main, accentSat, accentValue);
+
   return {
-    ...base,
+    bg,
+    surface,
+    surfaceRaised: shade(main, surfaceSat * 0.85, dark ? 0.23 : 1),
+    surfaceSunken: shade(main, surfaceSat * 1.05, dark ? 0.1 : 0.9),
+    border: shade(main, surfaceSat * 0.8, dark ? 0.3 : 0.82),
+    borderStrong: shade(main, surfaceSat * 0.75, dark ? 0.4 : 0.72),
+    text,
+    textMuted: shade(main, textSat * 1.15, dark ? 0.72 : 0.38),
+    textSubtle: shade(main, textSat * 1.2, dark ? 0.52 : 0.52),
+    textInverse: shade(main, surfaceSat, dark ? 0.12 : 0.98),
+    chrome: shade(main, surfaceSat * 1.05, dark ? 0.11 : 0.9),
+    chromeText: text,
+    chromeMuted: shade(main, textSat * 1.1, dark ? 0.64 : 0.42),
+    nav: shade(main, surfaceSat * 0.95, dark ? 0.16 : 0.92),
+    navActive: shade(second, chroma * 0.62, dark ? 0.3 : 0.84),
+    rowAlt: shade(main, surfaceSat * 0.9, dark ? 0.19 : 0.96),
+    rowHover: shade(third, surfaceSat * 0.95, dark ? 0.25 : 0.9),
+    rowSelected: shade(second, chroma * 0.58, dark ? 0.32 : 0.86),
     accent,
-    accentHover,
-    accentSubtle,
-    rowSelected: selected,
-    navActive: selected,
+    accentHover: shade(main, accentSat, dark ? Math.min(1, accentValue + 0.12) : Math.max(0.28, accentValue - 0.1)),
+    accentSubtle: shade(second, chroma * 0.5, dark ? 0.28 : 0.88),
   };
 }

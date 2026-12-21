@@ -53,6 +53,7 @@ export function CustomThemeDialog({ currentMode, onClose }: { currentMode: Theme
   const pickStart = (id: string) => {
     setStartId(id);
     setPalette(null);
+    setPaletteOpen(false);
     if (!nameTouched && id) setName(themeCopyName(themeName(id)));
   };
 
@@ -65,7 +66,7 @@ export function CustomThemeDialog({ currentMode, onClose }: { currentMode: Theme
     if (blocked) return;
     if (palette) {
       const base = showingTheme(currentMode);
-      createCustomThemeFromColors(name, themeFromPalette(base.colors, currentMode, palette, seed), currentMode, base.id);
+      createCustomThemeFromColors(name, themeFromPalette(currentMode, palette, seed), currentMode, base.id);
     } else {
       createCustomTheme(startId, name);
     }
