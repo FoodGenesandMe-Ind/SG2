@@ -610,6 +610,16 @@ export function Specimen({
   for (const [key, fields] of Object.entries(customFieldsBy)) {
     extraByTable[key] = [...(extraByTable[key] ?? []), ...(fields ?? [])];
   }
+  for (const [key, patches] of Object.entries(fieldPatchesBy)) {
+    for (const [apiName, patch] of Object.entries(patches ?? {})) {
+      if (!patch?.linkTo) continue;
+      const base =
+        (resolveTableConfig(key, null)?.fields ?? []).find((field) => field.api_name === apiName) ??
+        (customFieldsBy[key] ?? []).find((field) => field.api_name === apiName);
+      if (!base) continue;
+      extraByTable[key] = [...(extraByTable[key] ?? []).filter((field) => field.api_name !== apiName), { ...base, ...patch }];
+    }
+  }
   // Field edits (status order, formulas) apply before sorting and grouping, so both follow them.
   const patchedFields = [
     ...recordsEdited.fields.filter((field) => !field.reverseOf).map((field) => withProjectValues({ ...field, ...fieldPatches[field.api_name] }, statusProjectId)),

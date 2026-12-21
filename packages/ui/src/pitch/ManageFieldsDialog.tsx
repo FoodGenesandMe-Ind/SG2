@@ -3572,7 +3572,12 @@ function FieldConfig({
         />
       )}
       {canChangeLinkTables(field) && (
-        <LinkTables field={field} canManage={canManage} onChange={(linkTo, linkToAll) => onPatch({ linkTo, linkToAll })} />
+        <LinkTables
+          field={field}
+          canManage={canManage}
+          canAdd={ownerTable === 'Task' && field.api_name === 'link'}
+          onChange={(linkTo, linkToAll) => onPatch({ linkTo, linkToAll })}
+        />
       )}
       {field.type === 'query' && ownerTable && queryDraft && onQueryDraft && (
         canManage ? (
@@ -3643,15 +3648,27 @@ function FieldConfig({
  * Which of a link field's tables the company uses. Links already made to a table turned off stay; new links can go
  * only to the tables left on.
  */
-function LinkTables({ field, canManage, onChange }: { field: EffectiveField; canManage: boolean; onChange: (linkTo: string[], linkToAll: string[]) => void }) {
+function LinkTables({
+  field,
+  canManage,
+  canAdd = false,
+  onChange,
+}: {
+  field: EffectiveField;
+  canManage: boolean;
+  /** Task Link can also point at a table that was not in the shipped set. */
+  canAdd?: boolean;
+  onChange: (linkTo: string[], linkToAll: string[]) => void;
+}) {
   const all = field.linkToAll ?? field.linkTo ?? [];
   const on = field.linkTo ?? [];
   const locked = canManage ? undefined : 'Changing the tables this field links to needs permission to manage the schema';
+  const left = canAdd ? LINK_TARGETS.filter((table) => !all.includes(table.api_name)) : [];
   return (
     <fieldset className="flex flex-col gap-1 text-sm" disabled={!!locked}>
       <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Tables this field links to</legend>
       <p className="mb-1 text-sm text-fg-muted">
-        {field.label} can link to {tableOr(all)}. Turn off the ones this field should not use; links already made stay.
+        {field.label} can link to {tableOr(on)}. Turn off the ones this field should not use; links already made stay.
       </p>
       {all.map((code) => {
         const checked = on.includes(code);
@@ -3681,6 +3698,28 @@ function LinkTables({ field, canManage, onChange }: { field: EffectiveField; can
           </label>
         );
       })}
+      {canAdd && left.length > 0 ? (
+        <select
+          className={`${control} mt-1`}
+          style={height}
+          value=""
+          disabled={!!locked}
+          aria-label="Add a table the field links to"
+          title={locked ?? `Let ${field.label} also link to another table. It still holds one record.`}
+          onChange={(event) => {
+            const code = event.target.value;
+            if (!code || all.includes(code)) return;
+            onChange([...on, code], [...all, code]);
+          }}
+        >
+          <option value="">Add a table…</option>
+          {left.map((table) => (
+            <option key={table.api_name} value={table.api_name}>
+              {table.label}
+            </option>
+          ))}
+        </select>
+      ) : null}
     </fieldset>
   );
 }

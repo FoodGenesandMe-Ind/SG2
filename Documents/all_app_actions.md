@@ -494,7 +494,7 @@ Addressed notes live under Home → Notes (not a separate left-nav Inbox).
 | --- | --- | --- |
 | CRUD Issue | Table access | [Records](#records-crud) |
 | Reply public / internal note on thread | Create Note + link policy | `issues.reply` |
-| Set which of a link field's tables the company links to (Configure > Database, "Tables this field links to"; links already made stay) | Manage fields | `links.allowed_types.set` |
+| Set which of a link field's tables the company links to (Configure > Database, "Tables this field links to"; links already made stay). Task Link can also add a table, including one created later, with "Add a table…". | Manage fields | `links.allowed_types.set` |
 | Toggle thread order | Read | `issues.thread.set_order` |
 
 ---

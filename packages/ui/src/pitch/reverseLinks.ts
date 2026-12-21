@@ -42,6 +42,15 @@ function targetsOf(field: EffectiveField): string[] {
   return field.linkTo ?? [];
 }
 
+/** Shipped fields, with a later field of the same API name replacing the earlier one. */
+function mergedFields(table: string, projectId: string | null, extra: Record<string, EffectiveField[]>) {
+  const merged = new Map<string, EffectiveField>();
+  for (const field of [...(resolveTableConfig(table, projectId)?.fields ?? []), ...(extra[table] ?? [])]) {
+    merged.set(field.api_name, { ...merged.get(field.api_name), ...field });
+  }
+  return [...merged.values()];
+}
+
 function apiOf(field: EffectiveField) {
   return field.api_name ?? apiNameFromLabel(field);
 }
@@ -73,10 +82,7 @@ export function reverseFieldsFor(table: string, projectId: string | null, extra:
 }
 
 function deriveReverseFields(table: string, projectId: string | null, extra: Record<string, EffectiveField[]>): EffectiveField[] {
-  const own = [
-    ...(resolveTableConfig(table, projectId)?.fields ?? []),
-    ...(extra[table] ?? []),
-  ];
+  const own = mergedFields(table, projectId, extra);
   const takenLabels = new Set(own.map((field) => field.label));
   const takenCodes = new Set(own.filter((field) => !field.reverseOf).map((field) => field.api_name));
   const found: EffectiveField[] = [];
@@ -117,7 +123,7 @@ function deriveReverseFields(table: string, projectId: string | null, extra: Rec
   }
 
   for (const owner of tables) {
-    const fields = [...(resolveTableConfig(owner.api_name, projectId)?.fields ?? []), ...(extra[owner.api_name] ?? [])];
+    const fields = mergedFields(owner.api_name, projectId, extra);
     for (const field of fields) {
       if (!pointsAtRecords(field) || SHARED.has(field.api_name)) continue;
       if (!targetsOf(field).includes(table)) continue;

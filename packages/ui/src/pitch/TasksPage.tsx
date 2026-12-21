@@ -1,12 +1,11 @@
 import {
-  assets,
   flattenFilters,
   pages,
   projects,
-  shots,
   choiceLabel,
   choiceOf,
   choiceOptions,
+  tables,
   tasks,
   resolveTableConfig,
   type EffectiveField,
@@ -24,7 +23,7 @@ import { Gantt, type GanttColumn, type GanttLabelOption, type GanttLayout, type 
 import { Icon } from './Icon';
 import { Avatar, personName } from './people';
 import { relatedField, withRelatedValues } from './relatedFields';
-import type { AnyRecord } from './records';
+import { findRecord, recordName, type AnyRecord } from './records';
 import { EditableCell, RecordCell, RecordNameLink, useInlineEdit } from './TableGrid';
 import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { useRecordNav } from './recordNav';
@@ -42,9 +41,11 @@ export function getTasksPage() {
 }
 
 export function linkName(task: Task) {
-  return task.link_table === 'Shot'
-    ? shots.find((s) => s.id === task.link)?.name ?? task.link
-    : assets.find((a) => a.id === task.link)?.code ?? task.link;
+  const found = findRecord(
+    tables.filter((table) => table.linkable !== false).map((table) => table.api_name),
+    task.link,
+  );
+  return found ? recordName(found.table, found.record) : task.link;
 }
 
 export function openTodos(task: Task) {
