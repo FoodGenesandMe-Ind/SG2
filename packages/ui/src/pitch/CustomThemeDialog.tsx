@@ -13,6 +13,7 @@ import {
   themeNames,
   useCustomThemes,
 } from './themeStore';
+import { ThemeColorSelector } from './ThemeColorPicker';
 
 const height = { height: 'var(--sgp-row-compact)' };
 const control =
@@ -82,7 +83,7 @@ export function CustomThemeDialog({ currentMode, onClose }: { currentMode: Theme
       <div
         role="dialog"
         aria-label="Custom theme"
-        className="flex max-h-[90vh] w-full max-w-xl flex-col gap-3 overflow-hidden rounded-lg border border-line-strong bg-surface-raised p-4 text-fg shadow-lg"
+        className={`flex max-h-[90vh] w-full flex-col gap-3 overflow-hidden rounded-lg border border-line-strong bg-surface-raised p-4 text-fg shadow-lg ${paletteOpen ? 'max-w-[54rem]' : 'max-w-xl'}`}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -190,18 +191,11 @@ function PaletteStart({
   onPick: (kind: PaletteKind) => void;
 }) {
   return (
-    <div className="flex flex-col gap-3" data-palette-start>
-      <label className="flex items-center gap-1 text-xs text-fg-subtle" title="Pick any other color">
-        Other
-        <input
-          type="color"
-          aria-label="Other color"
-          value={seed || '#6f7378'}
-          onChange={(event) => onSeed(event.target.value)}
-          className="size-6 cursor-pointer rounded-sm bg-transparent"
-        />
-      </label>
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Starting palettes">
+    <div className="flex items-start gap-4" data-palette-start>
+      <div className="shrink-0">
+        <ThemeColorSelector label="Starting palette" color={seed} onChange={onSeed} />
+      </div>
+      <div className="grid min-w-0 flex-1 grid-cols-2 gap-2" role="radiogroup" aria-label="Starting palettes">
         {PALETTE_KINDS.map((kind) => {
           const colors = harmonyColors(kind.id, seed);
           const on = selected === kind.id;

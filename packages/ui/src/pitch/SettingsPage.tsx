@@ -10,7 +10,8 @@ import {
 } from './companySettingsStore';
 import { setTableInGlobalSearch, useExcludedSearchTables } from './globalSearchStore';
 import { blankName, nameTaken } from './nameRules';
-import { THUMB_SIZE, ThumbSizeSlider } from './PageControls';
+import { ThumbSizeSlider } from './PageControls';
+import { ThemeColorSelector } from './ThemeColorPicker';
 import { tableIcon } from './records';
 import { THEME_COLORS, THEME_FAMILIES, themeSwatches, type ThemeColorKey, type ThemeColors, type ThemeMode } from './themeCatalog';
 import {
@@ -48,25 +49,62 @@ const DETAIL_TOGGLE = 'Allow Projects to customize their own Detail Pages.';
 
 /** 25% smaller than the previous default, on the same step the Thumbnail size slider uses. */
 const SWATCH_SIZE_DEFAULT = 72;
+/** Equal travel left and right from the starting size. */
+const SWATCH_SIZE_MIN = 24;
+const SWATCH_SIZE_MAX = 120;
+const SWATCH_SIZE_STEP = 8;
 /** Wide enough for the longest swatch label, and never narrower than the swatch. */
 const SWATCH_LABEL_WIDTH = 144;
 
-const SWATCH_MOTION_MS = 200;
+const SWATCH_MOTION_MS = 280;
+const SWATCH_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function flySwatch(node: HTMLElement, from: DOMRect, to: DOMRect) {
-  const dx = from.left - to.left;
-  const dy = from.top - to.top;
-  return node.animate(
+function motionDuration() {
+  return prefersReducedMotion() ? 0 : SWATCH_MOTION_MS;
+}
+
+function holdMover(mover: HTMLElement, rect: DOMRect) {
+  mover.style.position = 'fixed';
+  mover.style.left = `${rect.left}px`;
+  mover.style.top = `${rect.top}px`;
+  mover.style.width = `${rect.width}px`;
+  mover.style.zIndex = '40';
+  mover.style.margin = '0';
+}
+
+function releaseMover(mover: HTMLElement) {
+  mover.style.position = '';
+  mover.style.left = '';
+  mover.style.top = '';
+  mover.style.width = '';
+  mover.style.zIndex = '';
+  mover.style.margin = '';
+}
+
+function flyMover(mover: HTMLElement, from: DOMRect, to: DOMRect, motions: Animation[]) {
+  holdMover(mover, from);
+  const motion = mover.animate(
     [
-      { transform: `translate(${dx}px, ${dy}px)`, transformOrigin: 'top left' },
-      { transform: 'none', transformOrigin: 'top left' },
+      { left: `${from.left}px`, top: `${from.top}px` },
+      { left: `${to.left}px`, top: `${to.top}px` },
     ],
-    { duration: prefersReducedMotion() ? 0 : SWATCH_MOTION_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
-  ).finished;
+    { duration: motionDuration(), easing: SWATCH_EASE, fill: 'forwards' },
+  );
+  motions.push(motion);
+  return motion.finished
+    .catch(() => undefined)
+    .finally(() => {
+      holdMover(mover, to);
+      motion.cancel();
+    });
+}
+
+function rowGap(grid: HTMLElement | null) {
+  return grid ? parseFloat(getComputedStyle(grid).rowGap) || 0 : 0;
 }
 
 function ThemeSwatches({
@@ -91,86 +129,152 @@ function ThemeSwatches({
   const slotRefs = useRef<Partial<Record<ThemeColorKey, HTMLLIElement | null>>>({});
   const editRef = useRef<HTMLLIElement>(null);
   const moverRef = useRef<HTMLDivElement>(null);
+  const moverSlotRef = useRef<HTMLDivElement>(null);
+  const sourceRef = useRef<DOMRect | null>(null);
+  const motionRef = useRef<Animation[]>([]);
+  const motionId = useRef(0);
+  const closedKey = useRef<ThemeColorKey | null>(null);
   const [columns, setColumns] = useState(1);
   const [shownKey, setShownKey] = useState<ThemeColorKey | null>(null);
   const [phase, setPhase] = useState<'idle' | 'opening' | 'open' | 'closing'>('idle');
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  const measureColumns = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     const grid = gridRef.current;
     if (!grid) return;
     const measure = () => {
+      if (phaseRef.current === 'opening' || phaseRef.current === 'closing') return;
       const gap = 16;
       const next = Math.max(1, Math.floor((grid.clientWidth + gap) / (column + gap)));
       setColumns(next);
     };
+    measureColumns.current = measure;
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(grid);
     return () => observer.disconnect();
   }, [column]);
 
+  useEffect(() => {
+    if (phase === 'opening' || phase === 'closing') return;
+    measureColumns.current();
+  }, [phase]);
+
   useLayoutEffect(() => {
-    if (!openKey || shownKey === openKey) return;
+    if (!openKey) {
+      closedKey.current = null;
+      return;
+    }
+    if (closedKey.current === openKey || shownKey === openKey) return;
     if (shownKey) {
       setShownKey(null);
       setPhase('idle');
       return;
     }
-    const source = slotRefs.current[openKey]?.getBoundingClientRect();
+    if (!sourceRef.current) sourceRef.current = slotRefs.current[openKey]?.getBoundingClientRect() ?? null;
     setShownKey(openKey);
     setPhase('opening');
-    requestAnimationFrame(() => {
-      const row = editRef.current;
-      const mover = moverRef.current;
-      if (!row || !mover || !source) {
-        setPhase('open');
-        return;
-      }
-      const height = row.scrollHeight;
-      const rowMotion = row.animate(
-        [
-          { height: '0px', opacity: 0 },
-          { height: `${height}px`, opacity: 1 },
-        ],
-        { duration: prefersReducedMotion() ? 0 : SWATCH_MOTION_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
-      );
-      rowMotion.finished.finally(() => {
-        row.style.height = '';
-        row.style.opacity = '';
-      });
-      const dest = mover.getBoundingClientRect();
-      void flySwatch(mover, source, dest).finally(() => setPhase('open'));
-    });
   }, [openKey, shownKey]);
+
+  useLayoutEffect(() => {
+    if (phase !== 'opening' || !shownKey) return;
+    const row = editRef.current;
+    const mover = moverRef.current;
+    const slot = moverSlotRef.current;
+    const source = sourceRef.current;
+    if (!row || !mover || !slot || !source) {
+      setPhase('open');
+      return;
+    }
+    for (const motion of motionRef.current) motion.cancel();
+    motionRef.current = [];
+    const id = ++motionId.current;
+    row.style.height = '';
+    row.style.marginTop = '';
+    row.style.marginBottom = '';
+    const height = row.scrollHeight;
+    const dest = mover.getBoundingClientRect();
+    const gap = rowGap(gridRef.current);
+    const openIndex = THEME_COLORS.findIndex((item) => item.key === shownKey);
+    const last = Math.min(THEME_COLORS.length - 1, (Math.floor(Math.max(openIndex, 0) / columns) + 1) * columns - 1);
+    const below = last < THEME_COLORS.length - 1 ? gap : 0;
+    slot.style.minHeight = `${mover.offsetHeight}px`;
+    row.style.overflow = 'hidden';
+    row.style.height = '0px';
+    row.style.marginTop = `${-gap}px`;
+    row.style.marginBottom = `${-below}px`;
+    holdMover(mover, source);
+    const duration = motionDuration();
+    const rowMotion = row.animate(
+      [
+        { height: '0px', marginTop: `${-gap}px`, marginBottom: `${-below}px` },
+        { height: `${height}px`, marginTop: '0px', marginBottom: '0px' },
+      ],
+      { duration, easing: SWATCH_EASE, fill: 'forwards' },
+    );
+    motionRef.current.push(rowMotion);
+    void Promise.all([flyMover(mover, source, dest, motionRef.current), rowMotion.finished.catch(() => undefined)]).finally(() => {
+      if (id !== motionId.current) return;
+      rowMotion.cancel();
+      row.style.height = '';
+      row.style.marginTop = '';
+      row.style.marginBottom = '';
+      row.style.overflow = '';
+      releaseMover(mover);
+      slot.style.minHeight = '';
+      sourceRef.current = null;
+      setPhase('open');
+    });
+  }, [phase, shownKey]);
 
   const close = () => {
     if (!shownKey || phase === 'closing') return;
-    const source = moverRef.current?.getBoundingClientRect();
-    const dest = slotRefs.current[shownKey]?.getBoundingClientRect();
+    for (const motion of motionRef.current) motion.cancel();
+    motionRef.current = [];
+    const id = ++motionId.current;
     const row = editRef.current;
     const mover = moverRef.current;
+    const slot = moverSlotRef.current;
+    const from = mover?.getBoundingClientRect();
+    const to = slotRefs.current[shownKey]?.getBoundingClientRect();
     setPhase('closing');
     const finish = () => {
+      closedKey.current = shownKey;
       setShownKey(null);
       setPhase('idle');
       onClose?.();
     };
-    if (!source || !dest || !row || !mover) {
+    if (!from || !to || !row || !mover || !slot) {
       finish();
       return;
     }
     const height = row.getBoundingClientRect().height;
-    void flySwatch(mover, dest, source).finally(() => {
+    const gap = rowGap(gridRef.current);
+    const openIndex = THEME_COLORS.findIndex((item) => item.key === shownKey);
+    const last = Math.min(THEME_COLORS.length - 1, (Math.floor(Math.max(openIndex, 0) / columns) + 1) * columns - 1);
+    const below = last < THEME_COLORS.length - 1 ? gap : 0;
+    slot.style.minHeight = `${mover.offsetHeight}px`;
+    row.style.overflow = 'hidden';
+    void flyMover(mover, from, to, motionRef.current).finally(() => {
+      if (id !== motionId.current) return;
       const collapse = row.animate(
         [
-          { height: `${height}px`, opacity: 1 },
-          { height: '0px', opacity: 0 },
+          { height: `${height}px`, marginTop: '0px', marginBottom: '0px' },
+          { height: '0px', marginTop: `${-gap}px`, marginBottom: `${-below}px` },
         ],
-        { duration: prefersReducedMotion() ? 0 : SWATCH_MOTION_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+        { duration: motionDuration(), easing: SWATCH_EASE, fill: 'forwards' },
       );
-      void collapse.finished.finally(finish);
+      motionRef.current.push(collapse);
+      void collapse.finished.catch(() => undefined).finally(() => {
+        if (id !== motionId.current) return;
+        row.style.height = '0px';
+        row.style.marginTop = `${-gap}px`;
+        row.style.marginBottom = `${-below}px`;
+        collapse.cancel();
+        finish();
+      });
     });
   };
 
@@ -227,7 +331,10 @@ function ThemeSwatches({
                   title={title}
                   onClick={() => {
                     if (away) close();
-                    else onOpen(slot.key);
+                    else {
+                      sourceRef.current = slotRefs.current[slot.key]?.getBoundingClientRect() ?? null;
+                      onOpen(slot.key);
+                    }
                   }}
                 >
                   <span className={away ? 'invisible flex w-full flex-col items-center gap-2' : 'flex w-full flex-col items-center gap-2'}>{body}</span>
@@ -242,21 +349,23 @@ function ThemeSwatches({
               <li
                 ref={editRef}
                 className="list-none overflow-hidden"
-                style={{ gridColumn: '1 / -1', height: phase === 'opening' ? 0 : undefined }}
+                style={{ gridColumn: '1 / -1' }}
                 data-theme-edit-row
               >
                 <div className="flex items-center gap-4 py-2">
-                  <div ref={moverRef} className="flex shrink-0 flex-col items-center gap-2 text-center text-sm text-fg-muted" style={{ width: column }}>
-                    <button
-                      type="button"
-                      className="flex w-full flex-col items-center gap-2 rounded-sm bg-row-selected"
-                      aria-label={`${openSlot.label} color`}
-                      title={`${openSlot.label} is open. Pick a color, then click Done.`}
-                      onClick={close}
-                    >
-                      <span className="shrink-0 rounded-md border border-line-strong" style={{ width: size, height: size, background: colors[openSlot.key] }} aria-hidden />
-                      <span className="w-full">{openSlot.label}</span>
-                    </button>
+                  <div ref={moverSlotRef} className="shrink-0" style={{ width: column }}>
+                    <div ref={moverRef} className="flex shrink-0 flex-col items-center gap-2 text-center text-sm text-fg-muted" style={{ width: column }}>
+                      <button
+                        type="button"
+                        className="flex w-full flex-col items-center gap-2 rounded-sm bg-row-selected"
+                        aria-label={`${openSlot.label} color`}
+                        title={`${openSlot.label} is open. Pick a color, then click Done.`}
+                        onClick={close}
+                      >
+                        <span className="shrink-0 rounded-md border border-line-strong" style={{ width: size, height: size, background: colors[openSlot.key] }} aria-hidden />
+                        <span className="w-full">{openSlot.label}</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="min-w-0 flex-1">{picker}</div>
                   <button
@@ -277,7 +386,7 @@ function ThemeSwatches({
   );
 }
 
-/** Suggested theme colors, then the same Other color input as Add Status. The row stays open until Done. */
+/** Suggested theme colors, then the hue and saturation picker, already open on the current color. */
 function ThemeColorPicker({
   label,
   color,
@@ -305,17 +414,8 @@ function ThemeColorPicker({
             onClick={() => onChange(swatch)}
           />
         ))}
-        <label className="ml-1 flex items-center gap-1 text-xs text-fg-subtle" title="Pick any other color">
-          Other
-          <input
-            type="color"
-            aria-label="Other color"
-            value={color || '#6f7378'}
-            onChange={(event) => onChange(event.target.value)}
-            className="size-6 cursor-pointer rounded-sm bg-transparent"
-          />
-        </label>
       </div>
+      <ThemeColorSelector label={label} color={color} onChange={onChange} />
     </div>
   );
 }
@@ -351,10 +451,6 @@ export function SettingsPage({
   const [namingId, setNamingId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
   const [flash, setFlash] = useState<Record<string, number>>({});
-  useEffect(() => {
-    if (!picker) return;
-    document.querySelector('[data-theme-edit-row]')?.scrollIntoView({ block: 'nearest' });
-  }, [picker]);
   const blocked = canChange ? undefined : 'Changing Company settings needs permission to manage the schema.';
   const listed = [...tables]
     .map((table) => ({ api_name: table.api_name, label: tableLabels?.[table.api_name] ?? table.label }))
@@ -425,9 +521,9 @@ export function SettingsPage({
                   size={swatchSize}
                   onSize={setSwatchSize}
                   label="Swatch size"
-                  min={64}
-                  max={THUMB_SIZE.max}
-                  step={THUMB_SIZE.step}
+                  min={SWATCH_SIZE_MIN}
+                  max={SWATCH_SIZE_MAX}
+                  step={SWATCH_SIZE_STEP}
                 />
               </div>
               <ul className="flex flex-col gap-3" aria-label="Themes">
