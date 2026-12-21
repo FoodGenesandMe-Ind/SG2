@@ -26,7 +26,7 @@ import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode
 import { recordMatchesFilterGroups } from './filterMatch';
 import { relatedField, withRelatedValues } from './relatedFields';
 import { ColumnMenu } from './ColumnMenu';
-import { ManageFieldsDialog, type DraftField } from './ManageFieldsDialog';
+import { ManageFieldsDialog, type DraftField, type ViewFields } from './ManageFieldsDialog';
 import { resolveReplacement } from './StatusConfig';
 import { ConditionalFormatDialog } from './ConditionalFormatDialog';
 import { ComponentStrip } from './ComponentStrip';
@@ -35,8 +35,8 @@ import { GanttZoomSlider, type GanttLayout } from './Gantt';
 import { Icon } from './Icon';
 import { HOME_PAGE_ID, NAV_WIDTH_DEFAULT, NAV_WIDTH_MAX, NAV_WIDTH_MIN, NavTreeSpecimen, PERMISSIONS_PAGE_ID, RECYCLE_BIN_PAGE_ID, SETTINGS_PAGE_ID } from './NavTreeSpecimen';
 import { SettingsPage } from './SettingsPage';
-import { themeColorStyle } from './themeCatalog';
-import { useSessionTheme } from './themeStore';
+import { themeColorStyle, type ThemeMode } from './themeCatalog';
+import { setThemeMode, useSessionTheme } from './themeStore';
 import { tableInGlobalSearch, useExcludedSearchTables } from './globalSearchStore';
 import { RecycleBinPage } from './RecycleBin';
 import { getRemovedByTable, recycleProjects, recycleRecords, restoreRecycled, useRecycled } from './recycleStore';
@@ -137,14 +137,22 @@ function TopBar({
   find,
   onOpen,
   undo,
+  mode,
+  onToggleMode,
 }: {
   viewerId: string;
   find: (query: string) => SearchHit[];
   onOpen: (table: string, id: string) => void;
   undo?: { label: string; onUndo: () => void; onDismiss: () => void };
+  mode: ThemeMode;
+  onToggleMode: () => void;
 }) {
   const viewer = people.find((p) => p.id === viewerId);
   const initials = (viewer?.name ?? '?').split(' ').map((w) => w[0]).join('').slice(0, 2);
+  const dark = mode === 'dark';
+  const modeTitle = dark
+    ? 'Dark theme is on. Click to switch to the light theme.'
+    : 'Light theme is on. Click to switch to the dark theme.';
   return (
     <header className="relative flex h-10 shrink-0 items-center gap-4 bg-chrome px-3 text-chrome-fg">
       {undo && <UndoNotice label={undo.label} onUndo={undo.onUndo} onDismiss={undo.onDismiss} />}
@@ -156,9 +164,21 @@ function TopBar({
         <GlobalSearch find={find} onOpen={onOpen} />
       </span>
       <span className="flex items-center gap-3 text-chrome-muted">
-        <Icon name="sparkles" size={16} />
-        <Icon name="inbox" size={16} />
-        <Icon name="bell" size={16} />
+        <button
+          type="button"
+          className="flex items-center justify-center rounded-sm hover:text-chrome-fg"
+          aria-label={dark ? 'Switch to the light theme' : 'Switch to the dark theme'}
+          title={modeTitle}
+          onClick={onToggleMode}
+        >
+          <Icon name={dark ? 'sun' : 'moon'} size={16} />
+        </button>
+        <span title="Inbox" className="flex">
+          <Icon name="inbox" size={16} />
+        </span>
+        <span title="Notifications" className="flex">
+          <Icon name="bell" size={16} />
+        </span>
         <span
           className="flex size-7 items-center justify-center rounded-full bg-accent text-xs font-semibold text-fg-inverse"
           title={viewer?.name}
@@ -389,6 +409,7 @@ export function Specimen({
   // Page > Configure is the only dialog: Database for fields, Display for views.
   const [fieldsMode, setFieldsMode] = useState<'fields' | 'view'>('view');
   const [fieldsSection, setFieldsSection] = useState<'fields' | 'formats' | 'group' | 'data' | 'summary'>(initialFieldsSection);
+  const [settingsTable, setSettingsTable] = useState(tables[0]?.api_name ?? 'Shot');
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [createRecordOpen, setCreateRecordOpen] = useState(false);
   const [createdRecord, setCreatedRecord] = useState<{ id: string; ids?: string[]; n: number } | null>(null);
@@ -1416,6 +1437,18 @@ export function Specimen({
     return hits.slice(0, 10);
   };
 
+  const settingsRecords = [...recordsOf(settingsTable), ...(addedRecords[settingsTable] ?? [])]
+    .filter((record) => !(removedRecordIds[settingsTable] ?? []).includes(record.id))
+    .map((record) => ({ ...record, ...recordPatches[settingsTable]?.[record.id] }));
+  const settingsFields = [
+    ...(resolveTableConfig(settingsTable, null)?.fields ?? [])
+      .filter((field) => !(removedFieldsBy[settingsTable] ?? []).includes(field.api_name) && !field.reverseOf)
+      .map((field) => withProjectValues({ ...field, ...fieldPatchesBy[settingsTable]?.[field.api_name] }, null)),
+    ...(customFieldsBy[settingsTable] ?? []),
+    ...reverseFieldsFor(settingsTable, null, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatchesBy[settingsTable]?.[field.api_name] })),
+    ...(canManageSchema ? [lockedField] : []),
+  ];
+
   const screen = (
     <div
       className={`sgp-dir-${direction.id} sgp-theme-${shownMode} w-full min-w-0 overflow-hidden rounded-lg border border-line bg-canvas font-sans text-md text-fg`}
@@ -1426,6 +1459,8 @@ export function Specimen({
         viewerId={viewerId}
         find={findSearchHits}
         onOpen={recordNav.openRecord}
+        mode={shownMode}
+        onToggleMode={() => setThemeMode(shownMode === 'dark' ? 'light' : 'dark', theme)}
         undo={
           undo
             ? {
@@ -1490,6 +1525,77 @@ export function Specimen({
                             canChange={permissionsFor(viewerId).manages_schema}
                             currentMode={shownMode}
                             onThemeSaved={(name, undo) => offerUndo(`undo: save on ${name}`, undo)}
+                            database={
+                              <SettingsDatabase
+                                table={settingsTable}
+                                tableLabels={tableLabels}
+                                canManage={canManageSchema}
+                                fields={settingsFields}
+                                records={settingsRecords}
+                                recordsOf={(code) =>
+                                  [...recordsOf(code), ...(addedRecords[code] ?? [])]
+                                    .filter((record) => !(removedRecordIds[code] ?? []).includes(record.id))
+                                    .map((record) => ({ ...record, ...recordPatches[code]?.[record.id] }))
+                                }
+                                onSelect={setSettingsTable}
+                                onTableLabel={(code, label) => setTableLabels((all) => ({ ...all, [code]: label }))}
+                                onSave={(code, fields) => {
+                                  const config = resolveTableConfig(code, null);
+                                  const custom = customFieldsBy[code] ?? [];
+                                  const dropped = [
+                                    ...(config?.fields ?? []).filter((field) => !field.system && !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
+                                    ...custom.filter((field) => !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
+                                  ];
+                                  setFieldPatchesBy((all) => ({
+                                    ...all,
+                                    [code]: {
+                                      ...all[code],
+                                      ...Object.fromEntries(
+                                        fields
+                                          .filter((field) => !field.createdByUser && !field.api_name.startsWith('cf-') && field.api_name !== 'locked' && !field.related)
+                                          .map((field) => [
+                                            field.api_name,
+                                            {
+                                              label: field.label,
+                                              api_name: field.api_name,
+                                              unique: field.unique,
+                                              required: field.required,
+                                              formula: field.formula,
+                                              display: field.display,
+                                              validValues: field.validValues,
+                                              companyValues: field.companyValues,
+                                              hiddenValues: field.hiddenValues,
+                                              projectValues: field.projectValues,
+                                              options: field.options,
+                                              query: field.query,
+                                              ...(field.linkTo ? { linkTo: field.linkTo, linkToAll: field.linkToAll ?? field.linkTo } : {}),
+                                              ...(field.reverseOf ? { hidden: field.hidden, label: field.label } : {}),
+                                            },
+                                          ]),
+                                      ),
+                                    },
+                                  }));
+                                  fields.forEach((field) => {
+                                    const replacements = field.statusReplacements;
+                                    if (!replacements) return;
+                                    setRecordPatches((all) => {
+                                      const next = { ...all[code] };
+                                      for (const record of settingsRecords) {
+                                        const from = String((record as Record<string, unknown>)[field.api_name] ?? '');
+                                        if (!replacements[from]) continue;
+                                        next[record.id] = { ...next[record.id], [field.api_name]: resolveReplacement(from, replacements) };
+                                      }
+                                      return { ...all, [code]: next };
+                                    });
+                                  });
+                                  setCustomFieldsBy((all) => ({
+                                    ...all,
+                                    [code]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
+                                  }));
+                                  setRemovedFieldsBy((all) => ({ ...all, [code]: dropped.filter((item) => (config?.fields ?? []).some((field) => field.api_name === item)) }));
+                                }}
+                              />
+                            }
                           />
                         </div>
                       )
@@ -2076,4 +2182,98 @@ export function Specimen({
   function fieldIsStatus(code: string) {
     return (model.fieldByCode(code) ?? taskFields.find((field) => field.api_name === code))?.type === 'status';
   }
+}
+
+/** Settings > Database: the Configure Database panes, with every table and no query. */
+function SettingsDatabase({
+  table,
+  tableLabels,
+  canManage,
+  fields,
+  records,
+  recordsOf: tableRecords,
+  onSelect,
+  onTableLabel,
+  onSave,
+}: {
+  table: string;
+  tableLabels: Record<string, string>;
+  canManage: boolean;
+  fields: EffectiveField[];
+  records: AnyRecord[];
+  recordsOf: (code: string) => AnyRecord[];
+  onSelect: (table: string) => void;
+  onTableLabel: (table: string, label: string) => void;
+  onSave: (table: string, fields: DraftField[]) => void;
+}) {
+  const label = tableLabels[table] ?? tables.find((item) => item.api_name === table)?.label ?? table;
+  const shown = fields.filter((field) => !field.hidden && field.api_name !== 'locked').map((field) => field.api_name);
+  const schemaTables = [...tables]
+    .map((item) => ({ api_name: item.api_name, label: tableLabels[item.api_name] ?? item.label }))
+    .sort((a, b) => a.label.localeCompare(b.label) || a.api_name.localeCompare(b.api_name));
+  const viewFields: ViewFields = {
+    enabledViews: ['table'],
+    projectFormats: [],
+    ganttSort: [],
+    cardThumb: true,
+    kanbanThumb: true,
+    cardThumbPlace: 'header',
+    kanbanThumbPlace: 'header',
+    cardHeader: [],
+    cardBody: [],
+    thumbInside: [],
+    thumbBelow: [],
+    kanbanHeader: [],
+    kanbanBody: [],
+    wrap: {},
+    viewDisplay: {},
+    formats: [],
+    taskGrouping: [],
+    ganttShown: [],
+    cardColumns: 4,
+    thumbSize: 192,
+    kanbanColumns: 4,
+    queryTable: table,
+    queryGroupMatch: 'all',
+    queryFilterGroups: [],
+    queryTableLabel: label,
+  };
+  const hasValue = (rows: ReadonlyArray<object>, code: string) =>
+    rows.some((record) => {
+      const value = (record as Record<string, unknown>)[code];
+      if (value == null || value === '') return false;
+      if (Array.isArray(value)) return value.length > 0;
+      return true;
+    });
+  return (
+    <ManageFieldsDialog
+      key={table}
+      embedded
+      databaseOnly
+      tableLabel={label}
+      fields={fields}
+      shown={shown}
+      canManage={canManage}
+      hasData={(code) => hasValue(records, code)}
+      linkCount={(code, linked) => {
+        const ids = new Set(tableRecords(linked).map((record) => record.id));
+        return records.reduce((count, record) => count + idsOfValue(record[code]).filter((id) => ids.has(id)).length, 0);
+      }}
+      usage={(code, value) => records.filter((record) => record[code] === value).length}
+      noun={tableKind(table, null)?.noun ?? label}
+      mode="view"
+      initialSection="data"
+      viewFields={viewFields}
+      projectId={null}
+      pageProjectId={null}
+      takenTableNames={schemaTables.filter((item) => item.api_name !== table).map((item) => item.label)}
+      schemaTables={schemaTables}
+      onSchemaTable={onSelect}
+      onSave={(_shown, next, views) => {
+        if (views?.queryTableLabel) onTableLabel(table, views.queryTableLabel);
+        onSave(table, next);
+      }}
+      onClose={() => undefined}
+    />
+  );
 }

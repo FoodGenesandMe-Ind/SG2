@@ -219,6 +219,10 @@ export function ManageFieldsDialog({
   onSaveTaskFields,
   onFormula,
   onClose,
+  embedded = false,
+  databaseOnly = false,
+  schemaTables,
+  onSchemaTable,
 }: {
   tableLabel: string;
   fields: EffectiveField[];
@@ -299,6 +303,13 @@ export function ManageFieldsDialog({
   /** A saved formula recalculates that column immediately. */
   onFormula?: (code: string, formula: Expr) => void;
   onClose: () => void;
+  /** Fill the parent instead of opening as a dialog. */
+  embedded?: boolean;
+  /** Database only: no Display or Conditional formatting, and no page header. */
+  databaseOnly?: boolean;
+  /** Settings > Database: the first pane lists these tables, and the query stays hidden. */
+  schemaTables?: Array<{ api_name: string; label: string }>;
+  onSchemaTable?: (table: string) => void;
 }) {
   const [draftFields, setDraftFields] = useState<EffectiveField[]>(() => fields.map((field) => ({ ...field })));
   const [draftTaskFields, setDraftTaskFields] = useState<EffectiveField[]>(() => taskFields.map((field) => ({ ...field })));
@@ -313,7 +324,7 @@ export function ManageFieldsDialog({
   const enabled = sections.filter((item) => !views || views.enabledViews.includes(item));
   // Configure: Data (query) or Display (per-view settings).
   const [topTab, setTopTab] = useState<'data' | 'display' | 'formats'>(() =>
-    initialSection === 'data' ? 'data' : initialSection === 'formats' ? 'formats' : 'display',
+    databaseOnly || initialSection === 'data' ? 'data' : initialSection === 'formats' ? 'formats' : 'display',
   );
   const [displayView, setDisplayView] = useState<FieldsSection>(() =>
     sections.includes(view) ? view : sections[0] ?? 'table',
@@ -523,14 +534,16 @@ export function ManageFieldsDialog({
   const shownFields = visible.map((code) => draftFields.find((item) => item.api_name === code)).filter((item): item is EffectiveField => !!item);
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
+      if (embedded) return;
       // Conditional formatting can open over this dialog; Escape closes that one first.
       if (event.key === 'Escape' && document.querySelectorAll('[role="dialog"]').length === 1) leave(onClose);
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [onClose]);
+  }, [embedded, onClose]);
   // Keep the page behind from scrolling or receiving the wheel while this dialog is open.
   useEffect(() => {
+    if (embedded) return;
     const html = document.documentElement;
     const { overflow: htmlOverflow } = html.style;
     const { overflow: bodyOverflow } = document.body.style;
@@ -540,7 +553,7 @@ export function ManageFieldsDialog({
       html.style.overflow = htmlOverflow;
       document.body.style.overflow = bodyOverflow;
     };
-  }, []);
+  }, [embedded]);
 
   const patch = (code: string, change: Partial<DraftField>) => {
     if (dataSchemaTable === 'Task' && topTab === 'data') {
@@ -1336,9 +1349,37 @@ export function ManageFieldsDialog({
           className="grid h-full min-h-0 overflow-hidden"
           style={dataPanes.gridStyle}
         >
-          <div className="relative min-h-0 border-r border-line" aria-label="Page query">
+          <div className="relative min-h-0 border-r border-line" aria-label={schemaTables ? 'Tables' : 'Page query'}>
             <div className="absolute inset-0 overflow-y-auto">
-              {ganttFieldTables && (
+              {schemaTables ? (
+                <div className="p-2" role="listbox" aria-label="Tables">
+                  {schemaTables.map((item) => {
+                    const on = views?.queryTable === item.api_name;
+                    const title = on
+                      ? `${item.label} is selected: panes 2 and 3 show its fields. Click to keep it selected.`
+                      : `Select ${item.label}: panes 2 and 3 will show ${item.label} fields.`;
+                    return (
+                      <button
+                        key={item.api_name}
+                        type="button"
+                        role="option"
+                        aria-selected={on}
+                        className={`flex w-full items-center gap-1.5 rounded-sm px-2 text-left text-sm ${on ? 'bg-accent-subtle' : 'hover:bg-row-hover'}`}
+                        style={height}
+                        title={title}
+                        onClick={() => {
+                          if (on) return;
+                          leave(() => onSchemaTable?.(item.api_name));
+                        }}
+                      >
+                        {item.label}
+                        <span className="ml-auto font-mono text-xs text-fg-subtle">{item.api_name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {!schemaTables && ganttFieldTables && (
                 <div className="border-b border-line p-2" role="listbox" aria-label="Table for field configuration">
                   <p className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Table</p>
                   {(
@@ -1374,7 +1415,7 @@ export function ManageFieldsDialog({
                   })}
                 </div>
               )}
-              {dataSchemaTable === 'page' ? (
+              {schemaTables ? null : dataSchemaTable === 'page' ? (
                 <QueryBuilder
                   table={views.queryTable}
                   groupMatch={views.queryGroupMatch}
@@ -1397,8 +1438,8 @@ export function ManageFieldsDialog({
               )}
             </div>
             <PaneResizeHandle
-              label="Resize the query pane"
-              title="Drag to resize the query pane, double-click to reset"
+              label={schemaTables ? 'Resize the tables pane' : 'Resize the query pane'}
+              title={schemaTables ? 'Drag to resize the tables pane, double-click to reset' : 'Drag to resize the query pane, double-click to reset'}
               onPointerDown={(event) => dataPanes.startResize('left', event)}
               onDoubleClick={() => dataPanes.setSplits({ left: dataPanes.defaults.left, mid: dataPanes.splits.mid })}
             />
@@ -1818,19 +1859,24 @@ export function ManageFieldsDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-hidden overscroll-none bg-canvas/60 pt-12"
-      onMouseDown={requestClose}
-      onWheel={(event) => event.stopPropagation()}
+      className={embedded ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'fixed inset-0 z-50 flex items-start justify-center overflow-hidden overscroll-none bg-canvas/60 pt-12'}
+      onMouseDown={embedded ? undefined : requestClose}
+      onWheel={embedded ? undefined : (event) => event.stopPropagation()}
     >
       <div
-        role="dialog"
-        aria-label={mode === 'view' ? 'Configure views' : 'Manage fields'}
+        role={embedded ? 'region' : 'dialog'}
+        aria-label={embedded ? 'Database' : mode === 'view' ? 'Configure views' : 'Manage fields'}
         onClickCapture={guardLeave}
-        className="flex h-[calc(100vh-6rem)] max-h-[calc(100vh-6rem)] w-[calc(100vw-4rem)] max-w-[calc(100vw-4rem)] flex-col overflow-hidden overscroll-contain rounded-lg border border-line-strong bg-surface-raised text-fg"
-        style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
-        onMouseDown={(event) => event.stopPropagation()}
-        onWheel={(event) => event.stopPropagation()}
+        className={
+          embedded
+            ? 'flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-raised text-fg'
+            : 'flex h-[calc(100vh-6rem)] max-h-[calc(100vh-6rem)] w-[calc(100vw-4rem)] max-w-[calc(100vw-4rem)] flex-col overflow-hidden overscroll-contain rounded-lg border border-line-strong bg-surface-raised text-fg'
+        }
+        style={embedded ? undefined : { boxShadow: 'var(--sgp-shadow-overlay)' }}
+        onMouseDown={embedded ? undefined : (event) => event.stopPropagation()}
+        onWheel={embedded ? undefined : (event) => event.stopPropagation()}
       >
+        {databaseOnly ? null : (
         <header
           className={`flex shrink-0 items-center gap-3 px-4 ${mode === 'view' ? 'pt-3 pb-2' : 'border-b border-line py-3'}`}
         >
@@ -1937,8 +1983,13 @@ export function ManageFieldsDialog({
             <Icon name="x" />
           </button>
         </header>
+        )}
 
-        {mode === 'view' ? (
+        {databaseOnly ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden" role="tabpanel" aria-label="Database">
+            {views ? panes('table', 'data') : null}
+          </div>
+        ) : mode === 'view' ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-3 pt-1">
             <div role="tablist" aria-label="Configure" className="flex shrink-0 gap-1">
               {(
@@ -2093,13 +2144,17 @@ export function ManageFieldsDialog({
           <span className="mr-auto text-xs text-fg-subtle">
             {!dirty
               ? 'No unsaved changes.'
-              : mode === 'view'
-                ? 'Unsaved changes. Save keeps them on this page; field configuration in Database also changes the table for everyone.'
-                : 'Unsaved changes. A formula, a status list, or a uniqueness rule changes the table for everyone.'}
+              : databaseOnly
+                ? 'Unsaved changes. Save changes the table for everyone.'
+                : mode === 'view'
+                  ? 'Unsaved changes. Save keeps them on this page; field configuration in Database also changes the table for everyone.'
+                  : 'Unsaved changes. A formula, a status list, or a uniqueness rule changes the table for everyone.'}
           </span>
+          {embedded ? null : (
           <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onClose}>
             Close
           </button>
+          )}
           <button
             className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${dirty ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
             style={height}

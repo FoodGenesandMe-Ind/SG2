@@ -239,6 +239,24 @@ export const SHIPPED_THEMES: ShippedTheme[] = [
   { id: 'vintage-light', name: 'Vintage Light', mode: 'light', colors: vintageLight },
 ];
 
+/** One theme holds a dark set and a light set. The corner toggle chooses which set is showing. */
+export const THEME_FAMILIES = [
+  { id: 'studio', name: 'Studio', dark: 'dark', light: 'light' },
+  { id: 'classic', name: 'Classic', dark: 'classic-dark', light: 'classic-light' },
+  { id: 'bold', name: 'Bold', dark: 'bold-dark', light: 'bold-light' },
+  { id: 'vintage', name: 'Vintage', dark: 'vintage-dark', light: 'vintage-light' },
+] as const;
+
+export type ThemeFamilyId = (typeof THEME_FAMILIES)[number]['id'];
+
+export function shippedFamily(id: string) {
+  return THEME_FAMILIES.find((family) => family.id === id);
+}
+
+export function familyForColorId(colorId: string) {
+  return THEME_FAMILIES.find((family) => family.dark === colorId || family.light === colorId);
+}
+
 export function shippedTheme(id: string): ShippedTheme | undefined {
   return SHIPPED_THEMES.find((theme) => theme.id === id);
 }

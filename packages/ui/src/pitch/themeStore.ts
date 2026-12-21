@@ -1,19 +1,22 @@
 import { useSyncExternalStore } from 'react';
-import { SHIPPED_THEMES, shippedTheme, type ThemeColorKey, type ThemeColors, type ThemeMode } from './themeCatalog';
+import { THEME_FAMILIES, familyForColorId, shippedFamily, shippedTheme, type ThemeColorKey, type ThemeColors, type ThemeMode } from './themeCatalog';
 import { sameName } from './nameRules';
 
 export interface CustomTheme {
   id: string;
   name: string;
-  mode: ThemeMode;
-  /** Colors last saved. */
-  colors: ThemeColors;
+  /** Dark colors last saved. */
+  dark: ThemeColors;
+  /** Light colors last saved. */
+  light: ThemeColors;
   startId: string;
 }
 
 export interface SessionTheme {
   id: string;
   mode: ThemeMode;
+  /** The theme family showing now. Dark and Light of that family share this id. */
+  familyId: string;
   /** Set when the chosen theme carries its own colors. Unedited Dark and Light use the theme classes. */
   colors?: ThemeColors;
 }
@@ -25,6 +28,8 @@ interface PresetEdit {
 
 let selected: SessionTheme | null = null;
 let customThemes: CustomTheme[] = [];
+/** Saved name for a shipped theme family. */
+let familyNames: Record<string, string> = {};
 /** Saved name and colors for a preset that has been changed. */
 let presetSaved: Record<string, PresetEdit> = {};
 /** Unsaved colors, keyed by theme id. */
@@ -50,9 +55,20 @@ function savedPreset(id: string): PresetEdit | undefined {
   return presetSaved[id] ?? presetOriginal(id);
 }
 
+function customColorId(themeId: string, mode: ThemeMode) {
+  return `${themeId}-${mode}`;
+}
+
+function customFromColorId(id: string): { theme: CustomTheme; mode: ThemeMode } | undefined {
+  const theme = customThemes.find((item) => id === customColorId(item.id, 'dark') || id === customColorId(item.id, 'light') || item.id === id);
+  if (!theme) return undefined;
+  const mode: ThemeMode = id.endsWith('-light') ? 'light' : 'dark';
+  return { theme, mode };
+}
+
 function savedColors(id: string): ThemeColors | undefined {
-  const custom = customThemes.find((theme) => theme.id === id);
-  if (custom) return custom.colors;
+  const custom = customFromColorId(id);
+  if (custom) return custom.mode === 'light' ? custom.theme.light : custom.theme.dark;
   return savedPreset(id)?.colors;
 }
 
@@ -61,9 +77,25 @@ function shownColors(id: string): ThemeColors | undefined {
 }
 
 export function themeName(id: string): string {
-  const custom = customThemes.find((theme) => theme.id === id);
+  const custom = customThemes.find((theme) => theme.id === id) ?? customFromColorId(id)?.theme;
   if (custom) return custom.name;
+  const family = shippedFamily(id) ?? familyForColorId(id);
+  if (family) return familyNames[family.id] ?? family.name;
   return savedPreset(id)?.name ?? id;
+}
+
+export function themeFamilyId(id: string): string {
+  if (customThemes.some((theme) => theme.id === id)) return id;
+  const custom = customFromColorId(id);
+  if (custom) return custom.theme.id;
+  return (shippedFamily(id) ?? familyForColorId(id))?.id ?? id;
+}
+
+export function colorIdFor(familyId: string, mode: ThemeMode): string {
+  const shipped = shippedFamily(familyId);
+  if (shipped) return mode === 'light' ? shipped.light : shipped.dark;
+  if (customThemes.some((theme) => theme.id === familyId)) return customColorId(familyId, mode);
+  return familyId;
 }
 
 export function themeColors(id: string): ThemeColors | undefined {
@@ -76,12 +108,14 @@ function applySelectedId(id: string) {
     const colors = shownColors(id) ?? shipped.colors;
     const original = JSON.stringify(colors) === JSON.stringify(shipped.colors);
     const useClass = (shipped.id === 'dark' || shipped.id === 'light') && original;
-    selected = useClass ? { id: shipped.id, mode: shipped.mode } : { id: shipped.id, mode: shipped.mode, colors };
+    const familyId = familyForColorId(shipped.id)?.id ?? shipped.id;
+    selected = useClass ? { id: shipped.id, mode: shipped.mode, familyId } : { id: shipped.id, mode: shipped.mode, familyId, colors };
     return;
   }
-  const custom = customThemes.find((theme) => theme.id === id);
+  const custom = customFromColorId(id);
   if (!custom) return;
-  selected = { id: custom.id, mode: custom.mode, colors: shownColors(custom.id) };
+  const colorId = customColorId(custom.theme.id, custom.mode);
+  selected = { id: colorId, mode: custom.mode, familyId: custom.theme.id, colors: shownColors(colorId) };
 }
 
 export function sessionTheme(): SessionTheme | null {
@@ -108,16 +142,24 @@ export function customThemeDirty(id: string): boolean {
 }
 
 export function presetIsOriginal(id: string): boolean {
-  const original = presetOriginal(id);
-  const saved = savedPreset(id);
-  if (!original || !saved) return false;
-  return !drafts[id] && saved.name === original.name && JSON.stringify(saved.colors) === JSON.stringify(original.colors);
+  const family = shippedFamily(id) ?? familyForColorId(id);
+  if (!family) return false;
+  const nameOriginal = (familyNames[family.id] ?? family.name) === family.name;
+  return nameOriginal && [family.dark, family.light].every((colorId) => {
+    const original = presetOriginal(colorId);
+    const saved = savedPreset(colorId);
+    return !!original && !!saved && !drafts[colorId] && JSON.stringify(saved.colors) === JSON.stringify(original.colors);
+  });
 }
 
 export function themeNames(exceptId?: string): string[] {
-  const presets = SHIPPED_THEMES.filter((theme) => theme.id !== exceptId).map((theme) => themeName(theme.id));
+  const presets = THEME_FAMILIES.filter((family) => family.id !== exceptId).map((family) => themeName(family.id));
   const custom = customThemes.filter((theme) => theme.id !== exceptId).map((theme) => theme.name);
   return [...presets, ...custom];
+}
+
+export function themeFamilyDirty(familyId: string): boolean {
+  return themeDirty(colorIdFor(familyId, 'dark')) || themeDirty(colorIdFor(familyId, 'light'));
 }
 
 function nameIsTaken(name: string, exceptId?: string) {
@@ -134,24 +176,45 @@ export function themeCopyName(startName: string): string {
 }
 
 export function selectTheme(id: string, fallbackMode: ThemeMode) {
-  if (shippedTheme(id) || customThemes.some((theme) => theme.id === id)) {
-    applySelectedId(id);
+  const familyId = themeFamilyId(id);
+  if (shippedFamily(familyId) || customThemes.some((theme) => theme.id === familyId)) {
+    const mode = selected?.mode ?? fallbackMode;
+    applySelectedId(colorIdFor(familyId, mode));
     emit();
     return;
   }
-  selected = { id: fallbackMode, mode: fallbackMode };
+  selected = { id: fallbackMode, mode: fallbackMode, familyId: 'studio' };
   emit();
 }
 
-function startTheme(startId: string): { name: string; mode: ThemeMode; colors: ThemeColors } | null {
-  const shipped = shippedTheme(startId);
-  if (shipped) return { name: themeName(startId), mode: shipped.mode, colors: shownColors(startId) ?? shipped.colors };
-  const custom = customThemes.find((theme) => theme.id === startId);
-  if (!custom) return null;
-  return { name: custom.name, mode: custom.mode, colors: shownColors(custom.id) ?? custom.colors };
+/** Switch the showing theme between its dark set and its light set. */
+export function setThemeMode(mode: ThemeMode, fallbackMode: ThemeMode) {
+  const familyId = selected?.familyId ?? 'studio';
+  if (!selected) selected = { id: fallbackMode, mode: fallbackMode, familyId: 'studio' };
+  applySelectedId(colorIdFor(familyId, mode));
+  emit();
 }
 
-/** Add a custom theme from a starting theme, using the name the person typed. */
+function startTheme(startId: string): { name: string; dark: ThemeColors; light: ThemeColors } | null {
+  const familyId = themeFamilyId(startId);
+  const shipped = shippedFamily(familyId);
+  if (shipped) {
+    return {
+      name: themeName(familyId),
+      dark: shownColors(shipped.dark) ?? shippedTheme(shipped.dark)!.colors,
+      light: shownColors(shipped.light) ?? shippedTheme(shipped.light)!.colors,
+    };
+  }
+  const custom = customThemes.find((theme) => theme.id === familyId);
+  if (!custom) return null;
+  return {
+    name: custom.name,
+    dark: shownColors(customColorId(custom.id, 'dark')) ?? custom.dark,
+    light: shownColors(customColorId(custom.id, 'light')) ?? custom.light,
+  };
+}
+
+/** Add a custom theme from a starting theme, using the name the person typed. Creates dark and light. */
 export function createCustomTheme(startId: string, name: string): CustomTheme | null {
   const start = startTheme(startId);
   const trimmed = name.trim();
@@ -159,39 +222,41 @@ export function createCustomTheme(startId: string, name: string): CustomTheme | 
   const theme: CustomTheme = {
     id: `custom-${nextCustom++}`,
     name: trimmed,
-    mode: start.mode,
-    colors: { ...start.colors },
-    startId,
+    dark: { ...start.dark },
+    light: { ...start.light },
+    startId: themeFamilyId(startId),
   };
   customThemes = [...customThemes, theme];
-  applySelectedId(theme.id);
+  applySelectedId(customColorId(theme.id, selected?.mode ?? 'dark'));
   emit();
   return theme;
 }
 
-/** Add a custom theme whose colors come from a starting palette. */
-export function createCustomThemeFromColors(name: string, colors: ThemeColors, mode: ThemeMode, startId: string): CustomTheme | null {
+/** Add a custom theme whose dark and light colors come from a starting palette. */
+export function createCustomThemeFromColors(name: string, dark: ThemeColors, light: ThemeColors, startId: string): CustomTheme | null {
   const trimmed = name.trim();
   if (!trimmed || nameIsTaken(trimmed)) return null;
   const theme: CustomTheme = {
     id: `custom-${nextCustom++}`,
     name: trimmed,
-    mode,
-    colors: { ...colors },
-    startId,
+    dark: { ...dark },
+    light: { ...light },
+    startId: themeFamilyId(startId),
   };
   customThemes = [...customThemes, theme];
-  applySelectedId(theme.id);
+  applySelectedId(customColorId(theme.id, selected?.mode ?? 'dark'));
   emit();
   return theme;
 }
 
 /** Remove a custom theme. The current theme stays, so another theme has to be chosen first. */
 export function deleteCustomTheme(id: string): boolean {
-  if (selected?.id === id) return false;
+  if (selected?.familyId === id) return false;
   if (!customThemes.some((theme) => theme.id === id)) return false;
   customThemes = customThemes.filter((theme) => theme.id !== id);
-  const { [id]: _draft, ...rest } = drafts;
+  const dark = customColorId(id, 'dark');
+  const light = customColorId(id, 'light');
+  const { [dark]: _dark, [light]: _light, ...rest } = drafts;
   drafts = rest;
   emit();
   return true;
@@ -224,9 +289,8 @@ export function renameTheme(id: string, name: string): boolean {
   const custom = customThemes.find((theme) => theme.id === id);
   if (custom) {
     customThemes = customThemes.map((theme) => (theme.id === id ? { ...theme, name: trimmed } : theme));
-  } else if (shippedTheme(id)) {
-    const saved = savedPreset(id)!;
-    presetSaved = { ...presetSaved, [id]: { ...saved, name: trimmed } };
+  } else if (shippedFamily(id)) {
+    familyNames = { ...familyNames, [id]: trimmed };
   } else {
     return false;
   }
@@ -239,9 +303,11 @@ export function saveTheme(id: string): ThemeColors | null {
   const saved = savedColors(id);
   const draft = drafts[id];
   if (!saved || !draft || JSON.stringify(draft) === JSON.stringify(saved)) return null;
-  const custom = customThemes.find((theme) => theme.id === id);
+  const custom = customFromColorId(id);
   if (custom) {
-    customThemes = customThemes.map((theme) => (theme.id === id ? { ...theme, colors: { ...draft } } : theme));
+    customThemes = customThemes.map((theme) =>
+      theme.id === custom.theme.id ? { ...theme, [custom.mode]: { ...draft } } : theme,
+    );
   } else if (shippedTheme(id)) {
     const current = savedPreset(id)!;
     presetSaved = { ...presetSaved, [id]: { ...current, colors: { ...draft } } };
@@ -273,20 +339,48 @@ export function revertCustomTheme(id: string) {
 
 /** Put a preset back to the name and colors it shipped with. */
 export function revertThemeOriginal(id: string) {
-  if (!shippedTheme(id)) return;
-  const { [id]: _saved, ...restSaved } = presetSaved;
+  const family = shippedFamily(id) ?? familyForColorId(id);
+  if (!family) return;
+  const { [family.id]: _name, ...restNames } = familyNames;
+  familyNames = restNames;
+  const { [family.dark]: _darkSaved, [family.light]: _lightSaved, ...restSaved } = presetSaved;
   presetSaved = restSaved;
-  const { [id]: _draft, ...restDrafts } = drafts;
+  const { [family.dark]: _darkDraft, [family.light]: _lightDraft, ...restDrafts } = drafts;
   drafts = restDrafts;
-  if (selected?.id === id) applySelectedId(id);
+  if (selected?.familyId === family.id) applySelectedId(colorIdFor(family.id, selected.mode));
   emit();
+}
+
+export function saveThemeFamily(familyId: string): { dark: ThemeColors; light: ThemeColors } | null {
+  const darkId = colorIdFor(familyId, 'dark');
+  const lightId = colorIdFor(familyId, 'light');
+  const before = { dark: savedColors(darkId), light: savedColors(lightId) };
+  if (!before.dark || !before.light) return null;
+  const darkDraft = drafts[darkId];
+  const lightDraft = drafts[lightId];
+  if (!darkDraft && !lightDraft) return null;
+  if (darkDraft) saveTheme(darkId);
+  if (lightDraft) saveTheme(lightId);
+  return { dark: before.dark, light: before.light };
+}
+
+export function revertThemeFamily(familyId: string) {
+  revertTheme(colorIdFor(familyId, 'dark'));
+  revertTheme(colorIdFor(familyId, 'light'));
+}
+
+export function restoreThemeFamily(familyId: string, colors: { dark: ThemeColors; light: ThemeColors }) {
+  restoreTheme(colorIdFor(familyId, 'dark'), colors.dark);
+  restoreTheme(colorIdFor(familyId, 'light'), colors.light);
 }
 
 /** Put a theme back to colors from before the last save. */
 export function restoreTheme(id: string, colors: ThemeColors) {
-  const custom = customThemes.find((theme) => theme.id === id);
+  const custom = customFromColorId(id);
   if (custom) {
-    customThemes = customThemes.map((theme) => (theme.id === id ? { ...theme, colors: { ...colors } } : theme));
+    customThemes = customThemes.map((theme) =>
+      theme.id === custom.theme.id ? { ...theme, [custom.mode]: { ...colors } } : theme,
+    );
   } else if (shippedTheme(id)) {
     const current = savedPreset(id)!;
     presetSaved = { ...presetSaved, [id]: { ...current, colors: { ...colors } } };

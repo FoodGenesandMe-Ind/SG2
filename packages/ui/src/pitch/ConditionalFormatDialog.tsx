@@ -65,9 +65,9 @@ export function ColorRow({ label, value, onChange }: { label: string; value?: st
           style={{ background: p.value }}
         />
       ))}
-      <label className={`${swatch(!!custom)} relative cursor-pointer overflow-hidden border border-line-strong`} title="Custom color">
-        <span className="absolute inset-0" style={{ background: custom ?? 'conic-gradient(var(--sgp-palette-red), var(--sgp-palette-amber), var(--sgp-palette-green), var(--sgp-palette-blue), var(--sgp-palette-purple), var(--sgp-palette-red))' }} />
-        <input type="color" aria-label={`${label}: custom color`} className="absolute inset-0 opacity-0" value={custom ?? '#ffffff'} onChange={(e) => onChange(e.target.value)} />
+      <label className="ml-1 flex items-center gap-1 text-xs text-fg-subtle" title="Pick any other color">
+        Other
+        <input type="color" aria-label="Other color" value={custom ?? value ?? '#6f7378'} onChange={(event) => onChange(event.target.value)} className="size-6 cursor-pointer rounded-sm bg-transparent" />
       </label>
     </div>
   );
