@@ -209,6 +209,9 @@ export function CreateRecordDialog({
     if (field.type === 'date' && (typeof stored !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(stored))) {
       return `Enter a date for ${field.label}.`;
     }
+    if (field.type === 'datetime' && (typeof stored !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(stored))) {
+      return `Enter a date and time for ${field.label}.`;
+    }
     const empty = fieldIsEmpty(field, stored) || stored == null || stored === '';
     if (empty) return requiredField ? `Enter a ${field.label.toLowerCase()} to create the ${noun}.` : null;
     if (field.unique) {

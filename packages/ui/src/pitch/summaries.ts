@@ -1,6 +1,6 @@
 import { choiceOf, choiceOptions as fieldChoices, type EffectiveField, type SummaryKind, type SummaryPlaces, type SummarySetting } from '@sgp/mock-data';
 import { kindOf } from './conditionalFormat';
-import { formatDate } from './dates';
+import { formatDate, formatDateTime } from './dates';
 import { calculateField } from './formulaValue';
 import { formatNumber } from './numberDisplay';
 import { linkIdsOf, cellText, type TablePageModel } from './tablePage';
@@ -229,12 +229,13 @@ export function computeSummary(
   }
 
   if (valueKind === 'date') {
+    const dateTime = field.type === 'datetime';
     const dates = raws
       .filter((raw): raw is string => typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw))
-      .map((raw) => raw.slice(0, 10))
+      .map((raw) => (dateTime ? raw : raw.slice(0, 10)))
       .sort();
     if (dates.length === 0) return result('–', `No ${noun} here have a ${label}.`);
-    const show = (iso: string) => formatDate(iso, field.dateFormat);
+    const show = (iso: string) => (dateTime ? formatDateTime(iso, field.dateFormat) : formatDate(iso, field.dateFormat));
     const first = dates[0]!;
     const last = dates.at(-1)!;
     if (kind === 'earliest') return result(show(first), `The first ${label} of ${plural(dates.length, noun)}: ${show(first)}.`);

@@ -10,6 +10,7 @@ export type FieldType =
   | 'currency'
   | 'percent'
   | 'date'
+  | 'datetime'
   | 'duration'
   | 'checkbox'
   | 'list'

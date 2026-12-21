@@ -1,6 +1,6 @@
 import { teams, versions, type Note } from '@sgp/mock-data';
 import { placeholderThumb } from './color';
-import { formatDate } from './dates';
+import { formatDateTime } from './dates';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { Avatar, personName } from './people';
@@ -14,10 +14,7 @@ function addressLabels(ids: string[]) {
 }
 import { StatusPill } from './StatusPill';
 
-export function formatDateTime(iso: string) {
-  const time = new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
-  return `${formatDate(new Date(iso).toISOString().slice(0, 10))}, ${time}`;
-}
+export { formatDateTime };
 
 export function noteSubject(note: Note) {
   const version = versions.find((v) => v.id === note.version);

@@ -18,7 +18,7 @@ import {
   type SummarySetting,
   type TableView,
 } from '@sgp/mock-data';
-import { formatDate } from './dates';
+import { formatDate, formatDateTime } from './dates';
 import { reverseIdsOf } from './reverseLinks';
 import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { formatNumber } from './numberDisplay';
@@ -193,6 +193,9 @@ function recordBucket(record: AnyRecord, field: EffectiveField): GroupBucket {
   }
   if (raw == null || raw === '') return NONE;
   if (typeof raw === 'number') return { key: String(raw), label: String(raw), detail: '', sort: raw };
+  if (field.type === 'datetime' && typeof raw === 'string') {
+    return { key: raw, label: formatDateTime(raw, field.dateFormat), detail: '', sort: raw };
+  }
   if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) {
     return { key: raw.slice(0, 10), label: formatDate(raw.slice(0, 10)), detail: '', sort: raw.slice(0, 10) };
   }
@@ -381,6 +384,7 @@ export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: 
   if (field.type === 'link') return linkedName(field, String(raw));
   if (field.type === 'checkbox') return raw ? 'Yes' : '';
   if (field.type === 'duration' && typeof raw === 'number') return `${raw}d`;
+  if (field.type === 'datetime' && typeof raw === 'string') return formatDateTime(raw, field.dateFormat);
   if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) return formatDate(raw.slice(0, 10), field.dateFormat);
   return String(raw);
 }

@@ -1,5 +1,5 @@
 import { choiceLabel, choiceOf, choiceOptions, people, tables, type EffectiveField } from '@sgp/mock-data';
-import { formatDate, parseDateText } from './dates';
+import { formatDate, formatDateTime, parseDateText, parseDateTimeText } from './dates';
 import { parseNumberText } from './numberDisplay';
 import { findRecord, linkableRecords, recordName, type AnyRecord } from './records';
 
@@ -83,6 +83,7 @@ export function requiredValueIsValid(field: EffectiveField, raw: unknown, record
     return typeof raw === 'number' ? Number.isFinite(raw) : parseNumberText(String(raw)) !== null;
   }
   if (field.type === 'date') return typeof raw === 'string' && (!!parseDateText(raw) || /^\d{4}-\d{2}-\d{2}/.test(raw));
+  if (field.type === 'datetime') return typeof raw === 'string' && !!parseDateTimeText(raw);
   if (field.unique) {
     const peers = field.unique === 'project' ? records.filter((record) => (record.project ?? null) === projectId) : records;
     const text = String(raw).trim().toLowerCase();
@@ -108,6 +109,10 @@ export function createValueFromForm(field: EffectiveField, raw: unknown): unknow
     const text = String(raw);
     return parseDateText(text) ?? (/^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : text);
   }
+  if (field.type === 'datetime') {
+    if (typeof raw !== 'string') return raw;
+    return parseDateTimeText(raw) ?? raw;
+  }
   if (field.type === 'status' || field.type === 'list') return storedChoiceCode(field, raw);
   if (typeof raw === 'string') return raw.trim();
   return raw;
@@ -116,6 +121,7 @@ export function createValueFromForm(field: EffectiveField, raw: unknown): unknow
 export function formTextOf(field: EffectiveField, raw: unknown) {
   if (raw == null) return '';
   if (field.type === 'date' && typeof raw === 'string') return formatDate(raw.slice(0, 10));
+  if (field.type === 'datetime' && typeof raw === 'string') return formatDateTime(raw, field.dateFormat);
   if (typeof raw === 'number') return String(raw);
   return String(raw);
 }

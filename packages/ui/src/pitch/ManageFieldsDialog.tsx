@@ -65,6 +65,7 @@ const TYPES: Array<{ value: FieldType; label: string }> = [
   { value: 'text', label: 'Text' },
   { value: 'number', label: 'Number' },
   { value: 'date', label: 'Date' },
+  { value: 'datetime', label: 'Date and time' },
   { value: 'checkbox', label: 'Checkbox' },
   { value: 'list', label: 'List' },
   { value: 'calculated', label: 'Calculated' },

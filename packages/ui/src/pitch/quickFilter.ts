@@ -37,7 +37,7 @@ export type QuickFilterSection =
 
 /** Number and date columns (including calculated) wait behind Show more. */
 export function isDeferredFilterField(field: EffectiveField): boolean {
-  if (field.type === 'number' || field.type === 'date') return true;
+  if (field.type === 'number' || field.type === 'date' || field.type === 'datetime') return true;
   if (field.type !== 'calculated') return false;
   return field.api_name === 'total_frames' || field.api_name === 'animation_due' || !!field.display || !!field.dateFormat;
 }
@@ -321,7 +321,7 @@ function isNumericField(field: EffectiveField): boolean {
 }
 
 function isDateField(field: EffectiveField): boolean {
-  if (field.type === 'date') return true;
+  if (field.type === 'date' || field.type === 'datetime') return true;
   if (field.type === 'calculated' && (field.api_name === 'animation_due' || field.dateFormat)) return true;
   return false;
 }

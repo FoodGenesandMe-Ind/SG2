@@ -29,6 +29,7 @@ export function kindOf(field: EffectiveField | undefined, fields: EffectiveField
   if (!field) return 'text';
   switch (field.type) {
     case 'date':
+    case 'datetime':
       return 'date';
     case 'number':
     case 'currency':

@@ -18,7 +18,7 @@ import { ProjectFieldsContext } from './projectFields';
 import { derivedNote } from './subtaskStatus';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { placeholderThumb } from './color';
-import { formatDate } from './dates';
+import { formatDate, formatDateTime } from './dates';
 import type { Direction } from './directions';
 import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { Icon } from './Icon';
@@ -146,6 +146,7 @@ export function RecordValue({
   if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw)} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />;
   if (field.type === 'person') return <PersonLink personId={String(raw)} />;
   if (field.type === 'date') return <span className="tabular-nums">{formatDate(String(raw).slice(0, 10))}</span>;
+  if (field.type === 'datetime') return <span className="tabular-nums">{formatDateTime(String(raw), field.dateFormat)}</span>;
   if (field.type === 'checkbox') return <span>{raw ? 'Yes' : 'No'}</span>;
   if (field.type === 'icon') {
     return (

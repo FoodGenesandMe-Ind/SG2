@@ -151,7 +151,7 @@ const catalog: TableDef[] = [
     nameField: 'name',
     fields: [
       { api_name: 'id', label: 'Event id', type: 'number', system: true },
-      { api_name: 'at', label: 'When', type: 'date', system: true },
+      { api_name: 'at', label: 'When', type: 'datetime', system: true },
       { api_name: 'who', label: 'Who', type: 'person', system: true },
       { api_name: 'kind', label: 'Kind', type: 'list', system: true, options: eventKindOptions, validValues: codesOf(eventKindOptions), listIcons: true },
       { api_name: 'table', label: 'Table', type: 'text', system: true },

@@ -6,6 +6,7 @@ const LABELS: Record<FieldType, string> = {
   currency: 'Currency',
   percent: 'Percent',
   date: 'Date',
+  datetime: 'Date and time',
   duration: 'Duration',
   checkbox: 'Checkbox',
   list: 'List',

@@ -285,7 +285,7 @@ export function RecordCell({
     return <MultiLinkCell field={field} ids={[raw]} names={linkedNameList(field, [raw])} wrap={wrap} linkDisplay={linkDisplay} owner={name} />;
   }
   if (field.type === 'person' && typeof raw === 'string' && raw) return <PersonLink personId={raw} />;
-  const numeric = field.type === 'number' || field.type === 'duration' || field.type === 'date';
+  const numeric = field.type === 'number' || field.type === 'duration' || field.type === 'date' || field.type === 'datetime';
   return (
     <span className={`${wrap ? 'min-w-0 whitespace-normal break-words' : 'truncate'} ${numeric ? 'tabular-nums' : ''}`}>
       {cellText(field, shot, statusDisplay, fields)}

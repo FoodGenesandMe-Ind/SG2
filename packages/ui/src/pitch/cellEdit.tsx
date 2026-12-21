@@ -1,13 +1,13 @@
 import { choiceOf, choiceOptions as fieldChoices, tables, type EffectiveField } from '@sgp/mock-data';
 import { useEffect, useRef, useState } from 'react';
 import type { ChoiceOption } from './ChoiceEditor';
-import { formatDate, parseDateText } from './dates';
+import { formatDate, formatDateTime, parseDateText, parseDateTimeText } from './dates';
 import { DatePicker } from './DatePicker';
 import { numberEditText, parseNumberText } from './numberDisplay';
 import { linkableRecords, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 import { reverseIdsOf, reverseReadOnly } from './reverseLinks';
 
-const EDITABLE = new Set(['text', 'number', 'date', 'status', 'list', 'icon']);
+const EDITABLE = new Set(['text', 'number', 'date', 'datetime', 'status', 'list', 'icon']);
 /** Tables the platform keeps for itself; nothing links to their records from a cell. */
 const NOT_LINKABLE = new Set(tables.filter((table) => table.linkable === false).map((table) => table.api_name));
 
@@ -68,6 +68,7 @@ export function choiceValue(field: EffectiveField, shot: AnyRecord): string[] {
 export function fieldEditText(field: EffectiveField, shot: AnyRecord): string {
   const raw = shot[field.api_name];
   if (field.type === 'date') return typeof raw === 'string' ? formatDate(raw.slice(0, 10)) : '';
+  if (field.type === 'datetime') return typeof raw === 'string' ? formatDateTime(raw, field.dateFormat) : '';
   if (field.type === 'status' || field.type === 'list') {
     const code = String(raw ?? '');
     return choiceOf(field, code)?.label ?? code;
@@ -127,6 +128,10 @@ export function commitField(
   } else if (field.type === 'date') {
     const iso = parseDateText(trimmed);
     if (!iso) return { ok: false, reason: `Enter a date for ${field.label}.` };
+    stored = iso;
+  } else if (field.type === 'datetime') {
+    const iso = parseDateTimeText(trimmed);
+    if (!iso) return { ok: false, reason: `Enter a date and time for ${field.label}.` };
     stored = iso;
   } else if (field.type === 'status' || field.type === 'list') {
     const code = matchChoice(field, trimmed);
