@@ -3,6 +3,7 @@ import { lazy, Suspense, useState } from 'react';
 import { FlipList } from './FlipList';
 import { Icon } from './Icon';
 import { useReorder } from './reorder';
+import { StatusColorPicker } from './StatusColorPicker';
 import { StatusPill } from './StatusPill';
 
 // The icon libraries are large, so they load only when someone creates a status.
@@ -720,25 +721,13 @@ function CreateStatus({
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-fg-muted">Icon color</span>
-            <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Icon color">
-              {swatches.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  role="radio"
-                  aria-checked={color === swatch}
-                  aria-label={swatch}
-                  title={color === swatch ? `${swatch} is the icon color` : `Use ${swatch} for the icon`}
-                  className={`size-6 rounded-sm border-2 ${color === swatch ? 'border-fg' : 'border-transparent'}`}
-                  style={{ background: swatch }}
-                  onClick={() => setColor(swatch)}
-                />
-              ))}
-              <label className="ml-1 flex items-center gap-1 text-xs text-fg-subtle" title="Pick any other color">
-                Other
-                <input type="color" aria-label="Other color" value={color || '#6f7378'} onChange={(event) => setColor(event.target.value)} className="size-6 cursor-pointer rounded-sm bg-transparent" />
-              </label>
-            </div>
+            <StatusColorPicker
+              label="Icon color"
+              color={color}
+              swatches={swatches}
+              onChange={setColor}
+              swatchTitle={(swatch, selected) => (selected ? `${swatch} is the icon color` : `Use ${swatch} for the icon`)}
+            />
           </div>
         </>
       )}

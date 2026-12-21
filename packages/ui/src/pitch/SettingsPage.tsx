@@ -11,7 +11,7 @@ import {
 import { setTableInGlobalSearch, useExcludedSearchTables } from './globalSearchStore';
 import { blankName, nameTaken } from './nameRules';
 import { ThumbSizeSlider } from './PageControls';
-import { ThemeColorSelector } from './ThemeColorPicker';
+import { StatusColorPicker } from './StatusColorPicker';
 import { tableIcon } from './records';
 import { THEME_COLORS, THEME_FAMILIES, themeSwatches, type ThemeColorKey, type ThemeColors, type ThemeMode } from './themeCatalog';
 import {
@@ -386,7 +386,7 @@ function ThemeSwatches({
   );
 }
 
-/** Suggested theme colors, then the hue and saturation picker, already open on the current color. */
+/** The Status color picker, already set to the current theme color. */
 function ThemeColorPicker({
   label,
   color,
@@ -399,23 +399,14 @@ function ThemeColorPicker({
   onChange: (color: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3" data-theme-picker>
-      <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label={`${label} color suggestions`}>
-        {swatches.map((swatch) => (
-          <button
-            key={swatch}
-            type="button"
-            role="radio"
-            aria-checked={color === swatch}
-            aria-label={swatch}
-            title={color === swatch ? `${swatch} is the ${label} color` : `Use ${swatch} for ${label}`}
-            className={`size-6 rounded-sm border-2 ${color === swatch ? 'border-fg' : 'border-transparent'}`}
-            style={{ background: swatch }}
-            onClick={() => onChange(swatch)}
-          />
-        ))}
-      </div>
-      <ThemeColorSelector label={label} color={color} onChange={onChange} />
+    <div data-theme-picker>
+      <StatusColorPicker
+        label={`${label} color`}
+        color={color}
+        swatches={swatches}
+        onChange={onChange}
+        swatchTitle={(swatch, selected) => (selected ? `${swatch} is the ${label} color` : `Use ${swatch} for ${label}`)}
+      />
     </div>
   );
 }

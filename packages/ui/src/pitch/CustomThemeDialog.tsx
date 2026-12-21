@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { blankName, nameTaken } from './nameRules';
-import { THEME_COLORS, THEME_FAMILIES, shippedTheme, type ThemeColors, type ThemeMode } from './themeCatalog';
+import { THEME_COLORS, THEME_FAMILIES, shippedTheme, themeSwatches, type ThemeColors, type ThemeMode } from './themeCatalog';
 import { PALETTE_KINDS, harmonyColors, themeFromPalette, type PaletteKind } from './themePalette';
 import {
   createCustomTheme,
@@ -13,7 +13,7 @@ import {
   themeNames,
   useCustomThemes,
 } from './themeStore';
-import { ThemeColorSelector } from './ThemeColorPicker';
+import { StatusColorPicker } from './StatusColorPicker';
 
 const height = { height: 'var(--sgp-row-compact)' };
 const control =
@@ -83,7 +83,7 @@ export function CustomThemeDialog({ currentMode, onClose }: { currentMode: Theme
       <div
         role="dialog"
         aria-label="Custom theme"
-        className={`flex max-h-[90vh] w-full flex-col gap-3 overflow-hidden rounded-lg border border-line-strong bg-surface-raised p-4 text-fg shadow-lg ${paletteOpen ? 'max-w-[54rem]' : 'max-w-xl'}`}
+        className={`flex max-h-[90vh] w-full flex-col gap-3 overflow-hidden rounded-lg border border-line-strong bg-surface-raised p-4 text-fg shadow-lg ${paletteOpen ? 'max-w-2xl' : 'max-w-xl'}`}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -135,13 +135,24 @@ export function CustomThemeDialog({ currentMode, onClose }: { currentMode: Theme
           <button
             type="button"
             className="self-start text-sm text-accent hover:underline"
-            title={paletteOpen ? 'Starting palette is open. Pick a color, then a palette.' : 'Open a color picker and starting palettes.'}
+            title={paletteOpen ? 'Starting palette is open. Pick a color, then a palette.' : 'Open the Status color picker and starting palettes.'}
             aria-expanded={paletteOpen}
             onClick={openPalette}
           >
             Or, pick a starting palette.
           </button>
-          {paletteOpen ? <PaletteStart seed={seed} selected={palette} onSeed={setSeed} onPick={(kind) => { setPalette(kind); setStartId(''); }} /> : null}
+          {paletteOpen ? (
+            <PaletteStart
+              seed={seed}
+              swatches={themeSwatches(showingTheme(currentMode).colors)}
+              selected={palette}
+              onSeed={setSeed}
+              onPick={(kind) => {
+                setPalette(kind);
+                setStartId('');
+              }}
+            />
+          ) : null}
         </div>
         <div className="flex justify-end gap-2">
           <button
@@ -181,20 +192,28 @@ function ColorBar({ colors, label }: { colors: string[]; label: string }) {
 
 function PaletteStart({
   seed,
+  swatches,
   selected,
   onSeed,
   onPick,
 }: {
   seed: string;
+  swatches: string[];
   selected: PaletteKind | null;
   onSeed: (color: string) => void;
   onPick: (kind: PaletteKind) => void;
 }) {
   return (
-    <div className="flex items-start gap-4" data-palette-start>
-      <div className="shrink-0">
-        <ThemeColorSelector label="Starting palette" color={seed} onChange={onSeed} />
-      </div>
+    <div className="flex flex-col gap-3" data-palette-start>
+      <StatusColorPicker
+        label="Starting palette color"
+        color={seed}
+        swatches={swatches}
+        onChange={onSeed}
+        swatchTitle={(swatch, selectedSwatch) =>
+          selectedSwatch ? `${swatch} is the starting palette color` : `Use ${swatch} for the starting palette`
+        }
+      />
       <div className="grid min-w-0 flex-1 grid-cols-2 gap-2" role="radiogroup" aria-label="Starting palettes">
         {PALETTE_KINDS.map((kind) => {
           const colors = harmonyColors(kind.id, seed);
