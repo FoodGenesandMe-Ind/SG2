@@ -200,7 +200,7 @@ function ThemeSwatches({
         const away = shownKey === slot.key;
         const title = onOpen
           ? away
-            ? `${slot.label} is open below. Pick a color, or press Escape to put it back.`
+            ? `${slot.label} is open below. Pick a color, then click Done.`
             : `${name} ${slot.label} is ${colors[slot.key]}. Click the swatch or the label to change it.`
           : `${name} ${slot.label} is ${colors[slot.key]}. Open this theme to change a color.`;
         const body = (
@@ -245,13 +245,13 @@ function ThemeSwatches({
                 style={{ gridColumn: '1 / -1', height: phase === 'opening' ? 0 : undefined }}
                 data-theme-edit-row
               >
-                <div className="flex items-start gap-4 py-2" style={{ paddingLeft: `max(0px, calc(50% - ${size}px))` }}>
+                <div className="flex items-center gap-4 py-2">
                   <div ref={moverRef} className="flex shrink-0 flex-col items-center gap-2 text-center text-sm text-fg-muted" style={{ width: column }}>
                     <button
                       type="button"
                       className="flex w-full flex-col items-center gap-2 rounded-sm bg-row-selected"
                       aria-label={`${openSlot.label} color`}
-                      title={`${openSlot.label} is open. Pick a color, or press Escape to put it back.`}
+                      title={`${openSlot.label} is open. Pick a color, then click Done.`}
                       onClick={close}
                     >
                       <span className="shrink-0 rounded-md border border-line-strong" style={{ width: size, height: size, background: colors[openSlot.key] }} aria-hidden />
@@ -259,6 +259,14 @@ function ThemeSwatches({
                     </button>
                   </div>
                   <div className="min-w-0 flex-1">{picker}</div>
+                  <button
+                    type="button"
+                    className="ml-auto shrink-0 text-sm text-accent hover:underline"
+                    title={`Done. Put the ${openSlot.label} swatch back.`}
+                    onClick={close}
+                  >
+                    Done
+                  </button>
                 </div>
               </li>
             ) : null}
@@ -269,25 +277,21 @@ function ThemeSwatches({
   );
 }
 
-/** The Status color picker: the theme's own swatches, plus Other. */
+/** Suggested theme colors, then the color selector. The row stays open until Done. */
 function ThemeColorPicker({
   label,
   color,
   swatches,
   onChange,
-  onPicked,
 }: {
   label: string;
   color: string;
   swatches: string[];
   onChange: (color: string) => void;
-  /** Called after a palette color is chosen, so the swatch can return to its row. */
-  onPicked?: () => void;
 }) {
   return (
-    <div className="mt-2 flex flex-col gap-1 px-1" data-theme-picker>
-      <span className="text-sm text-fg-muted">{label} color</span>
-      <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label={`${label} color`}>
+    <div className="flex flex-wrap items-center gap-3" data-theme-picker>
+      <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label={`${label} color suggestions`}>
         {swatches.map((swatch) => (
           <button
             key={swatch}
@@ -298,24 +302,18 @@ function ThemeColorPicker({
             title={color === swatch ? `${swatch} is the ${label} color` : `Use ${swatch} for ${label}`}
             className={`size-6 rounded-sm border-2 ${color === swatch ? 'border-fg' : 'border-transparent'}`}
             style={{ background: swatch }}
-            onClick={() => {
-              onChange(swatch);
-              onPicked?.();
-            }}
+            onClick={() => onChange(swatch)}
           />
         ))}
-        <label className="ml-1 flex items-center gap-1 text-xs text-fg-subtle" title="Pick any other color">
-          Other
-          <input
-            type="color"
-            aria-label="Other color"
-            value={color}
-            onChange={(event) => onChange(event.target.value)}
-            onBlur={() => onPicked?.()}
-            className="size-6 cursor-pointer rounded-sm bg-transparent"
-          />
-        </label>
       </div>
+      <input
+        type="color"
+        aria-label={`${label} color`}
+        title={`Pick any color for ${label}`}
+        value={color}
+        onChange={(event) => onChange(event.target.value)}
+        className="size-6 cursor-pointer rounded-sm bg-transparent"
+      />
     </div>
   );
 }
@@ -603,9 +601,6 @@ export function SettingsPage({
                                 color={(themeColors(theme.id) ?? theme.colors)[picker.key]}
                                 swatches={themeSwatches(theme.colors)}
                                 onChange={(color) => setThemeColor(theme.id, picker.key, color)}
-                                onPicked={() => {
-                                  document.querySelector<HTMLButtonElement>('[data-theme-edit-row] button')?.click();
-                                }}
                               />
                             ) : undefined
                           }
