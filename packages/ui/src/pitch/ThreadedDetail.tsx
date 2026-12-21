@@ -65,6 +65,8 @@ function IconButton({ icon, label, onClick, active }: { icon: string; label: str
 
 function Composer({ replyToId }: { replyToId: string }) {
   const [mode, setMode] = useState<'public' | 'internal'>('public');
+  const [text, setText] = useState('');
+  const empty = !text.trim();
   return (
     <div
       className={`flex flex-col gap-2 rounded-lg border p-3 ${
@@ -89,6 +91,8 @@ function Composer({ replyToId }: { replyToId: string }) {
         aria-label={mode === 'public' ? 'Reply' : 'Internal note'}
         placeholder={mode === 'public' ? `Reply to ${personName(replyToId)}...` : 'Add an internal note...'}
         rows={3}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
         className="resize-none bg-transparent text-md outline-none placeholder:text-fg-subtle"
       />
       <div className="flex items-center gap-3 text-fg-subtle">
@@ -96,7 +100,10 @@ function Composer({ replyToId }: { replyToId: string }) {
         <Icon name="pen-line" />
         <Icon name="at-sign" />
         <button
-          className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse"
+          type="button"
+          disabled={empty}
+          title={empty ? 'Type the note before sending.' : 'Send this note'}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse disabled:cursor-default disabled:opacity-40"
           style={{ height: 'var(--sgp-row-compact)' }}
         >
           <Icon name="send" /> Send

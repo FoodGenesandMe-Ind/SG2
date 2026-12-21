@@ -4,12 +4,15 @@ import {
   pages,
   people,
   permissionsFor,
+  resolvePageScope,
+  tablePlacements,
   type EffectiveField,
   normalizeFilterGroups,
   normalizeGroupMatch,
   projectConditionalFormats,
   resolveTableConfig,
   withProjectValues,
+  projects,
   sameScope,
   tables,
   type ConditionalFormat,
@@ -19,7 +22,7 @@ import {
   type TableView,
   type ViewDisplay,
 } from '@sgp/mock-data';
-import { useCallback, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { recordMatchesFilterGroups } from './filterMatch';
 import { relatedField, withRelatedValues } from './relatedFields';
 import { ColumnMenu } from './ColumnMenu';
@@ -30,9 +33,15 @@ import { ComponentStrip } from './ComponentStrip';
 import type { Direction } from './directions';
 import { GanttZoomSlider, type GanttLayout } from './Gantt';
 import { Icon } from './Icon';
-import { HOME_PAGE_ID, NAV_WIDTH_DEFAULT, NAV_WIDTH_MAX, NAV_WIDTH_MIN, NavTreeSpecimen, PERMISSIONS_PAGE_ID, RECYCLE_BIN_PAGE_ID } from './NavTreeSpecimen';
+import { HOME_PAGE_ID, NAV_WIDTH_DEFAULT, NAV_WIDTH_MAX, NAV_WIDTH_MIN, NavTreeSpecimen, PERMISSIONS_PAGE_ID, RECYCLE_BIN_PAGE_ID, SETTINGS_PAGE_ID } from './NavTreeSpecimen';
+import { SettingsPage } from './SettingsPage';
+import { themeColorStyle } from './themeCatalog';
+import { useSessionTheme } from './themeStore';
+import { tableInGlobalSearch, useExcludedSearchTables } from './globalSearchStore';
 import { RecycleBinPage } from './RecycleBin';
-import { getRemovedByTable, recycleProjects, recycleRecords, useRecycled } from './recycleStore';
+import { getRemovedByTable, recycleProjects, recycleRecords, restoreRecycled, useRecycled } from './recycleStore';
+import { UndoNotice, undoLabel } from './UndoNotice';
+import { HoverTips } from './HoverTips';
 import { archiveProject, restoreArchivedProject, useArchivedProjects } from './archiveStore';
 import { RoleEditor } from './RoleEditor';
 import { PersonDetail } from './PersonDetail';
@@ -53,7 +62,9 @@ import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDeta
 import { reverseFieldsFor, setLinkContext, setReverseWriter } from './reverseLinks';
 import { RecordNavContext, type RecordNav } from './recordNav';
 import { setProjectIcon } from './projectIconStore';
-import { findRecord, idsOfValue, recordById, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
+import { setTableIcon, useTableIcons } from './tableIconStore';
+import { findRecord, idsOfValue, isTemplateProject, recordById, recordName, recordsOf, tableIcon, tableLabel, type AnyRecord } from './records';
+import { GlobalSearch, type SearchHit } from './GlobalSearch';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
 import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
 import { canReadLinkedRecord, canReadRecord, conditionBlock, EditBlockContext, LinkReadContext, type EditBlock } from './editRules';
@@ -62,22 +73,26 @@ import { CreateProjectDialog } from './CreateProjectDialog';
 import { CreateRecordDialog, NewRecordNotice } from './CreateRecordDialog';
 import { NewRecordContext, type NewRecordSignal } from './recordPages';
 import { useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
-import type { Breadcrumb } from './Breadcrumbs';
+import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { noteSubject } from './notes';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
 import {
+  applyLegacyReplacement,
   copyShots,
   DeleteProjectsDialog,
   DeleteRecordsDialog,
   exportShotsCsv,
+  LegacyPasteDialog,
+  legacyPasteIssues,
   PasteRecordsDialog,
   planPaste,
   RecordActionMenu,
   shotClip,
   useCopiedShots,
+  type LegacyPasteIssue,
 } from './recordActions';
 import { groupingLabel, taskGroupFields } from './grouping';
-import { defaultTablePages, getTablePage, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, VIEW_LABEL, type TablePageModel } from './tablePage';
+import { defaultTablePages, getTablePage, pageProject, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, VIEW_LABEL, type TablePageModel } from './tablePage';
 import { countLabel, tableKind } from './tableKind';
 import {
   analyzeQuickFilters,
@@ -95,7 +110,7 @@ const NAV_WIDTH_KEY = 'sgp.navWidth';
 
 const PROJECT_ID = 'prj01';
 
-export type SpecimenPage = 'shots' | 'tasks' | 'dashboard' | 'projects' | 'home';
+export type SpecimenPage = 'shots' | 'tasks' | 'dashboard' | 'projects' | 'home' | 'permissions';
 
 /** A link value after its field's tables changed: only ids still found in those tables stay. */
 function fitLinks(value: unknown, field: EffectiveField) {
@@ -117,24 +132,29 @@ function openable(detail: SpecimenDetail): SpecimenDetail {
   return detail.table === 'Note' ? { kind: 'note', id: detail.id } : { kind: 'issue', id: detail.id };
 }
 
-function TopBar({ viewerId }: { viewerId: string }) {
+function TopBar({
+  viewerId,
+  find,
+  onOpen,
+  undo,
+}: {
+  viewerId: string;
+  find: (query: string) => SearchHit[];
+  onOpen: (table: string, id: string) => void;
+  undo?: { label: string; onUndo: () => void; onDismiss: () => void };
+}) {
   const viewer = people.find((p) => p.id === viewerId);
   const initials = (viewer?.name ?? '?').split(' ').map((w) => w[0]).join('').slice(0, 2);
   return (
-    <header className="flex h-10 shrink-0 items-center gap-4 bg-chrome px-3 text-chrome-fg">
+    <header className="relative flex h-10 shrink-0 items-center gap-4 bg-chrome px-3 text-chrome-fg">
+      {undo && <UndoNotice label={undo.label} onUndo={undo.onUndo} onDismiss={undo.onDismiss} />}
       <span className="flex items-center gap-2 font-semibold tracking-tight">
         <Icon name="clapperboard" size={16} /> SGPipeline
       </span>
       <span className="text-sm text-chrome-muted">{company.name}</span>
-      <label className="mx-auto flex h-7 w-96 min-w-0 max-w-full items-center gap-2 rounded-md border border-chrome-muted/30 bg-chrome-fg/10 px-2 text-sm text-chrome-muted">
-        <Icon name="search" className="shrink-0" />
-        <input
-          aria-label="Global search"
-          placeholder="Global search"
-          className="min-w-0 flex-1 bg-transparent text-chrome-fg outline-none placeholder:text-chrome-muted"
-        />
-        <kbd className="font-mono text-xs">⌘K</kbd>
-      </label>
+      <span className="ml-auto">
+        <GlobalSearch find={find} onOpen={onOpen} />
+      </span>
       <span className="flex items-center gap-3 text-chrome-muted">
         <Icon name="sparkles" size={16} />
         <Icon name="inbox" size={16} />
@@ -318,9 +338,14 @@ export function Specimen({
   initialFormatColumn,
   initialProjectFormats,
   initialFieldsOpen = false,
-  initialFieldsMode = 'view',
   initialFieldsSection = 'fields',
 }: SpecimenProps) {
+  const sessionTheme = useSessionTheme();
+  const shownMode = sessionTheme?.mode ?? theme;
+  const themePaint = {
+    colorScheme: shownMode,
+    ...(sessionTheme?.colors ? themeColorStyle(sessionTheme.colors) : {}),
+  };
   const initialPageId =
     initialPage === 'tasks'
       ? TASKS_PAGE_ID
@@ -330,7 +355,9 @@ export function Specimen({
           ? 'pg-projects'
           : initialPage === 'home'
             ? HOME_PAGE_ID
-            : SHOTS_PAGE_ID;
+            : initialPage === 'permissions'
+              ? PERMISSIONS_PAGE_ID
+              : SHOTS_PAGE_ID;
   // Session edits, kept per table so every table page works the same way.
   const [recordPatches, setRawRecordPatches] = useState<PerTable<Record<string, Partial<AnyRecord>>>>({});
   type RecordPatches = PerTable<Record<string, Partial<AnyRecord>>>;
@@ -359,12 +386,12 @@ export function Specimen({
   const [quickFilter, setQuickFilter] = useState<QuickFilterState>(() => emptyQuickFilter());
   const [fieldsOpen, setFieldsOpen] = useState(initialFieldsOpen);
   const [fieldsStart, setFieldsStart] = useState<string | undefined>(undefined);
-  // The same dialog, two ways in: Manage fields (configuration) and Page > Configure (display options).
-  const [fieldsMode, setFieldsMode] = useState<'fields' | 'view'>(initialFieldsMode);
+  // Page > Configure is the only dialog: Database for fields, Display for views.
+  const [fieldsMode, setFieldsMode] = useState<'fields' | 'view'>('view');
   const [fieldsSection, setFieldsSection] = useState<'fields' | 'formats' | 'group' | 'data' | 'summary'>(initialFieldsSection);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [createRecordOpen, setCreateRecordOpen] = useState(false);
-  const [createdRecord, setCreatedRecord] = useState<{ id: string; n: number } | null>(null);
+  const [createdRecord, setCreatedRecord] = useState<{ id: string; ids?: string[]; n: number } | null>(null);
   const [offPageNotice, setOffPageNotice] = useState<string | null>(null);
   const [countFlash, setCountFlash] = useState(0);
   const [projectRoles] = useProjectRoles();
@@ -373,8 +400,8 @@ export function Specimen({
   const [companyAssignments] = useCompanyAssignments();
   const sessionProjects = useSessionProjects();
   const generatedPages = defaultTablePages(sessionProjects);
-  const openFields = (mode: 'fields' | 'view', field?: string, section: 'fields' | 'formats' | 'group' | 'data' | 'summary' = 'fields') => {
-    setFieldsMode(mode);
+  const openFields = (_mode: 'fields' | 'view', field?: string, section: 'fields' | 'formats' | 'group' | 'data' | 'summary' = 'fields') => {
+    setFieldsMode('view');
     setFieldsStart(field);
     setFieldsSection(section);
     setFieldsOpen(true);
@@ -385,6 +412,7 @@ export function Specimen({
     { kind: 'records'; x: number; y: number; shots: AnyRecord[] } | { kind: 'paste'; x: number; y: number } | null
   >(null);
   const [recordConfirm, setRecordConfirm] = useState<{ kind: 'delete'; shots: AnyRecord[] } | { kind: 'paste' } | null>(null);
+  const [legacyPaste, setLegacyPaste] = useState<{ shots: AnyRecord[]; issues: LegacyPasteIssue[]; index: number } | null>(null);
   const recordActions = {
     onRecords: (event: MouseEvent, shots: AnyRecord[]) => setRecordMenu({ kind: 'records', x: event.clientX, y: event.clientY, shots }),
     onBlank: (event: MouseEvent) => {
@@ -458,6 +486,8 @@ export function Specimen({
   });
   const [drafts, setDrafts] = useState<Record<string, PageLayout>>(saved);
   const [pageId, setPageId] = useState(initialPageId);
+  useExcludedSearchTables();
+  useTableIcons();
   const tablePage = (id: string) => extraPages.find((p) => p.id === id) ?? generatedPages.find((p) => p.id === id) ?? tablePageById(id);
   const dashboardPage = (id: string) => {
     const page = pages.find((item) => item.id === id);
@@ -498,8 +528,59 @@ export function Specimen({
     projectConditionalFormats.find((p) => p.projectId === projectId && p.table === table)?.formats ??
     [];
   const setProjectFormats = (formats: ConditionalFormat[]) => setProjectFormatsBy((all) => ({ ...all, [table]: formats }));
+  const recordPatchesRef = useRef(recordPatches);
+  recordPatchesRef.current = recordPatches;
+  const editBatch = useRef<{ table: string; before: Record<string, Partial<AnyRecord> | undefined> } | null>(null);
+  const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
+  const tableWords = (code: string) => {
+    const label = tableLabel(code);
+    const noun = tableKind(code, PROJECT_ID)?.noun ?? label;
+    return { singular: noun.charAt(0).toUpperCase() + noun.slice(1), plural: label };
+  };
+  const offerUndo = (label: string, run: () => void) => setUndo({ label, run });
+  const noteRecordEdit = (code: string, id: string) => {
+    if (!editBatch.current || editBatch.current.table !== code) {
+      editBatch.current = { table: code, before: {} };
+      queueMicrotask(() => {
+        const batch = editBatch.current;
+        editBatch.current = null;
+        if (!batch) return;
+        const ids = Object.keys(batch.before);
+        if (!ids.length) return;
+        const words = tableWords(batch.table);
+        offerUndo(undoLabel('edit', ids.length, words.singular, words.plural), () => {
+          setRecordPatches((all) => {
+            const nextTable = { ...all[batch.table] };
+            for (const recordId of ids) {
+              const previous = batch.before[recordId];
+              if (previous) nextTable[recordId] = previous;
+              else delete nextTable[recordId];
+            }
+            return { ...all, [batch.table]: nextTable };
+          });
+          if (batch.table === 'Project' || batch.table === 'Table') {
+            for (const recordId of ids) {
+              const previous = batch.before[recordId];
+              const icon =
+                typeof previous?.icon === 'string'
+                  ? previous.icon
+                  : batch.table === 'Table'
+                    ? tables.find((item) => item.api_name === recordId)?.icon
+                    : projects.find((item) => item.id === recordId)?.icon;
+              if (typeof icon !== 'string' || !icon) continue;
+              if (batch.table === 'Project') setProjectIcon(recordId, icon);
+              else setTableIcon(recordId, icon);
+            }
+          }
+        });
+      });
+    }
+    if (!(id in editBatch.current.before)) editBatch.current.before[id] = recordPatchesRef.current[code]?.[id];
+  };
   const patchRecord = (id: string, patch: Partial<AnyRecord>) => {
+    noteRecordEdit(table, id);
     if (table === 'Project' && typeof patch.icon === 'string') setProjectIcon(id, patch.icon);
+    if (table === 'Table' && typeof patch.icon === 'string') setTableIcon(id, patch.icon);
     setRecordPatches((all) => ({ ...all, [table]: { ...all[table], [id]: { ...all[table]?.[id], ...patch } } }));
   };
   const recordsEdited = withRecordEdits(basePage, addedRecords[table] ?? [], removedRecordIds[table] ?? []);
@@ -602,15 +683,25 @@ export function Specimen({
     lockOf: (id: string) => locks[id] ?? 'open',
     onEditRecord: permissionsFor(viewerId).read_only ? undefined : patchRecord,
     onToggleLock: permissionsFor(viewerId).manages_schema && table !== 'Event'
-      ? (id: string) =>
+      ? (id: string) => {
+          const currentLock = locks[id] ?? 'open';
+          if (currentLock === 'system') return;
+          const words = tableWords(table);
           setLocks((all) => {
-            const currentLock = all[id] ?? 'open';
-            if (currentLock === 'system') return all;
             const next = { ...all };
             if (currentLock === 'locked') delete next[id];
             else next[id] = 'locked';
             return next;
-          })
+          });
+          offerUndo(undoLabel(currentLock === 'locked' ? 'unlock' : 'lock', 1, words.singular, words.plural), () =>
+            setLocks((all) => {
+              const restored = { ...all };
+              if (currentLock === 'locked') restored[id] = 'locked';
+              else delete restored[id];
+              return restored;
+            }),
+          );
+        }
       : undefined,
   };
   const toggleCardHeader = (code: string) =>
@@ -752,7 +843,46 @@ export function Specimen({
   const projectScope = { level: 'project' as const, projectId: PROJECT_ID };
   const projectFolders = folders.filter((f) => sameScope(f.scope, projectScope));
   const projectName = basePage.projectId ? String(recordById('Project', basePage.projectId)?.name ?? '') : company.name;
-  const folderLabel = (p: TablePage) => (!p.shared ? 'My Pages' : folders.find((f) => f.id === p.folderId)?.name ?? projectName);
+  const folderLabel = (p: TablePage) => {
+    if (!p.shared) return 'My Pages';
+    const placedId =
+      p.folderId ??
+      tablePlacements.find((item) => {
+        if (item.table !== p.query.table) return false;
+        const project = pageProject(p);
+        return project ? item.scope.level === 'project' && item.scope.projectId === project : item.scope.level === 'company';
+      })?.folderId;
+    return folders.find((f) => f.id === placedId)?.name ?? projectName;
+  };
+  const startPageTrail = (): { project: string; folder?: string; name: string } => {
+    const admin = folders.find((folder) => folder.id === 'f-studio')?.name ?? 'Admin';
+    if (pageId === HOME_PAGE_ID) return { project: company.name, name: 'Home' };
+    if (pageId === PERMISSIONS_PAGE_ID) return { project: company.name, folder: admin, name: 'Permissions' };
+    if (pageId === SETTINGS_PAGE_ID) return { project: company.name, folder: admin, name: 'Settings' };
+    if (pageId === RECYCLE_BIN_PAGE_ID) return { project: company.name, name: 'Recycle bin' };
+    const dash = dashboardPage(pageId);
+    if (dash) {
+      const scope = resolvePageScope(dash);
+      const project = scope.level === 'project' ? String(recordById('Project', scope.projectId)?.name ?? scope.projectId) : company.name;
+      const folder = !dash.shared ? 'My Pages' : folders.find((folder) => folder.id === dash.folderId)?.name;
+      return { project, folder: folder && folder !== project ? folder : undefined, name: pageNames[dash.id] ?? dash.name };
+    }
+    const folder = current ? folderLabel(current) : undefined;
+    return {
+      project: projectName,
+      folder: folder && folder !== projectName ? folder : undefined,
+      name: current?.name ?? kind.label,
+    };
+  };
+  const startPageName = () => startPageTrail().name;
+  const pageTrailCrumbs = (lastClickable = false): Breadcrumb[] => {
+    const start = startPageTrail();
+    return [
+      { label: start.project },
+      ...(start.folder ? [{ label: start.folder }] : []),
+      lastClickable ? { label: start.name, onClick: closeDetail, title: `Go back to ${start.name}` } : { label: start.name },
+    ];
+  };
   const tableConfig = resolveTableConfig(table, projectId);
   const ganttIsTasks = kind.gantt === 'tasks';
   const Noun = `${kind.noun.charAt(0).toUpperCase()}${kind.noun.slice(1)}`;
@@ -794,6 +924,35 @@ export function Specimen({
   /** Any field except the thumbnail and the lock, hidden ones included. */
   const tableSortFields = () => orderedForPicking(allTableFields().filter((field) => field.type !== 'media' && field.api_name !== 'locked'));
 
+  const saveTabPage = (page: TablePage) => {
+    const layout = layoutFromPage(page);
+    setExtraPages((list) => [...list, page]);
+    setSaved((all) => ({ ...all, [page.id]: layout }));
+    setDrafts((all) => ({ ...all, [page.id]: layout }));
+    setPageId(page.id);
+    closeDetail();
+  };
+  const listedPages = [...pages, ...generatedPages, ...extraPages];
+  const pageSpaceOf = (page: { id: string; query?: { table: string }; type?: string }) => {
+    const scope = resolvePageScope(page as (typeof pages)[number]);
+    return scope.level === 'project' ? scope.projectId : 'company';
+  };
+  const namesInSpace = (space: string, exceptId?: string) =>
+    listedPages
+      .filter((page) => page.id !== exceptId && pageSpaceOf(page) === space)
+      .map((page) => pageNames[page.id] ?? page.name);
+  const currentSpace = current ? pageSpaceOf(current) : 'company';
+  const tabMenu = {
+    viewerId,
+    ownerId: viewerId,
+    levelLabel: projectName,
+    folders: [{ id: '', label: `${projectName} (top level)` }, ...projectFolders.map((f) => ({ id: f.id, label: f.name }))],
+    defaultFolderId: '',
+    onSavePage: saveTabPage,
+    takenPageNames: namesInSpace(currentSpace),
+    personalPageNames: namesInSpace('company'),
+    pageSpace: currentSpace === 'company' ? 'company' as const : 'project' as const,
+  };
   const saveCopy = (name: string, where: Pick<TablePage, 'shared' | 'folderId'>) => {
     if (!current) return;
     const id = `pg-session-${extraPages.length + 1}`;
@@ -813,6 +972,9 @@ export function Specimen({
       levelLabel={projectName}
       folders={[{ id: '', label: `${projectName} (top level)` }, ...projectFolders.map((f) => ({ id: f.id, label: f.name }))]}
       defaultFolderId={current.folderId ?? ''}
+      takenPageNames={namesInSpace(currentSpace)}
+      personalPageNames={namesInSpace('company')}
+      pageSpace={currentSpace === 'company' ? 'company' : 'project'}
       onRevert={() => setDrafts((all) => ({ ...all, [pageId]: savedLayout }))}
       onSave={() => setSaved((all) => ({ ...all, [pageId]: draft }))}
       onSaveAs={(name, folderId) => saveCopy(name, { shared: true, folderId: folderId || undefined })}
@@ -823,7 +985,7 @@ export function Specimen({
 
   const activePageId = detail?.kind === 'issue' ? 'pg-issues' : pageId;
   const openPage = (id: string) => {
-    if (id !== HOME_PAGE_ID && id !== PERMISSIONS_PAGE_ID && id !== RECYCLE_BIN_PAGE_ID && !dashboardPage(id) && !tablePage(id)) return;
+    if (id !== HOME_PAGE_ID && id !== PERMISSIONS_PAGE_ID && id !== RECYCLE_BIN_PAGE_ID && id !== SETTINGS_PAGE_ID && !dashboardPage(id) && !tablePage(id)) return;
     setPageId(id);
     setQuickFilter(emptyQuickFilter());
     closeDetail();
@@ -835,6 +997,7 @@ export function Specimen({
       breadcrumbs={[{ label: company.name }, { label: 'Home' }]}
       peerIds={[viewerId]}
       peerIndex={0}
+      tabMenu={tabMenu}
     />
   );
   const openRecord = (id: string) => goTo(openable({ kind: 'record', table, id }));
@@ -845,7 +1008,6 @@ export function Specimen({
       : recordsBelongToProject && !basePage.projectId
         ? `Each ${kind.noun} belongs to a project. Add ${kind.noun}s from that project's ${kind.label} page.`
         : undefined;
-  const requiredFields = manageFields.filter((field) => field.api_name === kind.nameField);
   /** Every record of the table, for a unique field's check. */
   const tableRecords = () => [
     ...recordsOf(table)
@@ -853,14 +1015,14 @@ export function Specimen({
       .map((record) => ({ ...record, ...recordPatches[table]?.[record.id] })),
     ...(addedRecords[table] ?? []),
   ];
-  /** A new record in this page's project with the values asked for, at the first shown status; the view then shows it. */
-  const createRecord = (values: Record<string, string>) => {
+  /** A new record in this page's project with the values asked for; the view then shows it. */
+  const createRecord = (values: Record<string, unknown>) => {
     const now = new Date().toISOString();
     const status = manageFields.find((field) => field.api_name === 'status' && field.type === 'status')?.validValues?.[0];
     const record: AnyRecord = {
       id: `${table}-new-${now.replace(/\D/g, '')}`,
       ...(basePage.projectId ? { project: basePage.projectId } : {}),
-      ...(status ? { status } : {}),
+      ...(status && values.status == null ? { status } : {}),
       ...values,
       created_at: now,
       created_by: viewerId,
@@ -870,15 +1032,32 @@ export function Specimen({
     setAddedRecords((all) => ({ ...all, [table]: [...(all[table] ?? []), record] }));
     setCreateRecordOpen(false);
     setCreatedRecord({ id: record.id, n: Date.now() });
+    const words = tableWords(table);
+    offerUndo(undoLabel('create', 1, words.singular, words.plural), () => {
+      setAddedRecords((all) => ({ ...all, [table]: (all[table] ?? []).filter((item) => item.id !== record.id) }));
+    });
   };
   const newRecordSignal: NewRecordSignal | null = createdRecord && {
     ...createdRecord,
-    onOffPage: (position, total) =>
+    onOffPage: (position, total) => {
+      const count = createdRecord.ids?.length ?? 1;
+      const records = count === 1 ? `Your new ${Noun} record was` : `Your ${count} new ${Noun} records were`;
       setOffPageNotice(
         position === null
-          ? `Your new ${Noun} record was created. It is not shown in this view.`
-          : `Your new ${Noun} record was created and placed in sort order ${position} of ${total}.`,
-      ),
+          ? `${records} created. ${count === 1 ? 'It is' : 'They are'} not shown in this view.`
+          : `${records} created and placed in sort order ${position} of ${total}.`,
+      );
+    },
+  };
+  const showAdded = (records: AnyRecord[]) => {
+    if (!records.length) return;
+    setAddedRecords((all) => ({ ...all, [table]: [...(all[table] ?? []), ...records] }));
+    setCreatedRecord({ id: records[0]!.id, ids: records.map((record) => record.id), n: Date.now() });
+    const ids = new Set(records.map((record) => record.id));
+    const words = tableWords(table);
+    offerUndo(undoLabel('paste', records.length, words.singular, words.plural), () => {
+      setAddedRecords((all) => ({ ...all, [table]: (all[table] ?? []).filter((item) => !ids.has(item.id)) }));
+    });
   };
   /** A record's detail page edits records of any table: the page's own go through its patches, others alongside. */
   const editDetailRecord = (code: string, id: string, patch: Partial<AnyRecord>) => {
@@ -886,7 +1065,9 @@ export function Specimen({
       patchRecord(id, patch);
       return;
     }
+    noteRecordEdit(code, id);
     if (code === 'Project' && typeof patch.icon === 'string') setProjectIcon(id, patch.icon);
+    if (code === 'Table' && typeof patch.icon === 'string') setTableIcon(id, patch.icon);
     setRecordPatches((all) => ({ ...all, [code]: { ...all[code], [id]: { ...all[code]?.[id], ...patch } } }));
   };
   const recordSource: RecordSource = {
@@ -922,9 +1103,9 @@ export function Specimen({
   const linkRead = (linkedTableCode: string, id: string) =>
     canReadLinkedRecord(projectRoles, viewerId, projectId, linkedTableCode, id, projectFields(linkedTableCode, projectId), recordSource.overrides);
   const detailLabel = (item: SpecimenDetail | null | undefined): string => {
-    if (!item) return current?.name ?? kind.label;
+    if (!item) return startPageName();
     if (item.kind === 'record') {
-      const record = recordById(item.table, item.id, recordSource.overrides);
+      const record = recordById(item.table, item.id, recordSource.overrides) ?? recordById(item.table, item.id);
       return record ? recordName(item.table, record) : tableLabel(item.table);
     }
     if (item.kind === 'linked') return `${item.owner} ${item.field.label}`;
@@ -947,17 +1128,28 @@ export function Specimen({
     setTrail(trail.slice(0, index));
   };
   /** Breadcrumbs as the path taken: the page you started on, every record you passed through, then this one. */
-  const pathCrumbs = (): Breadcrumb[] => {
-    const pageName = current?.name ?? kind.label;
-    return [
-      { label: projectName },
-      ...((current ? folderLabel(current) : 'Production') === projectName ? [] : [{ label: current ? folderLabel(current) : 'Production' }]),
-      { label: pageName, onClick: closeDetail, title: `Go back to ${pageName}` },
-      ...trail.flatMap((item, index) =>
-        item ? [{ label: crumbLabel(item), onClick: () => backTo(index), title: `Go back to ${detailLabel(item)}` }] : [],
-      ),
-      ...(detail ? [{ label: crumbLabel(detail) }] : []),
-    ];
+  const pathCrumbs = (): Breadcrumb[] => [
+    ...pageTrailCrumbs(true),
+    ...trail.flatMap((item, index) =>
+      item ? [{ label: crumbLabel(item), onClick: () => backTo(index), title: `Go back to ${detailLabel(item)}` }] : [],
+    ),
+    ...(detail ? [{ label: crumbLabel(detail) }] : []),
+  ];
+  const detailRecords = (code: string) => [
+    ...recordsOf(code)
+      .filter((record) => !(removedRecordIds[code] ?? []).includes(record.id))
+      .map((record) => ({ ...record, ...recordPatches[code]?.[record.id] })),
+    ...(addedRecords[code] ?? []),
+  ];
+  const sourceForDetail = (openTable: string, openId: string): RecordSource => {
+    if (openTable === table && patchedPage.allRecords.some((record) => record.id === openId)) return recordSource;
+    return {
+      ...recordSource,
+      overrides: {
+        ...recordSource.overrides,
+        [openTable]: detailRecords(openTable),
+      },
+    };
   };
   const rememberTab = (tab: string) => setDetail((now) => (now?.kind === 'record' ? { ...now, tab } : now));
 
@@ -970,23 +1162,14 @@ export function Specimen({
           id={open.id}
           direction={direction}
           statusDisplay={statusDisplay}
-          source={
-            open.table === table
-              ? recordSource
-              : {
-                  ...recordSource,
-                  overrides: {
-                    ...recordSource.overrides,
-                    [open.table]: recordsOf(open.table).map((record) => ({ ...record, ...recordPatches[open.table]?.[record.id] })),
-                  },
-                }
-          }
+          source={sourceForDetail(open.table, open.id)}
           onBack={goBack}
           backLabel={backLabel}
           onNavigate={(id) => setDetail({ kind: 'record', table: open.table, id })}
           breadcrumbs={pathCrumbs()}
           initialTab={open.tab}
           onTab={rememberTab}
+          tabMenu={tabMenu}
         />
       );
     }
@@ -1007,7 +1190,7 @@ export function Specimen({
       );
     }
     if (open.kind === 'issue') {
-      return <IssueDetail key={open.id} issueId={open.id} direction={direction} breadcrumbs={trail.length ? pathCrumbs() : undefined} />;
+      return <IssueDetail key={open.id} issueId={open.id} direction={direction} breadcrumbs={pathCrumbs()} />;
     }
     return (
       <NoteDetail
@@ -1017,7 +1200,7 @@ export function Specimen({
         statusDisplay={statusDisplay}
         onBackToShot={(id) => setDetail({ kind: 'record', table: 'Shot', id, tab: 'notes' })}
         onBackToShots={closeDetail}
-        breadcrumbs={trail.length ? pathCrumbs() : undefined}
+        breadcrumbs={pathCrumbs()}
       />
     );
   };
@@ -1047,7 +1230,7 @@ export function Specimen({
         <GanttZoomSlider zoom={draft.zoom} onZoom={setZoom} />
       ) : null;
     // While the notice about a new record is open, the count still reads as before; it changes, with a flash, on OK.
-    const held = offPageNotice && createdRecord ? 1 : 0;
+    const held = offPageNotice && createdRecord ? (createdRecord.ids?.length ?? 1) : 0;
     const shown = model.allRecords.length - (model.allRecords.some((record) => record.id === createdRecord?.id) ? held : 0);
     const counted = filtersAreActive ? `${shown} of ${countLabel(kind, queried.length - held)}` : countLabel(kind, shown);
     const grouped = currentGrouping.length ? `${counted}, grouped by ${groupingLabel(currentGrouping, fieldLabel)}` : `${counted}${filtersAreActive ? '' : ', not grouped'}`;
@@ -1197,12 +1380,65 @@ export function Specimen({
     );
   };
 
+  const findSearchHits = (query: string): SearchHit[] => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const hits: SearchHit[] = [];
+    for (const def of tables) {
+      if (!tableInGlobalSearch(def.api_name)) continue;
+      const removed = new Set(removedRecordIds[def.api_name] ?? []);
+      const rows = [...recordsOf(def.api_name), ...(addedRecords[def.api_name] ?? [])]
+        .filter((record) => !removed.has(record.id))
+        .map((record) => ({ ...record, ...recordPatches[def.api_name]?.[record.id] }));
+      for (const record of rows) {
+        if (def.api_name === 'Project' && (record.archived_at || record.is_template)) continue;
+        if (isTemplateProject(record.project)) continue;
+        const name = recordName(def.api_name, record);
+        if (!name.toLowerCase().includes(needle)) continue;
+        const project = typeof record.project === 'string' ? record.project : null;
+        if (!canReadRecord(projectRoles, viewerId, def.api_name, record, projectFields(def.api_name, project))) continue;
+        const kind = tableKind(def.api_name, project);
+        hits.push({
+          table: def.api_name,
+          id: record.id,
+          name,
+          tableLabel: def.label,
+          icon: tableIcon(def.api_name),
+          label: kind ? `${kind.noun.charAt(0).toUpperCase()}${kind.noun.slice(1)} ${name}`.trim() : name,
+        });
+      }
+    }
+    hits.sort((a, b) => {
+      const aPrefix = a.name.toLowerCase().startsWith(needle) ? 0 : 1;
+      const bPrefix = b.name.toLowerCase().startsWith(needle) ? 0 : 1;
+      return aPrefix - bPrefix || a.name.localeCompare(b.name, undefined, { numeric: true }) || a.tableLabel.localeCompare(b.tableLabel);
+    });
+    return hits.slice(0, 10);
+  };
+
   const screen = (
     <div
-      className={`sgp-dir-${direction.id} sgp-theme-${theme} w-full min-w-0 overflow-hidden rounded-lg border border-line bg-canvas font-sans text-md text-fg`}
-      style={{ colorScheme: theme }}
+      className={`sgp-dir-${direction.id} sgp-theme-${shownMode} w-full min-w-0 overflow-hidden rounded-lg border border-line bg-canvas font-sans text-md text-fg`}
+      style={themePaint}
     >
-      <TopBar viewerId={viewerId} />
+      <HoverTips />
+      <TopBar
+        viewerId={viewerId}
+        find={findSearchHits}
+        onOpen={recordNav.openRecord}
+        undo={
+          undo
+            ? {
+                label: undo.label,
+                onUndo: () => {
+                  undo.run();
+                  setUndo(null);
+                },
+                onDismiss: () => setUndo(null),
+              }
+            : undefined
+        }
+      />
       <div className="flex" style={{ height }}>
         <NavTreeSpecimen
           activePageId={activePageId}
@@ -1233,9 +1469,30 @@ export function Specimen({
                 : pageId === HOME_PAGE_ID
                   ? homeContent
                   : pageId === PERMISSIONS_PAGE_ID
-                    ? <RoleEditor fill />
+                    ? <RoleEditor fill pageCrumbs={pageTrailCrumbs()} tabMenu={tabMenu} />
                     : pageId === RECYCLE_BIN_PAGE_ID
-                      ? <RecycleBinPage />
+                      ? (
+                        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                          <div className="shrink-0 border-b border-line bg-surface px-4 py-2.5">
+                            <Breadcrumbs crumbs={pageTrailCrumbs()} />
+                          </div>
+                          <RecycleBinPage />
+                        </div>
+                      )
+                    : pageId === SETTINGS_PAGE_ID
+                      ? (
+                        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                          <div className="shrink-0 border-b border-line bg-surface px-4 py-2.5">
+                            <Breadcrumbs crumbs={pageTrailCrumbs()} />
+                          </div>
+                          <SettingsPage
+                            tableLabels={tableLabels}
+                            canChange={permissionsFor(viewerId).manages_schema}
+                            currentMode={shownMode}
+                            onThemeSaved={(name, undo) => offerUndo(`undo: save on ${name}`, undo)}
+                          />
+                        </div>
+                      )
                     : page === 'table'
                       ? pageContent()
                       : <DashboardPage page={dashboardPage(pageId)} />}
@@ -1258,7 +1515,7 @@ export function Specimen({
       </div>
       {showComponents && <ComponentStrip direction={direction} />}
       {menu && (
-        <div className={`sgp-dir-${direction.id} sgp-theme-${theme} font-sans text-md`}>
+        <div className={`sgp-dir-${direction.id} sgp-theme-${shownMode} font-sans text-md`} style={themePaint}>
           <ColumnMenu
             x={menu.x}
             y={menu.y}
@@ -1281,6 +1538,16 @@ export function Specimen({
                 ? () => setViewDisplay(shotView, (own) => ({ ...own, grouping: [{ field: menu.field, direction: 'asc' }] }))
                 : undefined
             }
+            onUngroup={
+              draft.view === 'gantt'
+                ? draft.taskGrouping.length
+                  ? () => update(() => ({ taskGrouping: [] }))
+                  : undefined
+                : shotView && groupingFor(shotView).length
+                  ? () => setViewDisplay(shotView, (own) => ({ ...own, grouping: [] }))
+                  : undefined
+            }
+            ungroupBlocked="This view is not grouped."
             onSummary={shotView ? () => openFields('view', menu.field, 'summary') : undefined}
             {...(() => {
               if (draft.view !== 'gantt' && menu.field === kind.nameField) {
@@ -1395,6 +1662,11 @@ export function Specimen({
           onClose={() => setRecordConfirm(null)}
           onConfirm={() => {
             recycleProjects(recordConfirm.shots, addedRecords, removedRecordIds, viewerId);
+            const ids = recordConfirm.shots.map((record) => record.id);
+            const words = tableWords('Project');
+            offerUndo(undoLabel('delete', ids.length, words.singular, words.plural), () => {
+              for (const id of ids) restoreRecycled('Project', id);
+            });
             setRecordConfirm(null);
           }}
         />
@@ -1420,24 +1692,48 @@ export function Specimen({
                 deletedBy: viewerId,
               })),
             );
+            const ids = recordConfirm.shots.map((record) => record.id);
+            const words = tableWords(table);
+            offerUndo(undoLabel('delete', ids.length, words.singular, words.plural), () => {
+              for (const id of ids) restoreRecycled(table, id);
+            });
             setRecordConfirm(null);
           }}
         />
       )}
       {recordConfirm?.kind === 'paste' && copiedRecords && (
         <PasteRecordsDialog
-          preview={planPaste(copiedRecords.records, model.allRecords, model, viewerId).preview}
+          preview={planPaste(copiedRecords.records, model.allRecords, model, viewerId, manageFields).preview}
           noun={kind.noun}
-          uniqueLabels={model.fields.filter((f) => f.unique).map((f) => f.label)}
+          uniqueLabels={manageFields.filter((f) => f.unique).map((f) => f.label)}
           onClose={() => setRecordConfirm(null)}
           onConfirm={() => {
             if (table === 'Event') {
               setRecordConfirm(null);
               return;
             }
-            const pasted = planPaste(copiedRecords.records, model.allRecords, model, viewerId).shots;
-            setAddedRecords((all) => ({ ...all, [table]: [...(all[table] ?? []), ...pasted] }));
+            const pasted = planPaste(copiedRecords.records, model.allRecords, model, viewerId, manageFields).shots;
+            const issues = legacyPasteIssues(pasted, manageFields, model.allRecords, basePage.projectId ?? null);
             setRecordConfirm(null);
+            if (issues.length) setLegacyPaste({ shots: pasted, issues, index: 0 });
+            else showAdded(pasted);
+          }}
+        />
+      )}
+      {legacyPaste && (
+        <LegacyPasteDialog
+          issue={legacyPaste.issues[legacyPaste.index]!}
+          projectId={basePage.projectId ?? null}
+          onClose={() => setLegacyPaste(null)}
+          onPick={(value) => {
+            const issue = legacyPaste.issues[legacyPaste.index]!;
+            const shots = applyLegacyReplacement(legacyPaste.shots, issue, value);
+            const issues = legacyPasteIssues(shots, manageFields, model.allRecords, basePage.projectId ?? null);
+            if (issues.length) setLegacyPaste({ shots, issues, index: 0 });
+            else {
+              showAdded(shots);
+              setLegacyPaste(null);
+            }
           }}
         />
       )}
@@ -1531,6 +1827,9 @@ export function Specimen({
           projectLabel={`every ${kind.label} page in ${projectName}`}
           records={model.allRecords}
           taskFields={taskFields}
+          takenPageNames={namesInSpace(currentSpace, pageId)}
+          pageSpace={currentSpace === 'company' ? 'company' : 'project'}
+          takenTableNames={tables.filter((item) => item.api_name !== (draft.queryTable ?? current?.query.table)).map((item) => tableLabels[item.api_name] ?? item.label)}
           onSaveTaskFields={(fields) => {
             setFieldPatchesBy((all) => ({
               ...all,
@@ -1545,6 +1844,7 @@ export function Specimen({
                         label: field.label,
                         api_name: field.api_name,
                         unique: field.unique,
+                        required: field.required,
                         formula: field.formula,
                         display: field.display,
                         validValues: field.validValues,
@@ -1648,6 +1948,7 @@ export function Specimen({
                         label: field.label,
                         api_name: field.api_name,
                         unique: field.unique,
+                        required: field.required,
                         formula: field.formula,
                         display: field.display,
                         validValues: field.validValues,
@@ -1696,10 +1997,11 @@ export function Specimen({
         />
       )}
       {createRecordOpen && (
-        <div className={`sgp-dir-${direction.id} sgp-theme-${theme} font-sans text-md`} style={{ colorScheme: theme }}>
+        <div className={`sgp-dir-${direction.id} sgp-theme-${shownMode} font-sans text-md`} style={themePaint}>
           <CreateRecordDialog
             noun={kind.noun}
-            fields={requiredFields}
+            table={table}
+            fields={manageFields.filter((field) => !field.related)}
             records={tableRecords()}
             projectId={basePage.projectId ?? null}
             onClose={() => setCreateRecordOpen(false)}
@@ -1708,7 +2010,7 @@ export function Specimen({
         </div>
       )}
       {offPageNotice && (
-        <div className={`sgp-dir-${direction.id} sgp-theme-${theme} font-sans text-md`} style={{ colorScheme: theme }}>
+        <div className={`sgp-dir-${direction.id} sgp-theme-${shownMode} font-sans text-md`} style={themePaint}>
           <NewRecordNotice
             message={offPageNotice}
             onOk={() => {
@@ -1719,7 +2021,7 @@ export function Specimen({
         </div>
       )}
       {createProjectOpen && (
-        <div className={`sgp-dir-${direction.id} sgp-theme-${theme} font-sans text-md`} style={{ colorScheme: theme }}>
+        <div className={`sgp-dir-${direction.id} sgp-theme-${shownMode} font-sans text-md`} style={themePaint}>
           <CreateProjectDialog
             creatorId={viewerId}
             projectRoles={projectRoles}
@@ -1734,7 +2036,7 @@ export function Specimen({
         </div>
       )}
       {formatColumn && current && page === 'table' && (
-        <div className={`sgp-dir-${direction.id} sgp-theme-${theme} font-sans text-md`} style={{ colorScheme: theme }}>
+        <div className={`sgp-dir-${direction.id} sgp-theme-${shownMode} font-sans text-md`} style={themePaint}>
           <ConditionalFormatDialog
             pageName={current.name}
             noun={kind.label.toLowerCase()}

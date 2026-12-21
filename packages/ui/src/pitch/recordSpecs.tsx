@@ -98,6 +98,7 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
   );
   return {
     icon: 'square-check',
+    table: 'Task',
     noun: 'task',
     plural: 'tasks',
     rows,
@@ -196,6 +197,7 @@ export function versionSpec(list: Version[], ctx: Ctx): RecordSpec<Version> {
   const taskName = (v: Version) => allTasks.find((t) => t.id === v.task)?.name ?? '';
   return {
     icon: 'square-play',
+    table: 'Version',
     noun: 'version',
     plural: 'versions',
     rows: list,
@@ -260,6 +262,7 @@ export function noteSpec(
   const versionCode = (n: Note) => versions.find((v) => v.id === n.version)?.name ?? '';
   return {
     icon: 'message-square',
+    table: 'Note',
     noun: 'note',
     plural: 'notes',
     rows: threads,
@@ -372,14 +375,15 @@ function ActivityItem({ event }: { event: PipelineEvent }) {
 export function activitySpec(list: PipelineEvent[]): RecordSpec<PipelineEvent> {
   return {
     icon: 'activity',
+    table: 'Event',
     noun: 'event',
-    plural: 'activity',
+    plural: 'events',
     rows: list,
     rowId: (e) => String(e.id),
     views: viewsFor('Event', null),
-    defaultView: 'card',
+    defaultView: 'table',
     columns: [
-      { key: 'at', label: 'When', width: '8.5rem', render: (e) => formatDateTime(e.at) },
+      { key: 'at', label: 'When', width: '13.5rem', render: (e) => <span className="tabular-nums">{formatDateTime(e.at)}</span> },
       { key: 'who', label: 'Who', width: '10rem', render: (e) => <PersonLink personId={e.who} />, sortValue: (e) => personName(e.who) },
       { key: 'kind', label: 'Kind', width: '5.5rem', render: (e) => <span className="capitalize text-fg-muted">{e.kind}</span> },
       { key: 'what', label: 'What happened', width: 'minmax(20rem, 1fr)', render: (e) => <span className="truncate">{e.name}</span>, sortValue: (e) => e.name },
@@ -409,6 +413,7 @@ export function activitySpec(list: PipelineEvent[]): RecordSpec<PipelineEvent> {
 export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
   return {
     icon: 'box',
+    table: 'Asset',
     noun: 'asset',
     plural: 'assets',
     rows: list,

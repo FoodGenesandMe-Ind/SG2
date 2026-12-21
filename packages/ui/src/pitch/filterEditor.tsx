@@ -437,17 +437,30 @@ function ScalarValue({
     );
   }
   if (field?.type === 'number' || field?.type === 'currency' || field?.type === 'duration' || filter.op === 'lt' || filter.op === 'gt') {
+    const badNumber = typeof filter.value === 'string' && filter.value.trim() !== '' && !Number.isFinite(Number(filter.value));
     return (
-      <input
-        type="number"
-        className={`${filterControl} w-[8rem]`}
-        style={height}
-        value={pending || typeof filter.value !== 'number' ? '' : filter.value}
-        disabled={locked}
-        aria-label={`${label} value`}
-        title={title}
-        onChange={(event) => onChange(Number(event.target.value))}
-      />
+      <span className="flex items-center gap-1.5">
+        <input
+          type="text"
+          inputMode="decimal"
+          className={`${filterControl} w-[8rem]`}
+          style={height}
+          value={pending || filter.value === '' || filter.value === undefined ? '' : String(filter.value)}
+          disabled={locked}
+          aria-label={`${label} value`}
+          aria-invalid={badNumber}
+          title={badNumber ? 'Enter a number.' : title}
+          onChange={(event) => {
+            const text = event.target.value;
+            if (!text.trim()) onChange('');
+            else {
+              const number = Number(text);
+              onChange(Number.isFinite(number) && text.trim() === String(number) ? number : text);
+            }
+          }}
+        />
+        {badNumber ? <span className="text-xs text-danger">Enter a number.</span> : null}
+      </span>
     );
   }
   return (
@@ -465,11 +478,17 @@ function ScalarValue({
 }
 
 /** A filter someone has finished: a field, a comparison, and a value when the comparison needs one. */
-export function filterComplete(filter: Filter): boolean {
+export function filterComplete(filter: Filter, fields: EffectiveField[] = []): boolean {
   if (!filter.field) return false;
   if (filter.op === 'is_null') return true;
   if (filter.value === undefined || filter.value === '') return false;
   if (Array.isArray(filter.value)) return filter.value.length > 0;
+  if (typeof filter.value === 'number') return Number.isFinite(filter.value);
+  const field = fields.find((item) => item.api_name === filter.field);
+  const numeric = field && (field.type === 'number' || field.type === 'currency' || field.type === 'percent' || field.type === 'duration');
+  if ((numeric || filter.op === 'lt' || filter.op === 'gt') && typeof filter.value === 'string') {
+    return filter.value.trim() !== '' && Number.isFinite(Number(filter.value));
+  }
   return true;
 }
 

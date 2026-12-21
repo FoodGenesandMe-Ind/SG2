@@ -1,7 +1,9 @@
 import { people, tables as schemaTables } from '@sgp/mock-data';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiJson } from './ApiJson';
+import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { Icon } from './Icon';
+import { blankName, nameTaken } from './nameRules';
 import { PaneResizeHandle, useThreePaneSplits } from './paneResize';
 import { PersonDetail, type PersonViewContext } from './PersonDetail';
 import {
@@ -38,6 +40,7 @@ import {
 } from './roles';
 import { AccessRow, MATRIX_COLS, MatrixLockHeader } from './accessMatrix';
 import { isProjectArchived } from './archiveStore';
+import { useProjectsMayCustomizeStatuses } from './companySettingsStore';
 import { tableIcon } from './records';
 import { useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
 
@@ -221,6 +224,11 @@ function NewPermissionDialog({
   const [mode, setMode] = useState<'copy' | 'scratch'>('copy');
   const [copyFrom, setCopyFrom] = useState(roles[0]?.id ?? '');
   const [name, setName] = useState('');
+  const nameProblem = blankName(name)
+    ? 'Enter a permission name.'
+    : nameTaken(name, roles.map((role) => role.name))
+      ? 'Permission name already taken.'
+      : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/70 p-4" role="presentation" onClick={onClose}>
@@ -272,7 +280,10 @@ function NewPermissionDialog({
           </label>
         </fieldset>
         <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Permission name</span>
+          <span className="flex flex-wrap items-baseline gap-x-2 text-xs font-semibold uppercase tracking-wide text-fg-subtle">
+            <span>Permission name</span>
+            {nameProblem ? <span className="font-normal normal-case tracking-normal text-danger">{nameProblem}</span> : null}
+          </span>
           <input
             className={control}
             style={height}
@@ -283,7 +294,8 @@ function NewPermissionDialog({
                 : 'New permission'
             }
             aria-label="New permission name"
-            title="Name for the new permission"
+            aria-invalid={!!nameProblem}
+            title={nameProblem ?? 'Name for the new permission'}
             onChange={(event) => setName(event.target.value)}
           />
         </label>
@@ -299,17 +311,18 @@ function NewPermissionDialog({
           </button>
           <button
             type="button"
-            className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
+            className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${nameProblem ? 'cursor-default bg-accent opacity-40' : 'bg-accent hover:bg-accent-hover'}`}
             style={height}
-            title="Create the permission"
+            disabled={!!nameProblem}
+            title={nameProblem ?? 'Create the permission'}
             onClick={() => {
+              if (nameProblem) return;
               if (mode === 'copy') {
                 const source = roles.find((role) => role.id === copyFrom);
                 if (!source) return;
-                onCreate(copyRole(source, name.trim() || undefined));
+                onCreate(copyRole(source, name.trim()));
               } else {
-                const role = blankRole(roles[0]?.scope ?? 'project', name.trim() || 'New permission');
-                onCreate(role);
+                onCreate(blankRole(roles[0]?.scope ?? 'project', name.trim()));
               }
             }}
           >
@@ -376,6 +389,9 @@ function RoleDetail({
 }) {
   const [openPods, setOpenPods] = useState<Record<string, boolean>>({ configuration: false });
   const [pending, setPending] = useState<RoleDraft | null>(null);
+  const allowProjectStatuses = useProjectsMayCustomizeStatuses();
+  const lockStatusWrites = role.scope === 'project' && !allowProjectStatuses;
+  const statusWriteLock = 'Projects cannot customize their own system Status fields. Turn that on in Admin > Settings.';
   const tables = roleTables(role.scope);
   const podIds = ['configuration', ...tables.map((table) => table.api_name)];
 
@@ -420,14 +436,19 @@ function RoleDetail({
           onToggle={() => togglePod('configuration')}
           onToggleAll={toggleAllPods}
           accesses={accessesForConfig(role)}
-          onSetColumn={(column) => apply(setConfigColumn(role, column))}
+          onSetColumn={(column) => apply(setConfigColumn(role, column, lockStatusWrites))}
         >
           {configItemsFor(role.scope).map((item) => (
             <AccessRow
               key={item.id}
               rowLabel={item.label}
               access={role.config[item.id] ?? { kind: 'hidden' }}
-              onToggle={(column) => apply(setConfigAccess(role, item.id, column))}
+              lockedColumns={
+                lockStatusWrites && item.id === 'manageStatusFields'
+                  ? { create: statusWriteLock, edit: statusWriteLock, delete: statusWriteLock }
+                  : undefined
+              }
+              onToggle={(column) => apply(setConfigAccess(role, item.id, column, lockStatusWrites))}
             />
           ))}
         </AccessSection>
@@ -1095,6 +1116,7 @@ function PermissionListItem({
   selected,
   onSelect,
   onRename,
+  takenNames,
   plusOneToken,
   onPlusOneDone,
 }: {
@@ -1102,6 +1124,7 @@ function PermissionListItem({
   selected: boolean;
   onSelect: () => void;
   onRename: (name: string) => void;
+  takenNames: string[];
   /** When set, play a +1 arrival ping on this permission. */
   plusOneToken?: number | null;
   onPlusOneDone?: () => void;
@@ -1109,6 +1132,13 @@ function PermissionListItem({
   const [naming, setNaming] = useState(false);
   const [draft, setDraft] = useState(role.name);
   const [flash, setFlash] = useState(0);
+  const nameProblem = !naming
+    ? null
+    : blankName(draft)
+      ? 'Enter a permission name.'
+      : nameTaken(draft, takenNames, role.name)
+        ? 'Permission name already taken.'
+        : null;
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -1124,7 +1154,11 @@ function PermissionListItem({
   }, [naming]);
 
   const commit = () => {
-    const next = draft.trim() || role.name;
+    if (blankName(draft) || nameTaken(draft, takenNames, role.name)) {
+      inputRef.current?.focus();
+      return;
+    }
+    const next = draft.trim();
     const changed = next !== role.name;
     setDraft(next);
     setNaming(false);
@@ -1147,7 +1181,8 @@ function PermissionListItem({
               style={height}
               value={draft}
               aria-label="Permission name"
-              title="Type the new permission name. Press Enter to keep it, or Escape to cancel."
+              aria-invalid={!!nameProblem}
+              title={nameProblem ?? 'Type the new permission name. Press Enter to keep it, or Escape to cancel.'}
               onChange={(event) => setDraft(event.target.value)}
               onBlur={commit}
               onKeyDown={(event) => {
@@ -1183,6 +1218,7 @@ function PermissionListItem({
               style={{ background: 'var(--sgp-color-success)' }}
             />
           )}
+          {nameProblem ? <span className="text-xs text-danger">{nameProblem}</span> : null}
           {plusOneToken != null && (
             <span
               key={plusOneToken}
@@ -1270,6 +1306,7 @@ function RolesTab({
                   setPlusOne(null);
                   setSelectedId(role.id);
                 }}
+                takenNames={roles.map((item) => item.name)}
                 onRename={(name) => {
                   setRoles((list) => list.map((item) => (item.id === role.id ? { ...item, name } : item)));
                 }}
@@ -1593,7 +1630,7 @@ function UsersTab({
 }
 
 /** Permissions admin: Project permissions, Company permissions, and People. */
-export function RoleEditor({ fill = false }: { fill?: boolean }) {
+export function RoleEditor({ fill = false, pageCrumbs, tabMenu }: { fill?: boolean; pageCrumbs?: Breadcrumb[]; tabMenu?: Omit<import('./RecordPage').DetailTabMenu, 'name' | 'projectId'> }) {
   const [tab, setTab] = useState<TopTab>('project');
   const [projectRoles, setProjectRoles] = useProjectRoles();
   const [companyRoles, setCompanyRoles] = useCompanyRoles();
@@ -1659,6 +1696,7 @@ export function RoleEditor({ fill = false }: { fill?: boolean }) {
           companyAssignments={companyAssignments}
           projectRoles={projectRoles}
           companyRoles={companyRoles}
+          tabMenu={tabMenu}
         />
       </div>
     );
@@ -1671,6 +1709,11 @@ export function RoleEditor({ fill = false }: { fill?: boolean }) {
       aria-label="Permissions"
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 pb-3 pt-3">
+        {pageCrumbs && (
+          <div className="mb-3 shrink-0">
+            <Breadcrumbs crumbs={pageCrumbs} />
+          </div>
+        )}
         <div role="tablist" aria-label="Permissions" className="flex shrink-0 gap-1">
           {(
             [

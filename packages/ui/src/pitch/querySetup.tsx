@@ -57,7 +57,8 @@ export function emptyQueryDraft(): QueryDraft {
 
 function filtersReady(draft: QueryDraft) {
   const filters = draft.filterGroups.flatMap((group) => group.filters);
-  return filters.length > 0 && filters.every(filterComplete);
+  const fields = resolveTableConfig(draft.table, null)?.fields ?? [];
+  return filters.length > 0 && filters.every((filter) => filterComplete(filter, fields));
 }
 
 function clearShow(draft: QueryDraft): QueryDraft {

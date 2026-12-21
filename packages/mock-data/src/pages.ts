@@ -102,6 +102,7 @@ export const pages: Page[] = [
     view: 'table',
     ownerId: 'p04',
     shared: true,
+    folderId: 'f-company-pages',
     query: { table: 'Issue', filters: [{ field: 'status', op: 'is_not', value: 'closed' }] },
   },
   {
@@ -166,6 +167,16 @@ export const pages: Page[] = [
     shared: true,
     folderId: 'f-studio',
     query: { table: 'Project', filters: [], columns: ['icon', 'code', 'name', 'started_from'] },
+  },
+  {
+    id: 'pg-tables',
+    name: 'Tables',
+    type: 'table',
+    view: 'table',
+    ownerId: 'p01',
+    shared: true,
+    folderId: 'f-studio',
+    query: { table: 'Table', filters: [], columns: ['icon', 'name', 'api_name', 'level', 'system'] },
   },
   {
     id: 'pg-funder-overview',

@@ -34,6 +34,7 @@ export function ChoiceEditor({
   value,
   multiple,
   canRemove = true,
+  heading,
   onCommit,
 }: {
   anchorRef: RefObject<HTMLElement | null>;
@@ -43,6 +44,8 @@ export function ChoiceEditor({
   multiple: boolean;
   /** Removing chips needs permission; without it, chips stay and only additions are allowed. */
   canRemove?: boolean;
+  /** Shown above the list when the pick applies to more than one record. */
+  heading?: string;
   onCommit: (value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => void;
 }) {
   const [chosen, setChosen] = useState<string[]>(value);
@@ -138,7 +141,7 @@ export function ChoiceEditor({
     <div
       ref={boxRef}
       role="dialog"
-      aria-label="Choose a value"
+      aria-label={heading ?? 'Choose a value'}
       className="fixed z-50 flex flex-col rounded-md border border-accent bg-surface-raised text-fg"
       style={{ left: place?.left ?? -9999, top: place?.top ?? -9999, width: place?.width, boxShadow: 'var(--sgp-shadow-overlay)' }}
       onMouseDown={(event) => {
@@ -149,6 +152,7 @@ export function ChoiceEditor({
       onClick={stop}
       onDoubleClick={stop}
     >
+      {heading && <p className="border-b border-line px-2 py-1 text-xs font-semibold text-fg">{heading}</p>}
       <div className="flex min-h-7 flex-wrap items-center gap-1 border-b border-line p-1">
         {multiple &&
           chosen.map((id) => {

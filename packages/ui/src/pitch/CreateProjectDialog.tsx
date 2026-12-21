@@ -1,6 +1,9 @@
 import { people, projects, templates, type Project } from '@sgp/mock-data';
 import { useMemo, useState } from 'react';
 import { Icon } from './Icon';
+import { nameTaken } from './nameRules';
+import { recordsOf } from './records';
+import { recycledProjectIds } from './recycleStore';
 import {
   READ_ONLY_PROJECT_ROLE_ID,
   activeProjects,
@@ -98,7 +101,6 @@ export function CreateProjectDialog({
     ...activeProjects().map((project) => ({ id: project.id, label: project.name, kind: 'project' as const })),
   ];
   const [name, setName] = useState('');
-  const [code, setCode] = useState('');
   const [sourceId, setSourceId] = useState(sources[0]?.id ?? '');
   const [keepPeople, setKeepPeople] = useState(true);
   const source = sources.find((item) => item.id === sourceId);
@@ -120,8 +122,15 @@ export function CreateProjectDialog({
   const rows = access ?? planned;
   const [adding, setAdding] = useState(false);
   const creatorHasRole = rows.some((row) => row.personId === creatorId);
-  const nameReady = name.trim().length > 0;
-  const createBlocked = !nameReady ? 'Enter a project name to create the project.' : undefined;
+  const deleted = new Set(recycledProjectIds());
+  const liveProjects = recordsOf('Project').filter((project) => !deleted.has(String(project.id)));
+  const nameProblem = !name.trim()
+    ? 'Enter a project name.'
+    : nameTaken(name, liveProjects.map((project) => String(project.name ?? '')))
+      ? 'Project name already taken.'
+      : null;
+  const nameReady = !nameProblem;
+  const createBlocked = nameProblem ?? undefined;
   const available = people.filter((person) => !rows.some((row) => row.personId === person.id));
 
   const resetAccess = () => setAccess(null);
@@ -138,7 +147,6 @@ export function CreateProjectDialog({
     const started_from_version = template?.current_version ?? sourceProject?.started_from_version;
     const project: Project = {
       id,
-      code: code.trim() || name.trim().slice(0, 3).toUpperCase(),
       name: name.trim(),
       logline: '',
       is_template: false,
@@ -170,25 +178,18 @@ export function CreateProjectDialog({
       >
         <h2 className="text-lg font-semibold">Create project</h2>
         <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Project name</span>
+          <span className="flex flex-wrap items-baseline gap-x-2 text-xs font-semibold uppercase tracking-wide text-fg-subtle">
+            <span>Project name</span>
+            {name.trim() && nameProblem ? <span className="font-normal normal-case tracking-normal text-danger">{nameProblem}</span> : null}
+          </span>
           <input
             className={control}
             style={height}
             value={name}
             aria-label="Project name"
-            title="Project name"
+            aria-invalid={!!nameProblem && !!name.trim()}
+            title={nameProblem ?? 'Project name'}
             onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Project code</span>
-          <input
-            className={control}
-            style={height}
-            value={code}
-            aria-label="Project code"
-            title="Project code. Leave blank to use the first three letters of the name."
-            onChange={(event) => setCode(event.target.value)}
           />
         </label>
         <label className="flex flex-col gap-1">

@@ -11,6 +11,7 @@ import {
 import type { CSSProperties } from 'react';
 import { calculateField } from './formulaValue';
 import { TODAY } from './Gantt';
+import { parseDateText } from './dates';
 import { formatDate } from './tablePage';
 
 /** How a field behaves in a condition. Calculated fields take the kind of their result. */
@@ -108,8 +109,30 @@ export function conditionReady(condition: FormatCondition, fields: EffectiveFiel
   if (value.kind === 'values') return value.values.length > 0;
   if (value.kind === 'today') return Number.isFinite(value.offsetDays);
   if (value.kind === 'field') return value.field.length > 0;
+  const field = fields.find((item) => item.api_name === condition.field);
+  const kind = kindOf(field, fields);
+  if (kind === 'number') return typeof value.value === 'number' && Number.isFinite(value.value);
+  if (kind === 'date') return typeof value.value === 'string' && !!parseDateText(value.value);
   if (typeof value.value === 'number') return Number.isFinite(value.value);
   return value.value.trim().length > 0;
+}
+
+/** Why a typed condition value cannot be kept, or null when it is fine or still empty. */
+export function conditionValueProblem(condition: FormatCondition, fields: EffectiveField[]): string | null {
+  if (!needsValue(condition.op) || condition.value?.kind !== 'value') return null;
+  const field = fields.find((item) => item.api_name === condition.field);
+  const kind = kindOf(field, fields);
+  const raw = condition.value.value;
+  if (kind === 'number') {
+    if (raw === '' || raw == null) return null;
+    return typeof raw === 'number' && Number.isFinite(raw) ? null : 'Enter a number.';
+  }
+  if (kind === 'date') {
+    const text = String(raw ?? '').trim();
+    if (!text) return null;
+    return parseDateText(text) ? null : 'Enter a date.';
+  }
+  return null;
 }
 
 /** A sensible starting value whenever the field or operator changes. */

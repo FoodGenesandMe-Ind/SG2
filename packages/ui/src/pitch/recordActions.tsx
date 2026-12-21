@@ -1,8 +1,13 @@
-import type { StatusDisplay } from '@sgp/mock-data';
+import { choiceOptions, people, type EffectiveField, type StatusDisplay } from '@sgp/mock-data';
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import {
+  isRequiredField,
+  legacyValueLabel,
+  requiredValueIsValid,
+} from './createRecordFields';
 import { Icon } from './Icon';
 import { cellText, uniqueCopy, type TablePageModel } from './tablePage';
-import type { AnyRecord } from './records';
+import { linkableRecords, recordName, type AnyRecord } from './records';
 
 export interface ShotClip {
   /** The table's plural name, for the exported file: "shots.csv". */
@@ -68,9 +73,15 @@ export interface PastePreview {
 }
 
 /** New shots from a paste: fresh ids and reserved fields, and " copy" on fields set unique. */
-export function planPaste(records: AnyRecord[], existing: AnyRecord[], page: TablePageModel, viewerId: string): { shots: AnyRecord[]; preview: PastePreview[] } {
+export function planPaste(
+  records: AnyRecord[],
+  existing: AnyRecord[],
+  page: TablePageModel,
+  viewerId: string,
+  fields: EffectiveField[] = page.fields,
+): { shots: AnyRecord[]; preview: PastePreview[] } {
   const taken: Record<string, Set<string>> = {};
-  for (const field of page.fields) {
+  for (const field of fields) {
     if (!field.unique) continue;
     taken[field.api_name] = new Set(existing.map((s) => String(s[field.api_name] ?? '')));
   }
@@ -95,6 +106,143 @@ export function planPaste(records: AnyRecord[], existing: AnyRecord[], page: Tab
     return shot;
   });
   return { shots, preview };
+}
+
+export interface LegacyPasteIssue {
+  field: EffectiveField;
+  /** The stored value that is no longer valid. */
+  value: string;
+  /** The name a person sees for that value. */
+  label: string;
+  count: number;
+}
+
+function storedKey(raw: unknown) {
+  if (raw == null) return '';
+  if (Array.isArray(raw)) return JSON.stringify(raw);
+  return String(raw);
+}
+
+/** Distinct required field + copied value pairs that cannot be kept on the new records. */
+export function legacyPasteIssues(
+  shots: AnyRecord[],
+  fields: EffectiveField[],
+  existing: AnyRecord[],
+  projectId: string | null,
+): LegacyPasteIssue[] {
+  const issues: LegacyPasteIssue[] = [];
+  for (const field of fields) {
+    if (!isRequiredField(field) || field.unique) continue;
+    const counts = new Map<string, { raw: unknown; count: number }>();
+    for (const shot of shots) {
+      const raw = shot[field.api_name];
+      if (requiredValueIsValid(field, raw, existing, projectId)) continue;
+      const key = storedKey(raw);
+      const current = counts.get(key);
+      if (current) current.count += 1;
+      else counts.set(key, { raw, count: 1 });
+    }
+    for (const [value, item] of counts) {
+      issues.push({ field, value, label: legacyValueLabel(field, item.raw) || value, count: item.count });
+    }
+  }
+  return issues;
+}
+
+/** Puts the chosen valid value on every pasted record that still holds this legacy value. */
+export function applyLegacyReplacement(shots: AnyRecord[], issue: LegacyPasteIssue, replacement: string): AnyRecord[] {
+  return shots.map((shot) => (storedKey(shot[issue.field.api_name]) === issue.value ? { ...shot, [issue.field.api_name]: replacement } : shot));
+}
+
+function replacementChoices(field: EffectiveField, projectId: string | null) {
+  if (field.type === 'status' || field.type === 'list') {
+    return choiceOptions(field).map((value) => ({ id: value.code, label: value.label }));
+  }
+  if (field.type === 'person') return people.map((person) => ({ id: person.id, label: person.name }));
+  if (field.type === 'link') {
+    const options: { id: string; label: string }[] = [];
+    for (const table of field.linkTo ?? []) {
+      for (const record of linkableRecords(table, projectId)) options.push({ id: record.id, label: recordName(table, record) });
+    }
+    return options;
+  }
+  return [];
+}
+
+/** Asks for a valid value to use in place of one retired required value, for every pasted record that holds it. */
+export function LegacyPasteDialog({
+  issue,
+  projectId,
+  onPick,
+  onClose,
+}: {
+  issue: LegacyPasteIssue;
+  projectId: string | null;
+  onPick: (value: string) => void;
+  onClose: () => void;
+}) {
+  const [choice, setChoice] = useState('');
+  const choices = replacementChoices(issue.field, projectId);
+  const verb = issue.count === 1 ? 'has' : 'have';
+  const blocked = !choice ? `Pick a valid ${issue.field.label} to use in its place.` : choices.length === 0 ? `There is no valid ${issue.field.label} to pick.` : null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-canvas/60 pt-24" onMouseDown={onClose}>
+      <div
+        role="dialog"
+        aria-label="Legacy value"
+        className="flex w-[32rem] flex-col gap-3 rounded-lg border border-line-strong bg-surface-raised p-4"
+        style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <p className="text-sm text-fg">
+          {issue.count} of the records you are copying {verb} a legacy value in{' '}
+          <em className="font-semibold">{issue.field.label}</em>: "{issue.label}" that is no longer valid. Please pick a valid value to be used in its place.
+        </p>
+        {choices.length > 0 ? (
+          <select
+            className="min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent"
+            style={rowHeight}
+            value={choice}
+            aria-label={issue.field.label}
+            title={`Pick a valid ${issue.field.label}`}
+            autoFocus
+            onChange={(event) => setChoice(event.target.value)}
+          >
+            <option value=""></option>
+            {choices.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            className="min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent"
+            style={rowHeight}
+            value={choice}
+            aria-label={issue.field.label}
+            title={`Enter a valid ${issue.field.label}`}
+            autoFocus
+            onChange={(event) => setChoice(event.target.value)}
+          />
+        )}
+        <div className="flex justify-end gap-2">
+          <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={rowHeight} title="Cancel. No records are created." onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover disabled:cursor-default disabled:opacity-50"
+            style={rowHeight}
+            disabled={!!blocked}
+            title={blocked ?? `Use this ${issue.field.label} on the copied records`}
+            onClick={() => choice && onPick(choice)}
+          >
+            Use this value
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /** Right-click on a shot row acts on the whole selection; right-click on empty space can paste. */
@@ -191,7 +339,7 @@ export function RecordActionMenu({
               role="menuitem"
               className={`${item} disabled:cursor-default disabled:opacity-50`}
               style={rowHeight}
-              title={archiveDisabledReason ?? `Archive ${count === 1 ? 'project' : `${count} projects`}. Archived projects leave the live Projects list and appear in the Archived folder.`}
+              title={archiveDisabledReason ?? `Archive ${count === 1 ? 'project' : `${count} projects`}. Archived projects stay on Admin > Projects, leave the live Projects list, and appear in the Archived folder.`}
               disabled={!!archiveDisabledReason}
               onClick={archiveDisabledReason ? undefined : onArchive}
             >

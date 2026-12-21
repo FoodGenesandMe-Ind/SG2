@@ -28,6 +28,7 @@ Architecture’s line: *The prototype and component library become the real fron
 6. **i18n plumbing** — chrome strings through a catalog; no `"Deleted " + n + " shots"`. English only in stories for now ([Product_roadmap](../Product_roadmap.md) §0.4.1).
 7. **Copy grammar** — correct UI English as you touch it.
 8. **One way to do each thing** — reuse; do not invent a second flash, dialog, or rename pattern.
+9. **Input validation** — every input the prototype accepts is checked before it is kept, and the reason stays visible until the value is valid. The real app repeats the same check on the server. See the cross-cutting checklist in [Product_roadmap.md](../Product_roadmap.md).
 
 ## What does not matter (skip or defer)
 

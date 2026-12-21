@@ -8,9 +8,11 @@ import {
   type GroupLevel,
   type Note,
   type StatusDisplay,
+  type TablePage,
   type Task,
   type Version,
 } from '@sgp/mock-data';
+import { PageMenu } from './PageMenu';
 import { useContext, useRef, useState, type ReactNode } from 'react';
 import { ProjectFieldsContext } from './projectFields';
 import { derivedNote } from './subtaskStatus';
@@ -21,7 +23,7 @@ import type { Direction } from './directions';
 import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { Icon } from './Icon';
 import { PersonLink, personName } from './people';
-import { RecordPage, type RecordSpec } from './RecordPage';
+import { RecordPage, type DetailTabMenu, type RecordSpec } from './RecordPage';
 import { activitySpec, assetSpec, noteSpec, taskSpec, versionSpec } from './recordSpecs';
 import { useRecordNav, type RecordNav } from './recordNav';
 import { findRecord, idsOfValue, nameKey, recordById, recordName, recordNameLabel, recordsOf, tableIcon, tableLabel, type AnyRecord } from './records';
@@ -145,6 +147,13 @@ export function RecordValue({
   if (field.type === 'person') return <PersonLink personId={String(raw)} />;
   if (field.type === 'date') return <span className="tabular-nums">{formatDate(String(raw).slice(0, 10))}</span>;
   if (field.type === 'checkbox') return <span>{raw ? 'Yes' : 'No'}</span>;
+  if (field.type === 'icon') {
+    return (
+      <span className="flex items-center text-fg-muted" title={`${field.label}: ${String(raw)}`}>
+        <Icon name={String(raw)} size={15} />
+      </span>
+    );
+  }
   if (field.type === 'duration') return <span className="tabular-nums">{String(raw)}d</span>;
   if (field.type === 'percent' && typeof raw === 'number') return <span className="tabular-nums">{Math.round(raw * 100)}%</span>;
   if ((field.type === 'currency' || field.type === 'summary') && typeof raw === 'number') {
@@ -288,6 +297,7 @@ function RecordInfo({
   ctx,
   name,
   edit,
+  tabMenu,
 }: {
   table: string;
   record: AnyRecord;
@@ -295,10 +305,28 @@ function RecordInfo({
   ctx: Ctx;
   name: string;
   edit: DetailEdit | null;
+  tabMenu?: DetailTabMenu;
 }) {
   const [showHidden, setShowHidden] = useState(false);
+  const [savedHidden, setSavedHidden] = useState(false);
   const hiddenCount = fields.filter((f) => f.hidden).length;
   const shown = fields.filter((f) => showHidden || !f.hidden);
+  const infoPage = (pageName: string, shared: boolean, folderId: string | undefined): TablePage => ({
+    id: `pg-tab-${Date.now()}`,
+    name: pageName,
+    type: 'table',
+    view: 'table',
+    ownerId: tabMenu?.viewerId ?? 'p01',
+    shared,
+    ...(folderId ? { folderId } : {}),
+    query: {
+      table,
+      filters: [
+        ...(tabMenu?.projectId ? [{ field: 'project', op: 'is' as const, value: tabMenu.projectId }] : []),
+        { field: 'id', op: 'in', value: [record.id] },
+      ],
+    },
+  });
   return (
     <div className="flex flex-col">
       <div className="flex items-center gap-3 border-b border-line px-4 py-2 text-sm">
@@ -310,6 +338,28 @@ function RecordInfo({
             <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} className="accent-[var(--sgp-color-accent)]" />
             Show {hiddenCount} {hiddenCount === 1 ? 'field' : 'fields'} that {hiddenCount === 1 ? 'is' : 'are'} hidden
           </label>
+        )}
+        {tabMenu && (
+          <span className={hiddenCount > 0 ? '' : 'ml-auto'}>
+            <PageMenu
+              noun="Tab"
+              pageName={tabMenu.name}
+              shared
+              ownerId={tabMenu.ownerId}
+              viewerId={tabMenu.viewerId}
+              changes={showHidden === savedHidden ? [] : ['Show hidden fields']}
+              levelLabel={tabMenu.levelLabel}
+              folders={tabMenu.folders}
+              defaultFolderId={tabMenu.defaultFolderId}
+              takenPageNames={tabMenu.takenPageNames}
+              personalPageNames={tabMenu.personalPageNames}
+              pageSpace={tabMenu.pageSpace}
+              onRevert={() => setShowHidden(savedHidden)}
+              onSave={() => setSavedHidden(showHidden)}
+              onSaveAs={(pageName, folderId) => tabMenu.onSavePage(infoPage(pageName, true, folderId || undefined))}
+              onSaveToMyPages={(pageName) => tabMenu.onSavePage(infoPage(pageName, false, undefined))}
+            />
+          </span>
         )}
       </div>
       <dl className="grid grid-cols-[12rem_minmax(0,1fr)_14rem] items-center gap-x-4 px-4 text-md">
@@ -365,6 +415,7 @@ export function RecordDetail({
   breadcrumbs,
   initialTab = 'activity',
   onTab,
+  tabMenu,
 }: {
   /** The path taken to this record. */
   breadcrumbs?: Breadcrumb[];
@@ -380,6 +431,8 @@ export function RecordDetail({
   backLabel: string;
   /** Previous / next record of the same table, replacing this page rather than stacking on it. */
   onNavigate: (id: string) => void;
+  /** Page-menu actions for each tab, labeled Tab. */
+  tabMenu?: Omit<DetailTabMenu, 'name' | 'projectId'>;
 }) {
   const nav = useRecordNav();
   const ctx = { direction, statusDisplay, fieldsOf: useContext(ProjectFieldsContext) };
@@ -436,7 +489,7 @@ export function RecordDetail({
   const recordIds = new Set([record.id, ...allTasks.filter((task) => task.link === record.id).map((task) => task.id), ...links.flatMap((link) => link.rows.map((row) => row.id))]);
   const activity = events.filter((event) => recordIds.has(event.record)).sort((a, b) => b.id - a.id);
   const tabs = [
-    { id: 'activity', label: 'Activity', count: activity.length },
+    { id: 'activity', label: 'Events', count: activity.length },
     { id: 'info', label: `${noun} info` },
     ...links.map((link) => ({ id: link.id, label: link.label, count: link.rows.length })),
   ];
@@ -535,10 +588,11 @@ export function RecordDetail({
             direction={direction}
             grouping={groupings.activity ?? []}
             onGrouping={(levels) => setGroupings((all) => ({ ...all, activity: levels }))}
-            groupNote={`This is the activity for ${name}. Its grouping is separate from any other page.`}
+            groupNote={`These are the events for ${name}. Their grouping is separate from any other page.`}
+            tabMenu={tabMenu ? { ...tabMenu, name: 'Events', projectId: typeof record.project === 'string' ? record.project : null } : undefined}
           />
         )}
-        {activeTab === 'info' && <RecordInfo table={table} record={record} fields={fields} ctx={ctx} name={name} edit={edit} />}
+        {activeTab === 'info' && <RecordInfo table={table} record={record} fields={fields} ctx={ctx} name={name} edit={edit} tabMenu={tabMenu ? { ...tabMenu, name: `${noun} info`, projectId: typeof record.project === 'string' ? record.project : null } : undefined} />}
         {current && (
           <RecordPage
             key={current.id}
@@ -547,6 +601,7 @@ export function RecordDetail({
             grouping={groupings[current.id] ?? []}
             onGrouping={(levels) => setGroupings((all) => ({ ...all, [current.id]: levels }))}
             groupNote={`${current.note} Their grouping is separate from any other page.`}
+            tabMenu={tabMenu ? { ...tabMenu, name: current.label, projectId: typeof record.project === 'string' ? record.project : null } : undefined}
           />
         )}
       </div>

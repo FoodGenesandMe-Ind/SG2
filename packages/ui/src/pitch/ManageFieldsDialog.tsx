@@ -33,8 +33,10 @@ import { reverseCodesOf, reverseFieldsFor } from './reverseLinks';
 import { LIST_TERM, StatusOptions, StatusShowList } from './StatusConfig';
 import { isProjectArchived } from './archiveStore';
 import { draftFromQuery, emptyQueryDraft, queryDraftHint, queryDraftReady, queryFromDraft, QuerySetup, type QueryDraft } from './querySetup';
-import { tableIcon, tableLabel } from './records';
+import { tableIcon } from './records';
+import { projectStatusCustomizationBlock, useProjectsMayCustomizeStatuses } from './companySettingsStore';
 import { Icon } from './Icon';
+import { blankName, nameTaken } from './nameRules';
 import { PaneResizeHandle, useSessionSplits, useThreePaneSplits } from './paneResize';
 import type { WrapByPlace, WrapPlace } from './wrap';
 import { AccessRow, MatrixLockHeader } from './accessMatrix';
@@ -72,6 +74,15 @@ const TYPES: Array<{ value: FieldType; label: string }> = [
 ];
 
 const isLinkType = (type: FieldType) => type === 'link' || type === 'multi_link';
+
+function fieldRenameProblem(name: string, fields: EffectiveField[], self: { api_name?: string }, table?: string) {
+  if (blankName(name)) return 'Enter a field name.';
+  const api = apiNameFromLabel({ api_name: 'field', label: name.trim() });
+  const clash = fields.some(
+    (item) => item.api_name !== self.api_name && ((item.api_name ?? '') === api || item.label.toLowerCase() === name.trim().toLowerCase()),
+  );
+  return clash ? `Name already taken on ${table ?? 'this table'}.` : null;
+}
 
 /** Types a field can have but nobody picks for a new one: Status is a system field on the tables that have one. */
 const SYSTEM_TYPE_LABELS: Partial<Record<FieldType, string>> = { status: 'Status' };
@@ -199,6 +210,9 @@ export function ManageFieldsDialog({
   records = [],
   projectId = null,
   pageProjectId = projectId,
+  takenPageNames = [],
+  pageSpace = 'company',
+  takenTableNames = [],
   initialSection = 'fields',
   viewPreview,
   onSave,
@@ -266,6 +280,11 @@ export function ManageFieldsDialog({
   projectId?: string | null;
   /** The page's own project; null on Company pages, which edit Company's statuses and cannot start a project's own. */
   pageProjectId?: string | null;
+  /** Other page names in this project, or in Company pages. */
+  takenPageNames?: string[];
+  pageSpace?: 'project' | 'company';
+  /** Other table display names. */
+  takenTableNames?: string[];
   /** The Configure tab to open on. */
   initialSection?: 'fields' | 'formats' | 'group' | 'data' | 'summary';
   /** Live page data for the Display WYSIWYG preview. Absent: preview shows a short note. */
@@ -303,6 +322,15 @@ export function ManageFieldsDialog({
   const [naming, setNaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(viewFields?.pageName ?? tableLabel);
   const [nameFlash, setNameFlash] = useState(0);
+  const pageNameProblem = !naming
+    ? null
+    : blankName(nameDraft)
+      ? 'Enter a page name.'
+      : nameTaken(nameDraft, takenPageNames, pageName)
+        ? pageSpace === 'project'
+          ? 'Page name already taken in this project.'
+          : 'Page name already taken in Company pages.'
+        : null;
   // Locked from the page as opened: relocating the page is how the project filter becomes editable.
   const projectLocked = isProjectScopedPage(viewFields?.queryFilterGroups ?? []);
   // The field list's width in Manage fields, once its divider is dragged; until then it fits its content.
@@ -481,7 +509,11 @@ export function ManageFieldsDialog({
     pendingEdit.current = edit;
   };
   const commitPageName = () => {
-    const next = nameDraft.trim() || pageName;
+    if (blankName(nameDraft) || nameTaken(nameDraft, takenPageNames, pageName)) {
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[aria-label="Page name"]')?.focus());
+      return;
+    }
+    const next = nameDraft.trim();
     const changed = next !== pageName;
     setPageName(next);
     setNameDraft(next);
@@ -1099,50 +1131,6 @@ export function ManageFieldsDialog({
       </div>
     ) : schemaField ? (
       <div data-field-detail className="contents">
-        {schemaField.reverseOf && (
-          <div className="mb-3 flex flex-col gap-2">
-            <p className="text-sm font-semibold">Reverse link field</p>
-            <p className="text-sm text-fg-muted">
-              {reverseOwnerCopy(schemaField.reverseOf)}
-            </p>
-            <button
-              type="button"
-              className="self-start text-sm text-accent hover:underline"
-              title={reverseOpenTitle(schemaField.reverseOf, schemaFields)}
-              onClick={() => {
-                const ownerTable = schemaField.reverseOf?.split('.')[0];
-                const ownerField = schemaField.reverseOf?.split('.')[1];
-                if (ownerTable === 'Task' && ownerField && ganttFieldTables) {
-                  setDataSchemaTable('Task');
-                  setTaskSelected(ownerField);
-                  return;
-                }
-                if (ownerField && schemaFields.some((item) => item.api_name === ownerField)) select(`table:${ownerField}`);
-              }}
-            >
-              {reverseOpenLabel(schemaField.reverseOf)}
-            </button>
-            <button
-              type="button"
-              className="self-start text-sm text-accent hover:underline"
-              title={schemaField.hidden ? `${schemaField.label} is hidden. Click to show it.` : `${schemaField.label} is shown. Click to hide it.`}
-              onClick={() => {
-                if (!schemaField.hidden) {
-                  const places = [
-                    visible.includes(schemaField.api_name) ? 'this page' : '',
-                    saved.shown.includes(schemaField.api_name) ? 'the Page as you saved it' : '',
-                    ...(fieldPlaces?.(schemaField.api_name) ?? []),
-                  ].filter(Boolean);
-                  const unique = [...new Set(places)];
-                  if (unique.length && !window.confirm(`${schemaField.label} is used on ${unique.join(', ')}. Hide it? Its column leaves those pages while it is hidden. Saved filters and query fields keep working.`)) return;
-                }
-                updateField(schemaField.api_name, { hidden: !schemaField.hidden });
-              }}
-            >
-              {schemaField.hidden ? 'Show reverse link field' : 'Hide reverse link field'}
-            </button>
-          </div>
-        )}
         {editable ? (
           <CustomFieldEditor
             key={`${configuringTasks ? 'task' : 'page'}:${schemaField.api_name}`}
@@ -1238,6 +1226,49 @@ export function ManageFieldsDialog({
                 })()}
               />
           </>
+        )}
+        {schemaField.reverseOf && (
+          <div className="mt-3 flex flex-col gap-2">
+            <p className="text-sm text-fg-muted">
+              {reverseOwnerCopy(schemaField.reverseOf)}
+            </p>
+            <button
+              type="button"
+              className="self-start text-sm text-accent hover:underline"
+              title={reverseOpenTitle(schemaField.reverseOf, schemaFields)}
+              onClick={() => {
+                const ownerTable = schemaField.reverseOf?.split('.')[0];
+                const ownerField = schemaField.reverseOf?.split('.')[1];
+                if (ownerTable === 'Task' && ownerField && ganttFieldTables) {
+                  setDataSchemaTable('Task');
+                  setTaskSelected(ownerField);
+                  return;
+                }
+                if (ownerField && schemaFields.some((item) => item.api_name === ownerField)) select(`table:${ownerField}`);
+              }}
+            >
+              {reverseOpenLabel(schemaField.reverseOf)}
+            </button>
+            <button
+              type="button"
+              className="self-start text-sm text-accent hover:underline"
+              title={schemaField.hidden ? `${schemaField.label} is hidden. Click to show it.` : `${schemaField.label} is shown. Click to hide it.`}
+              onClick={() => {
+                if (!schemaField.hidden) {
+                  const places = [
+                    visible.includes(schemaField.api_name) ? 'this page' : '',
+                    saved.shown.includes(schemaField.api_name) ? 'the Page as you saved it' : '',
+                    ...(fieldPlaces?.(schemaField.api_name) ?? []),
+                  ].filter(Boolean);
+                  const unique = [...new Set(places)];
+                  if (unique.length && !window.confirm(`${schemaField.label} is used on ${unique.join(', ')}. Hide it? Its column leaves those pages while it is hidden. Saved filters and query fields keep working.`)) return;
+                }
+                updateField(schemaField.api_name, { hidden: !schemaField.hidden });
+              }}
+            >
+              {schemaField.hidden ? 'Show reverse link field' : 'Hide reverse link field'}
+            </button>
+          </div>
         )}
       </div>
     ) : (
@@ -1380,8 +1411,19 @@ export function ManageFieldsDialog({
                 const tableName = configuringTasks
                   ? tables.find((item) => item.api_name === 'Task')?.label ?? 'Tasks'
                   : views.queryTableLabel ?? tables.find((item) => item.api_name === systemName)?.label ?? systemName;
+                const tableNameProblem = !tableNaming
+                  ? null
+                  : blankName(tableNameDraft)
+                    ? 'Enter a table name.'
+                    : nameTaken(tableNameDraft, takenTableNames, tableName)
+                      ? 'Table name already taken.'
+                      : null;
                 const commitTableName = () => {
-                  const next = tableNameDraft.trim() || tableName;
+                  if (blankName(tableNameDraft) || nameTaken(tableNameDraft, takenTableNames, tableName)) {
+                    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[aria-label="Table name"]')?.focus());
+                    return;
+                  }
+                  const next = tableNameDraft.trim();
                   setTableNaming(false);
                   if (next === tableName) {
                     setTableNameDraft(tableName);
@@ -1417,6 +1459,7 @@ export function ManageFieldsDialog({
                               }
                               if (event.key === 'Escape') {
                                 event.preventDefault();
+                                event.stopPropagation();
                                 setTableNameDraft(tableName);
                                 setTableNaming(false);
                               }
@@ -1441,6 +1484,7 @@ export function ManageFieldsDialog({
                         <span className="shrink-0 font-mono text-xs text-fg-subtle" title={`System name: ${systemName}`}>
                           {systemName}
                         </span>
+                        {tableNameProblem ? <span className="text-xs text-danger">{tableNameProblem}</span> : null}
                         {!configuringTasks && (
                           <button
                             type="button"
@@ -1818,6 +1862,7 @@ export function ManageFieldsDialog({
                         }
                         if (event.key === 'Escape') {
                           event.preventDefault();
+                          event.stopPropagation();
                           setNameDraft(pageName);
                           setNaming(false);
                         }
@@ -1842,6 +1887,7 @@ export function ManageFieldsDialog({
                     </span>
                   )}
                 </div>
+                {pageNameProblem ? <span className="text-xs text-danger">{pageNameProblem}</span> : null}
                 <button
                   type="button"
                   className="shrink-0 text-sm text-accent hover:underline"
@@ -2146,6 +2192,46 @@ function UniqueOptions({
   );
 }
 
+function RequiredOption({
+  required,
+  disabled,
+  onChange,
+}: {
+  required?: boolean;
+  disabled: boolean;
+  onChange: (required: boolean) => void;
+}) {
+  return (
+    <fieldset disabled={disabled} className="flex flex-col gap-2 text-sm">
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={!!required}
+          onChange={(event) => onChange(event.target.checked)}
+          className="accent-[var(--sgp-color-accent)]"
+          aria-label="Required"
+          title={
+            disabled
+              ? 'Changing Required needs permission to manage the schema.'
+              : required
+                ? 'Required is on: a new record needs a value in this field. Click to turn it off.'
+                : 'Required is off: a new record can leave this field empty. Click to turn it on.'
+          }
+        />
+        Required
+      </label>
+      {disabled && <p className="text-xs text-fg-subtle">Changing Required needs permission to manage the schema.</p>}
+    </fieldset>
+  );
+}
+
+/** Types a person can fill on Create record. Calculated, query, media, and bookkeeping fields stay off that form. */
+function canMarkRequired(field: { type: string; api_name?: string; related?: unknown; reverseOf?: string }) {
+  if (field.related || field.reverseOf) return false;
+  if (field.api_name && ['id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'project', 'locked'].includes(field.api_name)) return false;
+  return !['calculated', 'query', 'media', 'todos', 'summary'].includes(field.type);
+}
+
 const typeLabel = (type: FieldType) => TYPES.find((option) => option.value === type)?.label ?? SYSTEM_TYPE_LABELS[type] ?? type;
 const tableList = (codes: string[]) => codes.map(tableName).join(' and ');
 /** "Shots or Assets", "Shots, Assets, or Sequences": the tables a link can point to, any one of them. */
@@ -2227,12 +2313,13 @@ function FieldHeading({
         </h3>
         <span className="font-mono text-xs text-fg-subtle">{table ? `${table} > ${api_name ?? fieldSystemName(field)}` : (api_name ?? fieldSystemName(field))}</span>
         <span className="text-xs text-fg-subtle">{fieldTypeText(field)}</span>
-        {field.reverseOf ? (
-          <span className="rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-subtle" title="Reverse link field: it shows the links made on the other table.">
-            Reverse link field
+        {(field.system || field.reverseOf) && (
+          <span
+            className="rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-subtle"
+            title={field.reverseOf ? 'Reverse link field: it shows the links made on the other table.' : 'System field: it is part of the table.'}
+          >
+            System
           </span>
-        ) : (
-          field.system && <span className="rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-subtle">System</span>
         )}
         {field.related && (
           <span className="text-xs text-fg-subtle" title={`Read through ${field.related.linkLabel}. Edit it on the linked record itself; it cannot be edited from this page.`}>
@@ -2485,6 +2572,7 @@ function CustomFieldEditor({
   const [listMoves, setListMoves] = useState<Record<string, string>>(field.statusReplacements ?? {});
   const [listIcons, setListIcons] = useState<boolean | undefined>(field.listIcons);
   const [unique, setUnique] = useState(field.unique);
+  const [required, setRequired] = useState(!!field.required);
   const [queryDraft, setQueryDraft] = useState<QueryDraft>(startQuery);
   const [queryBase, setQueryBase] = useState(() => JSON.stringify(startQuery()));
   const formulaBase = type === field.type ? field.formula : undefined;
@@ -2504,8 +2592,12 @@ function CustomFieldEditor({
   const [rolesBase, setRolesBase] = useState(() => (permissions ? accessKey(startAccess(), permissions.table, accessCode) : ''));
   const [confirming, setConfirming] = useState(false);
   const [flash, setFlash] = useState(0);
+  const [naming, setNaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState(field.label);
   const reset = () => {
     setLabel(field.label);
+    setNaming(false);
+    setNameDraft(field.label);
     setType(field.type);
     setLinkTo(field.linkTo ?? []);
     setListOptions(field.options ?? []);
@@ -2513,6 +2605,7 @@ function CustomFieldEditor({
     setListMoves(field.statusReplacements ?? {});
     setListIcons(field.listIcons);
     setUnique(field.unique);
+    setRequired(!!field.required);
     setQueryDraft(startQuery());
     setQueryBase(JSON.stringify(startQuery()));
     setFormulaRound((n) => n + 1);
@@ -2537,6 +2630,7 @@ function CustomFieldEditor({
       JSON.stringify(listMoves) !== JSON.stringify(field.statusReplacements ?? {}) ||
       listIcons !== field.listIcons);
   const uniqueChanged = type === 'text' && (unique ?? null) !== (field.unique ?? null);
+  const requiredChanged = !!type && canMarkRequired({ type, api_name: field.api_name }) && required !== !!field.required;
   const formulaChanged =
     type === 'calculated' && (typeChanged || JSON.stringify(formulaDraft.formula) !== (formulaSeen.current ?? JSON.stringify(field.formula ?? null)));
   const queryChanged = type === 'query' && (typeChanged || JSON.stringify(queryDraft) !== queryBase);
@@ -2548,10 +2642,11 @@ function CustomFieldEditor({
     creating && label.trim()
       ? ownerFields.find((item) => (item.api_name ?? '') === apiNameFromLabel({ api_name: 'field', label: label.trim() }) || item.label.toLowerCase() === label.trim().toLowerCase())
       : undefined;
+  const nameTaken = takenName ? `Name already taken on ${ownerTable ?? 'this table'}.` : null;
   const missing = !label.trim()
     ? 'Type a name for the field first'
-    : takenName
-      ? `${tableLabel(ownerTable ?? '')} already has a field named ${label.trim()}. Choose another name.`
+    : nameTaken
+      ? nameTaken
     : !type
       ? 'Pick a type for the field first'
       : isLinkType(type) && linkTo.length === 0
@@ -2566,17 +2661,20 @@ function CustomFieldEditor({
                 ? formulaDraft.note.replace(/\.$/, '')
                 : null;
   const ready = !missing;
-  const changed = nameChanged || typeChanged || tablesChanged || valuesChanged || uniqueChanged || formulaChanged || queryChanged || accessChanged;
+  const changed = tablesChanged || valuesChanged || uniqueChanged || requiredChanged || formulaChanged || queryChanged || accessChanged;
   const cancel = () => reset();
   const built = (): Partial<DraftField> & { type: FieldType } => {
     const kind = type as FieldType;
     return {
       label: label.trim(),
       // Freeze the API name from the name this field already has. A display rename does not change it.
-      api_name: field.api_name ?? (creating ? fieldSystemName({ api_name: field.api_name || 'field', label: label.trim() }) : fieldSystemName(field)),
+      api_name: creating
+        ? apiNameFromLabel({ api_name: 'field', label: label.trim() })
+        : (field.api_name ?? fieldSystemName(field)),
       type: kind,
       linkTo: isLinkType(kind) ? linkTo : undefined,
       unique: kind === 'text' ? unique : undefined,
+      required: canMarkRequired({ type: kind, api_name: field.api_name }) ? required || undefined : undefined,
       formula: kind === 'calculated' ? (formulaDraft.formula ?? undefined) : undefined,
       query: kind === 'query' ? { ...(field.type === 'query' ? field.query : {}), ...queryFromDraft(queryDraft) } : undefined,
       ...(kind === 'list'
@@ -2684,6 +2782,7 @@ function CustomFieldEditor({
     tablesChanged && removed.length > 0 && `You removed ${quoted(removed)} from 'Tables it can link to'.`,
     ...listChanges(),
     uniqueChanged && `You changed whether its values must be unique.`,
+    requiredChanged && `You changed whether a new record needs a value in this field.`,
     formulaChanged && !typeChanged && `You changed its formula.`,
     queryChanged && !typeChanged && `You changed what its query reads.`,
     accessChanged && `You changed who can see and change it.`,
@@ -2715,41 +2814,114 @@ function CustomFieldEditor({
         ? 'Nothing to update yet. Change the field first.'
         : `Update ${field.label} with these changes (Enter)`;
   const lit = ready && (creating || changed);
-  const hasConfig = type === 'text' || type === 'calculated' || type === 'query';
+  const hasConfig = !!type;
+
+  const renameProblem = naming ? fieldRenameProblem(nameDraft, ownerFields, field, ownerTable) : null;
+  const commitName = () => {
+    if (fieldRenameProblem(nameDraft, ownerFields, field, ownerTable)) {
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[aria-label="Field name"]')?.focus());
+      return;
+    }
+    const next = nameDraft.trim();
+    const renamed = next !== field.label;
+    setNaming(false);
+    setNameDraft(next);
+    setLabel(next);
+    if (renamed) {
+      onPatch?.({ label: next, api_name: field.api_name ?? fieldSystemName(field) });
+      setFlash((n) => n + 1);
+    }
+  };
+  const renameAction = !creating ? (
+    <button
+      type="button"
+      className="text-sm text-accent hover:underline"
+      title={naming ? 'Keep this field name' : `Edit the field name. The API name stays ${fieldSystemName(field)}.`}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => {
+        if (naming) commitName();
+        else {
+          setNameDraft(field.label);
+          setNaming(true);
+        }
+      }}
+    >
+      {naming ? 'Keep' : 'Edit Field name'}
+    </button>
+  ) : undefined;
+  const renameInput = naming ? (
+    <input
+      className={`${control} w-full text-sm font-semibold focus:border-accent`}
+      style={height}
+      value={nameDraft}
+      aria-label="Field name"
+      autoFocus
+      title={`Field name. The API name stays ${fieldSystemName(field)}. Press Enter to keep, Escape to cancel.`}
+      onChange={(event) => setNameDraft(event.target.value)}
+      onBlur={commitName}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          commitName();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          setNameDraft(field.label);
+          setNaming(false);
+        }
+      }}
+      onFocus={(event) => event.currentTarget.select()}
+    />
+  ) : null;
+  const showTypeNeeds = creating || type === 'link' || type === 'multi_link' || type === 'list';
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" onKeyDown={creating ? undefined : onKeyDown}>
       {creating ? (
         <h3 className="text-sm font-semibold">New field</h3>
       ) : (
-        <FieldHeading
-          table={table}
-          field={{ ...field, label: label.trim() || field.label }}
-          api_name={field.api_name ?? fieldSystemName(field)}
-          noun={noun}
-          flash={flash}
-          describe={field.type !== 'calculated'}
-        />
-      )}
-      <div className="flex flex-col gap-3 rounded-md border border-line p-3" role="group" aria-label={creating ? 'New field' : `Configure ${field.label}`} onKeyDown={onKeyDown}>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-fg-muted">Name</span>
-          <input
-            className={control}
-            style={height}
-            value={label}
-            placeholder="Field name"
-            aria-label="Field name"
-            autoFocus={creating}
-            title={
-              creating
-                ? 'Type a name for the new field'
-                : `Type the new field name. The API name stays ${fieldSystemName(field)}. Press Enter to update the field, or Escape to reset.`
-            }
-            onChange={(event) => setLabel(event.target.value)}
+        <div className="flex flex-col gap-1">
+          <FieldHeading
+            table={table}
+            field={{ ...field, label: field.label }}
+            api_name={field.api_name ?? fieldSystemName(field)}
+            noun={noun}
+            flash={flash}
+            describe={field.type !== 'calculated'}
+            action={renameAction}
           />
-        </label>
-        {!fixedType && (
+          {renameInput}
+          {renameProblem ? <span className="text-xs text-danger">{renameProblem}</span> : null}
+        </div>
+      )}
+      {showTypeNeeds && (
+      <div className="flex flex-col gap-3 rounded-md border border-line p-3" role="group" aria-label={creating ? 'New field' : `Configure ${field.label}`} onKeyDown={onKeyDown}>
+        {creating && (
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-fg-muted">Name</span>
+              {nameTaken ? (
+                <span id="new-field-name-error" className="text-xs text-danger" role="alert">
+                  {nameTaken}
+                </span>
+              ) : null}
+            </span>
+            <input
+              className={control}
+              style={height}
+              value={label}
+              placeholder="Field name"
+              aria-label="Field name"
+              aria-invalid={nameTaken ? true : undefined}
+              aria-describedby={nameTaken ? 'new-field-name-error' : undefined}
+              autoFocus
+              title={nameTaken ?? 'Type a name for the new field'}
+              onChange={(event) => setLabel(event.target.value)}
+            />
+          </label>
+        )}
+        {creating && !fixedType && (
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-fg-muted">Type</span>
             <select
@@ -2757,33 +2929,17 @@ function CustomFieldEditor({
               style={height}
               value={type}
               aria-label="Field type"
-              title={
-                creating
-                  ? type
-                    ? `The kind of value ${fieldName} holds`
-                    : 'Pick the kind of value the field holds'
-                  : hasData
-                    ? `${field.label} has values. Changing its type clears them; you are asked first.`
-                    : `The kind of value ${field.label} holds.`
-              }
+              title={type ? `The kind of value ${fieldName} holds` : 'Pick the kind of value the field holds'}
               onChange={(event) => {
                 const next = event.target.value as FieldType;
                 setType(next);
-                if (next === 'query' && field.type !== 'query') setQueryDraft(emptyQueryDraft());
+                if (next === 'query') setQueryDraft(emptyQueryDraft());
                 if (!isLinkType(next)) setLinkTo([]);
-                else if (next === field.type) setLinkTo(field.linkTo ?? []);
               }}
             >
-              {creating && (
-                <option value="" disabled>
-                  Pick a type…
-                </option>
-              )}
-              {!creating && SYSTEM_TYPE_LABELS[field.type] && (
-                <option value={field.type} disabled>
-                  {SYSTEM_TYPE_LABELS[field.type]} (system only)
-                </option>
-              )}
+              <option value="" disabled>
+                Pick a type…
+              </option>
               {TYPES.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
@@ -2835,8 +2991,12 @@ function CustomFieldEditor({
           </div>
         )}
       </div>
+      )}
       {hasConfig && (
         <ConfigurationSection>
+          {canMarkRequired({ type, api_name: field.api_name }) && (
+            <RequiredOption required={required} disabled={false} onChange={setRequired} />
+          )}
           {type === 'text' && (
             <UniqueOptions unique={unique} disabled={false} onChange={(project, global) => setUnique(global ? 'table' : project ? 'project' : undefined)} />
           )}
@@ -2958,6 +3118,7 @@ function StatusFieldValues({
   const forks = field.projectValues ?? {};
   const own = projectId ? forks[projectId] : undefined;
   // Live projects first, then template projects, each in the studio's project order.
+  const allowProjectStatuses = useProjectsMayCustomizeStatuses();
   const tabProjects = projects
     .filter((project) => !!forks[project.id] && (project.id === projectId || (canManage && !isProjectArchived(project.id, project.archived_at))))
     .sort((a, b) => Number(a.is_template) - Number(b.is_template));
@@ -3004,12 +3165,15 @@ function StatusFieldValues({
   const projectList = (target: (typeof projects)[number]) => {
     const shownHere = forks[target.id] ?? [];
     const kind = target.is_template ? 'template project' : 'project';
-    const canChange = target.id === projectId ? canManageProject || canManage : canManage;
-    const reason = canChange
-      ? undefined
-      : target.id === projectId
-        ? `Changing ${target.name}'s statuses needs the Manage status fields project permission.`
-        : `Changing another project's statuses needs permission to manage the schema.`;
+    const permitted = target.id === projectId ? canManageProject || canManage : canManage;
+    const canChange = permitted && allowProjectStatuses;
+    const reason = !allowProjectStatuses
+      ? 'Projects cannot customize their own system Status fields. Turn that on in Admin > Settings.'
+      : canChange
+        ? undefined
+        : target.id === projectId
+          ? `Changing ${target.name}'s statuses needs the Manage status fields project permission.`
+          : `Changing another project's statuses needs permission to manage the schema.`;
     const setShown = (shown: string[]) => {
       const next = { ...forks, [target.id]: shown };
       onPatch({ companyValues: company, projectValues: next, validValues: pageValues(next) });
@@ -3115,15 +3279,15 @@ function perProjectAction(field: DraftField, projectId: string | null, canManage
   if (field.type !== 'status' || !projectId || field.projectValues?.[projectId]) return undefined;
   const projectName = projects.find((project) => project.id === projectId)?.name ?? 'this project';
   const company = field.companyValues ?? field.validValues ?? [];
+  const block = projectStatusCustomizationBlock(canManageProject);
   return (
     <button
       type="button"
       className="text-sm text-accent hover:underline disabled:cursor-default disabled:text-fg-subtle disabled:no-underline"
-      disabled={!canManageProject}
+      disabled={!!block}
       title={
-        canManageProject
-          ? `Give ${projectName} its own statuses: which to show, and in what order. It starts as a copy of Company's.`
-          : `Setting ${projectName}'s own statuses needs the Manage status fields project permission.`
+        block ??
+        `Give ${projectName} its own statuses: which to show, and in what order. It starts as a copy of Company's.`
       }
       onClick={() => onPatch({ companyValues: company, projectValues: { ...(field.projectValues ?? {}), [projectId]: [...company] }, validValues: [...company] })}
     >
@@ -3187,12 +3351,18 @@ function FieldConfig({
   const [naming, setNaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(field.label);
   const [nameFlash, setNameFlash] = useState(0);
+  useProjectsMayCustomizeStatuses();
   useEffect(() => {
     setNaming(false);
     setNameDraft(field.label);
   }, [field.api_name, field.label]);
+  const renameProblem = naming ? fieldRenameProblem(nameDraft, fields, field, ownerTable) : null;
   const commitName = () => {
-    const next = nameDraft.trim() || field.label;
+    if (fieldRenameProblem(nameDraft, fields, field, ownerTable)) {
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[aria-label="Field name"]')?.focus());
+      return;
+    }
+    const next = nameDraft.trim();
     const changed = next !== field.label;
     setNaming(false);
     setNameDraft(next);
@@ -3245,6 +3415,13 @@ function FieldConfig({
   ) : null;
   const settings = (
     <>
+      {canMarkRequired(field) && (
+        <RequiredOption
+          required={field.required}
+          disabled={!canManage}
+          onChange={(required) => onPatch({ required: required || undefined })}
+        />
+      )}
       {field.type === 'text' && (
         <UniqueOptions
           unique={field.unique}
@@ -3326,7 +3503,7 @@ function FieldConfig({
           Show this column to lock or unlock a record. A record locked by the system, such as a timecard after payroll, cannot be unlocked.
         </p>
       )}
-      {field.type !== 'text' && field.type !== 'calculated' && field.type !== 'status' && field.type !== 'list' && field.type !== 'query' && field.api_name !== 'locked' && !isNumberField(field) && (
+      {field.type !== 'text' && field.type !== 'calculated' && field.type !== 'status' && field.type !== 'list' && field.type !== 'query' && field.api_name !== 'locked' && !isNumberField(field) && !canMarkRequired(field) && (
         <p className="text-sm text-fg-muted">Nothing else to configure for this type of field.</p>
       )}
     </>
@@ -3337,12 +3514,14 @@ function FieldConfig({
         <div className="flex flex-col gap-1">
           <FieldHeading table={table} field={shown} noun={noun} flash={nameFlash} action={renameAction} />
           {renameInput}
+          {renameProblem ? <span className="text-xs text-danger">{renameProblem}</span> : null}
         </div>
       ) : (
         canRename && (
           <div className="flex flex-col gap-1">
             <div className="flex items-center justify-end">{renameAction}</div>
             {renameInput}
+            {renameProblem ? <span className="text-xs text-danger">{renameProblem}</span> : null}
           </div>
         )
       )}

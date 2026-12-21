@@ -48,16 +48,30 @@ export function ViewSwitcher({
   );
 }
 
-export function ThumbSizeSlider({ size, onSize }: { size: number; onSize: (size: number) => void }) {
+export function ThumbSizeSlider({
+  size,
+  onSize,
+  label = 'Thumbnail size',
+  min = THUMB_SIZE.min,
+  max = THUMB_SIZE.max,
+  step = THUMB_SIZE.step,
+}: {
+  size: number;
+  onSize: (size: number) => void;
+  label?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+}) {
   return (
-    <label className="flex items-center gap-1.5 text-fg-subtle" title="Thumbnail size">
+    <label className="flex items-center gap-1.5 text-fg-subtle" title={`${label}: ${size}. Drag to change the size.`}>
       <Icon name="image" size={12} />
       <input
         type="range"
-        aria-label="Thumbnail size"
-        min={THUMB_SIZE.min}
-        max={THUMB_SIZE.max}
-        step={THUMB_SIZE.step}
+        aria-label={label}
+        min={min}
+        max={max}
+        step={step}
         value={size}
         onChange={(event) => onSize(Number(event.target.value))}
         className="w-28 accent-[var(--sgp-color-accent)]"

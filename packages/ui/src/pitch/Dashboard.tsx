@@ -1,4 +1,4 @@
-import { choiceOf, choiceOptions, resolveTableConfig, sequences, shots, tasks, versions, type DashboardPage as DashboardPageDef, type EffectiveField, type Sequence, type Shot, type Task, type Version } from '@sgp/mock-data';
+import { choiceOf, choiceOptions, company, folders, projects, resolvePageScope, resolveTableConfig, sequences, shots, tasks, versions, type DashboardPage as DashboardPageDef, type EffectiveField, type Sequence, type Shot, type Task, type Version } from '@sgp/mock-data';
 import type { EChartsCoreOption } from 'echarts/core';
 import { baseOption, Chart, type ChartTheme } from './Chart';
 import { Icon } from './Icon';
@@ -308,17 +308,33 @@ function ChartDashboard({
   );
 }
 
+function dashboardCrumbs(page: DashboardPageDef): string[] {
+  const scope = resolvePageScope(page);
+  const projectLabel = scope.level === 'project' ? (projects.find((project) => project.id === scope.projectId)?.name ?? scope.projectId) : company.name;
+  const folder = page.folderId ? folders.find((item) => item.id === page.folderId)?.name : undefined;
+  return [projectLabel, ...(folder && folder !== projectLabel ? [folder] : []), page.name];
+}
+
 export function DashboardPage({ page }: { page?: DashboardPageDef }) {
   const height = { height: 'var(--sgp-row-compact)' };
   if (page?.id === 'pg-studio-dashboard') {
-    return <ChartDashboard title="Studio dashboard" crumbs={['Company', 'Company Pages', 'Studio dashboard']} projectId={null} />;
+    return <ChartDashboard title="Studio dashboard" crumbs={dashboardCrumbs(page)} projectId={null} />;
   }
   if (!page || page.id === 'pg-lmp-producer-dashboard') {
     return <ChartDashboard title="Producer dashboard" crumbs={['The Last Lamplighter', 'Budget', 'Producer dashboard']} projectId={LAMPLIGHTER_ID} />;
   }
+  const crumbs = dashboardCrumbs(page);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-col gap-2 border-b border-line bg-surface px-4 py-3">
+        <div className="flex items-center gap-1 text-xs text-fg-subtle" aria-label="Breadcrumb">
+          {crumbs.map((crumb, index) => (
+            <span key={crumb} className="flex items-center gap-1">
+              {index > 0 && <Icon name="chevron-right" size={12} />}
+              <span className={index === crumbs.length - 1 ? 'text-fg-muted' : undefined}>{crumb}</span>
+            </span>
+          ))}
+        </div>
         <div className="flex items-center gap-2">
           <h1 className="mr-2 text-xl font-semibold">{page.name}</h1>
           <span className="text-sm text-fg-subtle">

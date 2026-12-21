@@ -1,4 +1,5 @@
 import { resolveTableConfig, type EffectiveField, type EffectiveTable, type TableView } from '@sgp/mock-data';
+import { tableIcon } from './records';
 
 /**
  * What a table can do, read only from its properties (traits, name field, parent field, field types) and never from
@@ -69,7 +70,7 @@ export function kindOf(table: EffectiveTable): TableKind {
 /** The table's kind, or undefined for an unknown table. */
 export function tableKind(tableCode: string, projectId: string | null): TableKind | undefined {
   const table = resolveTableConfig(tableCode, projectId);
-  return table ? kindOf(table) : undefined;
+  return table ? { ...kindOf(table), icon: tableIcon(tableCode) } : undefined;
 }
 
 /** A count of records in the table's words: "1 shot", "12 shots". */

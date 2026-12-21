@@ -185,6 +185,8 @@ export function CardsView({
     lockOf,
     onEditRecord,
     onToggleLock,
+    selectedIds: model.allRecords.filter((shot) => selection.isSelected(shot.id)).map((shot) => shot.id),
+    recordType: model.kind.label,
   });
   const [cardWidth, setCardWidth] = useState(280);
   const [menu, setMenu] = useState<{ x: number; y: number; shots: AnyRecord[]; zone: Zone } | null>(null);
@@ -1159,6 +1161,8 @@ export function ThumbsView({
     lockOf,
     onEditRecord,
     onToggleLock,
+    selectedIds: model.allRecords.filter((shot) => selection.isSelected(shot.id)).map((shot) => shot.id),
+    recordType: model.kind.label,
   });
   const wrapsInside = (field: EffectiveField) => canWrap(field) && (wrap.thumbInside ?? []).includes(field.api_name);
   const wrapsBelow = (field: EffectiveField) => canWrap(field) && (wrap.thumbBelow ?? []).includes(field.api_name);

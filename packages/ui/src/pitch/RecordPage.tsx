@@ -1,4 +1,5 @@
-import { choiceOptions, type EffectiveField, type GroupLevel, type TableView } from '@sgp/mock-data';
+import { choiceOptions, permissionsFor, resolveTableConfig, type EffectiveField, type GroupLevel, type TablePage, type TableView } from '@sgp/mock-data';
+import { PageMenu, type FolderOption } from './PageMenu';
 import { useContext, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { placeholderThumb } from './color';
@@ -8,13 +9,113 @@ import { fieldTypeLabel } from './fieldTypeLabel';
 import { Gantt, GanttZoomSlider, type GanttColumn, type GanttRow } from './Gantt';
 import { GroupDialog, type GroupField } from './GroupDialog';
 import { ColumnMenu } from './ColumnMenu';
-import { ConfigureFieldDialog, ManageFieldsDialog } from './ManageFieldsDialog';
+import { ManageFieldsDialog, type ViewFields } from './ManageFieldsDialog';
 import { allGroupIds, groupByLevels, groupingLabel, groupingResetKey, idsAtDepth, useOpenSet, type DataGroup, type GroupBucket } from './grouping';
 import { Icon } from './Icon';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
 import { ChoicePill } from './StatusPill';
 import type { ChoiceFieldDef } from './projectFields';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
+import { tableLabel } from './records';
+import { tableKind } from './tableKind';
+import { VIEW_LABEL } from './tablePage';
+import { toggleWrap } from './wrap';
+
+const PROJECT_ID = 'prj01';
+const GANTT_SHOWN = ['name', 'assigned_to', 'status', 'todos'];
+
+/** Detail-tab column keys that are not the schema field's API name. */
+const COLUMN_FIELD: Record<string, Record<string, string>> = {
+  Event: { what: 'name' },
+  Task: { assignee: 'assigned_to', start: 'start_date', due: 'due_date', bid: 'bid_days', logged: 'logged_days', deps: 'depends_on' },
+  Version: { submitted: 'submitted_at', desc: 'description' },
+  Note: { regarding: 'version', from: 'author', created: 'created_at' },
+};
+
+function projectIdFor(table: string | undefined) {
+  return !table || table === 'Event' ? null : PROJECT_ID;
+}
+
+function schemaFieldsFor(table: string | undefined): EffectiveField[] {
+  if (!table) return [];
+  return (resolveTableConfig(table, projectIdFor(table))?.fields ?? []).filter((field) => !field.reverseOf).map((field) => ({ ...field }));
+}
+
+function fieldCodeForColumn(table: string | undefined, key: string, label: string, fields: EffectiveField[]) {
+  if (fields.some((field) => field.api_name === key)) return key;
+  const alias = table ? COLUMN_FIELD[table]?.[key] : undefined;
+  if (alias && fields.some((field) => field.api_name === alias)) return alias;
+  if (key === '__name' && table) return tableKind(table, projectIdFor(table))?.nameField ?? key;
+  return fields.find((field) => field.label === label)?.api_name ?? key;
+}
+
+function columnKeyForField(table: string | undefined, code: string, columns: Array<{ key: string; label: string }>, fields: EffectiveField[]) {
+  return columns.find((column) => fieldCodeForColumn(table, column.key, column.label, fields) === code)?.key ?? code;
+}
+
+function pageNameOf(plural: string) {
+  return plural ? plural[0]!.toUpperCase() + plural.slice(1) : plural;
+}
+
+function defaultViewFields({
+  spec,
+  table,
+  cardColumns,
+  thumbSize,
+  kanbanColumns,
+  taskGrouping,
+}: {
+  spec: { plural: string; views: TableView[] };
+  table: string | undefined;
+  cardColumns: number;
+  thumbSize: number;
+  kanbanColumns: number;
+  taskGrouping: GroupLevel[];
+}): ViewFields {
+  const name = table ? tableLabel(table) : pageNameOf(spec.plural);
+  return {
+    enabledViews: spec.views,
+    projectFormats: [],
+    ganttSort: [],
+    cardThumb: true,
+    kanbanThumb: true,
+    cardThumbPlace: 'header',
+    kanbanThumbPlace: 'header',
+    cardHeader: [],
+    cardBody: [],
+    thumbInside: [],
+    thumbBelow: [],
+    kanbanHeader: [],
+    kanbanBody: [],
+    wrap: {},
+    ganttShown: [...GANTT_SHOWN],
+    cardColumns,
+    thumbSize,
+    kanbanColumns,
+    viewDisplay: {},
+    formats: [],
+    taskGrouping,
+    queryTable: table ?? name,
+    queryGroupMatch: 'all',
+    queryFilterGroups: [],
+    queryTableLabel: name,
+    pageName: pageNameOf(spec.plural),
+  };
+}
+
+export interface DetailTabMenu {
+  name: string;
+  viewerId: string;
+  ownerId: string;
+  levelLabel: string;
+  folders: FolderOption[];
+  defaultFolderId: string;
+  projectId?: string | null;
+  onSavePage: (page: TablePage) => void;
+  takenPageNames?: string[];
+  personalPageNames?: string[];
+  pageSpace?: 'project' | 'company';
+}
 
 export interface RecordColumn<T> {
   key: string;
@@ -138,6 +239,7 @@ function RecordTable<T>({
   columnKeys,
   onColumnKeys,
   onHeaderContextMenu,
+  wrapFields = [],
 }: {
   spec: RecordSpec<T>;
   direction: Direction;
@@ -147,6 +249,8 @@ function RecordTable<T>({
   columnKeys?: string[];
   onColumnKeys?: (keys: string[]) => void;
   onHeaderContextMenu?: (event: MouseEvent, column: { key: string; label: string }) => void;
+  /** Columns this table view wraps. Other columns keep their current clip or wrap behavior. */
+  wrapFields?: string[];
 }) {
   const [order, setOrder] = useState(() => columnKeys ?? spec.columns.map((c) => c.key));
   const columnKey = columnKeys?.join('\n');
@@ -171,6 +275,8 @@ function RecordTable<T>({
     });
   };
   const template = `1.75rem ${columns.map((c) => trackWidth(widths, c.key, c.width)).join(' ')}`;
+  const wrapsWhen = wrapFields.includes('at');
+  const recordRowHeight = wrapsWhen ? { minHeight: 'var(--sgp-row-compact)' } : rowHeight;
   const selection = useRowSelection(spec.rows.map(spec.rowId));
   const summed = columns.filter((c) => c.sum);
   const firstSum = columns.findIndex((c) => c.sum);
@@ -263,10 +369,10 @@ function RecordTable<T>({
                   onMouseDown={selection.onRowMouseDown}
                   {...selection.itemProps(id)}
                   onDoubleClick={spec.onOpen && !cannotRead(id) ? () => spec.onOpen!(row) : undefined}
-                  className={`grid cursor-default items-center border-b border-line text-md ${
+                  className={`grid cursor-default ${wrapsWhen ? 'items-stretch' : 'items-center'} border-b border-line text-md ${
                     selected ? 'bg-row-selected' : direction.zebra && i % 2 === 1 ? 'bg-row-alt hover:bg-row-hover' : 'hover:bg-row-hover'
                   }`}
-                  style={{ gridTemplateColumns: template, ...rowHeight }}
+                  style={{ gridTemplateColumns: template, ...recordRowHeight }}
                 >
                   <span className="flex justify-center">
                     <RowTypeIcon icon={spec.icon} selected={selected} label={spec.noun} />
@@ -276,7 +382,7 @@ function RecordTable<T>({
                       key={c.key}
                       role="cell"
                       data-col={c.key}
-                      className={`flex min-w-0 items-center overflow-hidden px-2 ${c.align === 'end' ? 'justify-end' : ''}`}
+                      className={`flex min-w-0 items-center overflow-hidden px-2 ${wrapsWhen && c.key === 'at' ? 'py-1' : ''} ${c.align === 'end' ? 'justify-end' : ''}`}
                     >
                       {cannotRead(id) ? (
                         index === 0 ? (
@@ -284,6 +390,8 @@ function RecordTable<T>({
                             {RESTRICTED_LINK}
                           </span>
                         ) : null
+                      ) : c.key === 'at' ? (
+                        <span className={`min-w-0 tabular-nums ${wrapsWhen ? 'whitespace-normal break-words' : 'truncate'}`}>{c.render(row)}</span>
                       ) : (
                         c.render(row)
                       )}
@@ -606,6 +714,7 @@ export function RecordPage<T>({
   taskGrouping: taskGroupingProp,
   onTaskGrouping,
   groupNote,
+  tabMenu,
 }: {
   spec: RecordSpec<T>;
   direction: Direction;
@@ -616,6 +725,8 @@ export function RecordPage<T>({
   taskGrouping?: GroupLevel[];
   onTaskGrouping?: (levels: GroupLevel[]) => void;
   groupNote?: string;
+  /** When set, this detail-page tab shows the Tab menu, the same menu as Page on a left-nav page. */
+  tabMenu?: DetailTabMenu;
 }) {
   const [view, setView] = useState<TableView>(spec.defaultView);
   const [columns, setColumns] = useState(spec.card.columns ?? 3);
@@ -636,10 +747,71 @@ export function RecordPage<T>({
   const [groupOpen, setGroupOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [fieldsStart, setFieldsStart] = useState<string | undefined>(undefined);
+  const [fieldsSection, setFieldsSection] = useState<'fields' | 'data'>('fields');
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; key: string; label: string } | null>(null);
-  const [configureField, setConfigureField] = useState<{ key: string; label: string } | null>(null);
   const [recordColumns, setRecordColumns] = useState<string[] | undefined>(undefined);
   const shownColumns = recordColumns ?? spec.columns.map((column) => column.key);
+  const configureFields = schemaFieldsFor(spec.table);
+  const listFields =
+    configureFields.length > 0
+      ? configureFields
+      : spec.columns.map((column) => ({ api_name: column.key, label: column.label, type: 'text' as const, hidden: false }) satisfies EffectiveField);
+  const shownFields = shownColumns.map((key) => {
+    const column = spec.columns.find((item) => item.key === key);
+    return fieldCodeForColumn(spec.table, key, column?.label ?? key, listFields);
+  });
+  const [viewFields, setViewFields] = useState<ViewFields>(() =>
+    defaultViewFields({ spec, table: spec.table, cardColumns: spec.card.columns ?? 3, thumbSize: 192, kanbanColumns: 4, taskGrouping: spec.gantt && 'separate' in spec.gantt && spec.gantt.separate ? [{ field: 'link', direction: 'asc' }] : [] }),
+  );
+  const tabSnapshot = () =>
+    JSON.stringify({ view, grouping, taskGrouping, columns, thumbSize, kanbanField, kanbanColumns, zoom, recordColumns, viewFields });
+  const [savedTab, setSavedTab] = useState(() => tabSnapshot());
+  const tabChanges = savedTab === tabSnapshot() ? [] : ['This tab has unsaved changes'];
+  const tabPage = (name: string, shared: boolean, folderId: string | undefined): TablePage => {
+    const table = spec.table ?? 'Task';
+    const ids = spec.rows.map((row) => {
+      const id = spec.rowId(row);
+      return table === 'Task' && id.startsWith('tc-') ? id.slice(3) : id;
+    });
+    const columns = shownColumns.map((key) => {
+      const column = spec.columns.find((item) => item.key === key);
+      return fieldCodeForColumn(spec.table, key, column?.label ?? key, listFields);
+    });
+    const projects = new Set(
+      spec.rows
+        .map((row) => (row as { project?: unknown }).project)
+        .filter((value): value is string => typeof value === 'string'),
+    );
+    const projectId = tabMenu?.projectId ?? (projects.size === 1 ? [...projects][0] : null);
+    return {
+      id: `pg-tab-${Date.now()}`,
+      name,
+      type: 'table',
+      view,
+      ownerId: tabMenu?.viewerId ?? 'p01',
+      shared,
+      ...(folderId ? { folderId } : {}),
+      query: {
+        table,
+        filters: [
+          ...(projectId ? [{ field: 'project', op: 'is' as const, value: projectId }] : []),
+          { field: 'id', op: 'in', value: ids },
+        ],
+        columns,
+        grouping,
+        groupBy: grouping[0]?.field,
+      },
+    };
+  };
+  const taskSchemaFields = schemaFieldsFor('Task').filter((field) => !field.reverseOf);
+  const ganttUsesTasks = view === 'gantt' && (spec.table === 'Task' || ganttSeparate);
+  const headerTable = ganttUsesTasks ? 'Task' : spec.table;
+  const headerFields = ganttUsesTasks ? taskSchemaFields : listFields;
+  const openConfigure = (section: 'fields' | 'data', fieldKey?: string, fieldLabel?: string) => {
+    setFieldsSection(section);
+    setFieldsStart(fieldKey ? fieldCodeForColumn(headerTable, fieldKey, fieldLabel ?? fieldKey, headerFields) : undefined);
+    setColumnsOpen(true);
+  };
   const groups = spec.group && grouping.length ? groupByLevels(spec.rows, grouping, spec.group.value) : null;
   const [openGroups, toggleGroup] = useOpenSet(
     groups ? allGroupIds(groups) : [],
@@ -678,6 +850,7 @@ export function RecordPage<T>({
         toggle={toggleGroup}
         columnKeys={shownColumns}
         onColumnKeys={setRecordColumns}
+        wrapFields={viewFields.wrap.table}
         onHeaderContextMenu={(event, column) => setHeaderMenu({ x: event.clientX, y: event.clientY, key: column.key, label: column.label })}
       />
     );
@@ -713,12 +886,9 @@ export function RecordPage<T>({
         <button
           className="flex size-7 items-center justify-center rounded-md border border-line-strong text-fg-muted enabled:hover:bg-row-hover enabled:hover:text-fg disabled:cursor-default disabled:opacity-40"
           style={rowHeight}
-          aria-label="Manage fields"
-          title="Manage fields"
-          onClick={() => {
-            setFieldsStart(undefined);
-            setColumnsOpen(true);
-          }}
+          aria-label="Configure"
+          title={`Open Configure for this list, on Display > ${VIEW_LABEL[view]}`}
+          onClick={() => openConfigure('fields')}
         >
           <Icon name="settings" size={14} />
         </button>
@@ -735,16 +905,83 @@ export function RecordPage<T>({
         </button>
         <ViewSwitcher views={spec.views} view={view} onView={setView} />
         {spec.addLabel && <AddButton label={spec.addLabel} onClick={spec.onAdd} />}
+        {tabMenu && (
+          <PageMenu
+            noun="Tab"
+            pageName={tabMenu.name}
+            shared
+            ownerId={tabMenu.ownerId}
+            viewerId={tabMenu.viewerId}
+            changes={tabChanges}
+            levelLabel={tabMenu.levelLabel}
+            folders={tabMenu.folders}
+            defaultFolderId={tabMenu.defaultFolderId}
+            takenPageNames={tabMenu.takenPageNames}
+            personalPageNames={tabMenu.personalPageNames}
+            pageSpace={tabMenu.pageSpace}
+            onConfigure={() => openConfigure('fields')}
+            onRevert={() => {
+              const saved = JSON.parse(savedTab) as {
+                view: TableView;
+                grouping: GroupLevel[];
+                taskGrouping: GroupLevel[];
+                columns: number;
+                thumbSize: number;
+                kanbanField: string;
+                kanbanColumns: number;
+                zoom: number;
+                recordColumns?: string[];
+                viewFields: ViewFields;
+              };
+              setView(saved.view);
+              setGrouping(saved.grouping);
+              setTaskGrouping(saved.taskGrouping);
+              setColumns(saved.columns);
+              setThumbSize(saved.thumbSize);
+              setKanbanField(saved.kanbanField);
+              setKanbanColumns(saved.kanbanColumns);
+              setZoom(saved.zoom);
+              setRecordColumns(saved.recordColumns);
+              setViewFields(saved.viewFields);
+            }}
+            onSave={() => setSavedTab(tabSnapshot())}
+            onSaveAs={(name, folderId) => tabMenu.onSavePage(tabPage(name, true, folderId || undefined))}
+            onSaveToMyPages={(name) => tabMenu.onSavePage(tabPage(name, false, undefined))}
+          />
+        )}
       </div>
       {body}
       {columnsOpen && (
         <ManageFieldsDialog
-          tableLabel={spec.plural}
+          tableLabel={spec.table ? tableLabel(spec.table) : pageNameOf(spec.plural)}
+          fields={listFields}
+          shown={shownFields}
+          canManage={permissionsFor('p01').manages_schema}
+          noun={spec.noun}
+          view={view}
+          sections={spec.views}
+          viewFields={{ ...viewFields, cardColumns: columns, thumbSize, kanbanColumns, taskGrouping }}
+          taskFields={spec.views.includes('gantt') ? taskSchemaFields : []}
+          displayDefaults={{ sort: [], grouping, statusDisplay: 'long' }}
           initialField={fieldsStart}
-          fields={spec.columns.map((column) => ({ api_name: column.key, label: column.label, type: 'text', hidden: false }) satisfies EffectiveField)}
-          shown={shownColumns}
-          canManage={false}
-          onSave={(shown) => setRecordColumns(shown)}
+          mode="view"
+          initialSection={fieldsSection}
+          ganttUnavailable={spec.table ? tableKind(spec.table, projectIdFor(spec.table))?.noGanttReason : undefined}
+          groupFields={listFields.filter((field) => field.type !== 'media' && field.api_name !== 'id').map((field) => ({ api_name: field.api_name, label: field.label }))}
+          sortFields={listFields.filter((field) => field.type !== 'media').map((field) => ({ api_name: field.api_name, label: field.label }))}
+          ganttGroupFields={taskSchemaFields.map((field) => ({ api_name: field.api_name, label: field.label }))}
+          ganttSortFields={taskSchemaFields.map((field) => ({ api_name: field.api_name, label: field.label }))}
+          canEditProject={permissionsFor('p01').manages_schema}
+          projectId={projectIdFor(spec.table)}
+          pageProjectId={projectIdFor(spec.table)}
+          records={spec.rows as Array<Record<string, unknown>>}
+          onSave={(shown, _fields, views) => {
+            if (views) setViewFields(views);
+            const next = shown
+              .map((code) => columnKeyForField(spec.table, code, spec.columns, listFields))
+              .filter((key) => spec.columns.some((column) => column.key === key));
+            if (next.length) setRecordColumns(next);
+          }}
           onClose={() => setColumnsOpen(false)}
         />
       )}
@@ -753,22 +990,27 @@ export function RecordPage<T>({
           x={headerMenu.x}
           y={headerMenu.y}
           columnLabel={headerMenu.label}
-          onManageDisplay={() => {
-            setFieldsStart(headerMenu.key);
-            setColumnsOpen(true);
-          }}
-          manageDisplayTitle={`Choose which columns this list shows, with ${headerMenu.label} selected`}
-          onConfigureField={() => setConfigureField({ key: headerMenu.key, label: headerMenu.label })}
+          onManageFields={() => openConfigure('data', headerMenu.key, headerMenu.label)}
+          manageFieldsTitle={
+            ganttUsesTasks
+              ? `Open Configure > Database with ${headerMenu.label} selected. This gantt column is a Task field.`
+              : `Open Configure > Database with ${headerMenu.label} selected`
+          }
+          onManageDisplay={() => openConfigure('fields', headerMenu.key, headerMenu.label)}
+          manageDisplayTitle={`Open Configure > Display on the ${VIEW_LABEL[view]} tab, with ${headerMenu.label} selected`}
+          wrap={headerMenu.key === 'at' && spec.table === 'Event' ? (viewFields.wrap.table ?? []).includes('at') : undefined}
+          onWrap={
+            headerMenu.key === 'at' && spec.table === 'Event'
+              ? () => setViewFields((current) => ({ ...current, wrap: toggleWrap(current.wrap, 'table', 'at') }))
+              : undefined
+          }
+          onUngroup={
+            activeLevels.length
+              ? () => (editingTasks ? setTaskGrouping([]) : setGrouping([]))
+              : undefined
+          }
+          ungroupBlocked="This view is not grouped."
           onClose={() => setHeaderMenu(null)}
-        />
-      )}
-      {configureField && (
-        <ConfigureFieldDialog
-          field={{ api_name: configureField.key, label: configureField.label, type: 'text', system: true, hidden: false }}
-          fields={[{ api_name: configureField.key, label: configureField.label, type: 'text', system: true, hidden: false }]}
-          canManage={false}
-          onSave={() => setConfigureField(null)}
-          onClose={() => setConfigureField(null)}
         />
       )}
       {groupOpen && (

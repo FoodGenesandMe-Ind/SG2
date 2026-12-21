@@ -7,6 +7,7 @@ import {
   projects,
   tables,
   tableHasProject,
+  tablePlacements,
   choiceOf,
   type Project,
   type TablePage,
@@ -24,7 +25,7 @@ import { formatNumber } from './numberDisplay';
 import { personName } from './people';
 import { groupByLevels, groupingFromQuery, type DataGroup, type GroupBucket } from './grouping';
 import { querySortValue, splitParent } from './queryEngine';
-import { findRecord, readsInSpace, recordName, recordsOf, type AnyRecord } from './records';
+import { findRecord, readsInSpace, recordName, recordsOf, tableIcon, type AnyRecord } from './records';
 import { isProjectArchived } from './archiveStore';
 import { recycledProjectIds } from './recycleStore';
 import { getMemberships, getSessionProjects } from './roleStore';
@@ -97,6 +98,9 @@ export function defaultTablePages(extraProjects: Project[] = []): TablePage[] {
 
   const make = (tableCode: string, projectId: string | null): TablePage => {
     const config = resolveTableConfig(tableCode, projectId)!;
+    const placement = tablePlacements.find(
+      (item) => item.table === tableCode && (projectId ? item.scope.level === 'project' && item.scope.projectId === projectId : item.scope.level === 'company'),
+    );
     return {
       id: projectId ? `pg-default-${tableCode}-${projectId}` : `pg-default-${tableCode}`,
       name: config.label,
@@ -104,6 +108,7 @@ export function defaultTablePages(extraProjects: Project[] = []): TablePage[] {
       view: 'table',
       ownerId: 'p01',
       shared: true,
+      ...(placement ? { folderId: placement.folderId } : {}),
       query: {
         table: tableCode,
         filters: projectId ? [{ field: 'project', op: 'is', value: projectId }] : [],
@@ -133,15 +138,13 @@ export function getTablePage(page: TablePage): TablePageModel {
   const allRecords = recordsOf(table).filter((record) => {
     if (projectId && record.project !== projectId) return false;
     if (!readsInSpace(record, projectId)) return false;
-    // Archived projects leave the live Projects page and appear in Archived.
-    if (table === 'Project' && record.archived_at) return false;
     return true;
   });
   const fields = config.fields.filter((f) => !f.hidden);
   const grouping = groupingFromQuery(page.query);
   const base: TablePageModel = {
     page,
-    kind: kindOf(config),
+    kind: { ...kindOf(config), icon: tableIcon(table) },
     projectId,
     columns,
     fields,

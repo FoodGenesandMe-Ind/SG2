@@ -15,7 +15,8 @@ import { useCompanyAssignments, useCompanyRoles, useMemberships, useSessionProje
 import { defaultTablePages, pageProject, VIEW_ICON } from './tablePage';
 import { useArchivedProjects } from './archiveStore';
 import { useProjectIcons } from './projectIconStore';
-import { recordById } from './records';
+import { useTableIcons } from './tableIconStore';
+import { recordById, tableIcon } from './records';
 import { recycledProjectIds, useRecycled } from './recycleStore';
 
 /** Default / min / max width of the open left navigation (px). */
@@ -28,6 +29,9 @@ export const HOME_PAGE_ID = 'home';
 
 /** Special left-nav destination id for Admin > Permissions. */
 export const PERMISSIONS_PAGE_ID = 'permissions';
+
+/** Special left-nav destination id for Admin > Settings. */
+export const SETTINGS_PAGE_ID = 'settings';
 
 /** Special left-nav destination id for Recycle bin. Recycle bin stays last in the Company space. */
 export const RECYCLE_BIN_PAGE_ID = 'recycle-bin';
@@ -96,7 +100,6 @@ function Row({
   expandable,
   expanded,
   count,
-  strong,
   onClick,
   onContextMenu,
   title,
@@ -111,7 +114,6 @@ function Row({
   expandable?: boolean;
   expanded?: boolean;
   count?: number;
-  strong?: boolean;
   onClick?: (event?: { metaKey: boolean; ctrlKey: boolean }) => void;
   onContextMenu?: (event: { clientX: number; clientY: number; preventDefault: () => void }) => void;
   title?: string;
@@ -139,7 +141,7 @@ function Row({
           : undefined
       }
       className={`flex items-center gap-1.5 rounded-sm pr-2 text-sm ${disabled ? 'cursor-default text-fg-subtle opacity-60' : `hover:bg-row-hover ${onClick ? 'cursor-pointer' : ''} ${
-        lit ? 'bg-nav-active font-medium text-fg' : strong ? 'font-semibold text-fg' : 'text-fg-muted'
+        lit ? 'bg-nav-active font-medium text-fg' : 'text-fg-muted'
       } ${holdsHere ? 'sgp-nav-folder-here' : ''}`}`}
       style={{ height: 'var(--sgp-row-compact)', paddingLeft: `${0.25 + depth * 0.875}rem` }}
     >
@@ -237,6 +239,7 @@ function pagesNotShownAsTables(
 
 function TableRows({ tables, depth, projectId }: { tables: EffectiveTable[]; depth: number; projectId: string | null }) {
   const { activePageId, onOpenPage, navVisible, pages, projectIds } = useContext(NavCtx);
+  useTableIcons();
   return tables
     .filter((table) => {
       const navId = tableNavId(table.api_name);
@@ -248,7 +251,7 @@ function TableRows({ tables, depth, projectId }: { tables: EffectiveTable[]; dep
           <Row
             key={table.api_name}
             depth={depth}
-            icon={table.icon}
+            icon={tableIcon(table.api_name)}
             label={table.label}
             active={activePageId === PERMISSIONS_PAGE_ID}
             onClick={onOpenPage ? () => onOpenPage(PERMISSIONS_PAGE_ID) : undefined}
@@ -262,7 +265,7 @@ function TableRows({ tables, depth, projectId }: { tables: EffectiveTable[]; dep
         <Row
           key={table.api_name}
           depth={depth}
-          icon={table.icon}
+          icon={tableIcon(table.api_name)}
           label={table.label}
           active={page?.id === activePageId}
           disabled={blocked}
@@ -309,7 +312,21 @@ function HomeRow({ depth }: { depth: number }) {
       label="Home"
       active={activePageId === HOME_PAGE_ID}
       onClick={onOpenPage ? () => onOpenPage(HOME_PAGE_ID) : undefined}
-      title="Home: your Notes, Tasks, Timecards, and Activity. Home stays first in the Company space."
+      title="Home: your Notes, Tasks, Timecards, and Events. Home stays first in the Company space."
+    />
+  );
+}
+
+function SettingsRow({ depth }: { depth: number }) {
+  const { activePageId, onOpenPage } = useContext(NavCtx);
+  return (
+    <Row
+      depth={depth}
+      icon="settings"
+      label="Settings"
+      active={activePageId === SETTINGS_PAGE_ID}
+      onClick={onOpenPage ? () => onOpenPage(SETTINGS_PAGE_ID) : undefined}
+      title="Settings. Choose which tables Global Search includes, whether projects may customize their own system Status fields and Detail Pages, and the color theme."
     />
   );
 }
@@ -342,7 +359,6 @@ function ExpandableBranch({
   label,
   defaultExpanded,
   count,
-  strong,
   titleOpen,
   titleClosed,
   levelPeers,
@@ -357,7 +373,6 @@ function ExpandableBranch({
   label: ReactNode;
   defaultExpanded: boolean;
   count?: number;
-  strong?: boolean;
   titleOpen: string;
   titleClosed: string;
   /** Siblings at this depth; Cmd+click opens or closes all of them. */
@@ -378,7 +393,6 @@ function ExpandableBranch({
         expandable
         expanded={isOpen}
         count={count}
-        strong={strong}
         holdsHere={holdsHere}
         onClick={(event) => toggleExpanded(expandKey, defaultExpanded, event, levelPeers)}
         onContextMenu={onContextMenu}
@@ -471,11 +485,15 @@ function LevelItems({ level, depth, company }: { level: NavLevel; depth: number;
           label={folder.name}
           defaultExpanded
           levelPeers={levelPeers}
-          containsActive={folderHoldsPage(visibleTables, visiblePages, knownPages, projectId, activePageId)}
+          containsActive={
+            folderHoldsPage(visibleTables, visiblePages, knownPages, projectId, activePageId) ||
+            (folder.id === 'f-studio' && activePageId === SETTINGS_PAGE_ID)
+          }
           titleOpen={folderTitle(folder.name, true)}
           titleClosed={folderTitle(folder.name, false)}
         >
           <TableRows tables={visibleTables} depth={depth + 1} projectId={projectId} />
+          {folder.id === 'f-studio' && <SettingsRow depth={depth + 1} />}
           <PageRows pages={visiblePages} depth={depth + 1} />
         </ExpandableBranch>
       ))}
@@ -585,7 +603,6 @@ function NavPanel({
                     icon={projectIcon(level)}
                     label={level.label}
                     defaultExpanded={i === 0}
-                    strong
                     levelPeers={projectPeers}
                     containsActive={levelHoldsPage(level, knownPages, activePageId)}
                     titleOpen={sectionTitle(level.label, true, 'Project pages and folders.')}

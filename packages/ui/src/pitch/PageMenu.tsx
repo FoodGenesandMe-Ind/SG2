@@ -1,6 +1,7 @@
 import { people, permissionsFor } from '@sgp/mock-data';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
+import { blankName, nameTaken } from './nameRules';
 
 export interface FolderOption {
   id: string;
@@ -16,6 +17,8 @@ function SavePageDialog({
   defaultName,
   folders,
   defaultFolderId,
+  takenNames,
+  space,
   onSave,
   onClose,
 }: {
@@ -23,13 +26,22 @@ function SavePageDialog({
   defaultName: string;
   folders: FolderOption[];
   defaultFolderId: string;
+  takenNames: string[];
+  space: 'project' | 'company';
   onSave: (name: string, folderId: string) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(defaultName);
   const [folderId, setFolderId] = useState(defaultFolderId);
   const personal = mode.kind === 'personal';
-  const submit = () => name.trim() && onSave(name.trim(), folderId);
+  const nameProblem = blankName(name)
+    ? 'Enter a page name.'
+    : nameTaken(name, takenNames)
+      ? space === 'project'
+        ? 'Page name already taken in this project.'
+        : 'Page name already taken in Company pages.'
+      : null;
+  const submit = () => !nameProblem && onSave(name.trim(), folderId);
   const field = 'flex items-center gap-3 text-sm';
   const input =
     'min-w-0 flex-1 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent';
@@ -57,9 +69,12 @@ function SavePageDialog({
             ? 'A personal copy with your changes. Only you can see it; the original page stays as it was.'
             : 'A new shared page with your changes. The original page stays as it was.'}
         </p>
-        <label className={field}>
-          <span className="w-16 text-fg-subtle">Name</span>
-          <input autoFocus aria-label="Page name" value={name} onChange={(e) => setName(e.target.value)} className={input} style={height} />
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="flex flex-wrap items-baseline gap-x-2 text-fg-subtle">
+            <span>Name</span>
+            {nameProblem ? <span className="text-xs text-danger">{nameProblem}</span> : null}
+          </span>
+          <input autoFocus aria-label="Page name" aria-invalid={!!nameProblem} value={name} onChange={(e) => setName(e.target.value)} className={input} style={height} title={nameProblem ?? 'Page name'} />
         </label>
         <label className={field}>
           <span className="w-16 text-fg-subtle">Folder</span>
@@ -83,7 +98,8 @@ function SavePageDialog({
           </button>
           <button
             type="submit"
-            disabled={!name.trim()}
+            disabled={!!nameProblem}
+            title={nameProblem ?? 'Save this page'}
             className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover disabled:opacity-50"
             style={height}
           >
@@ -115,6 +131,10 @@ export function PageMenu({
   onSaveAs,
   onSaveToMyPages,
   onConfigure,
+  takenPageNames = [],
+  personalPageNames = [],
+  pageSpace = 'company',
+  noun = 'Page',
 }: {
   pageName: string;
   shared: boolean;
@@ -130,6 +150,13 @@ export function PageMenu({
   onSaveToMyPages: (name: string) => void;
   /** Opens every display option of this page's views. */
   onConfigure?: () => void;
+  /** Detail-page tabs use the same menu, labeled Tab. */
+  noun?: 'Page' | 'Tab';
+  /** Other shared page names in this project, or in Company pages. */
+  takenPageNames?: string[];
+  /** Other page names in Company pages, including My Pages. */
+  personalPageNames?: string[];
+  pageSpace?: 'project' | 'company';
 }) {
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<SaveAs | null>(null);
@@ -179,13 +206,13 @@ export function PageMenu({
         </span>
       )}
       <button
-        aria-label={dirty ? 'Page has unsaved changes' : 'Page saved'}
+        aria-label={dirty ? `${noun} has unsaved changes` : `${noun} saved`}
         aria-haspopup="menu"
         aria-expanded={open}
         title={
           dirty
-            ? 'Page has unsaved changes. Click to configure, save, or revert this page and its views.'
-            : 'Page is saved. Click to configure this page and its views, or save a copy.'
+            ? `${noun} has unsaved changes. Click to configure, save, or revert this ${noun.toLowerCase()} and its views.`
+            : `${noun} is saved. Click to configure this ${noun.toLowerCase()} and its views, or save a copy.`
         }
         onClick={() => setOpen(!open)}
         className={`relative flex items-center gap-1.5 rounded-md border px-2 text-sm ${
@@ -194,14 +221,14 @@ export function PageMenu({
         style={height}
       >
         <Icon name={dirty ? 'file-pen-line' : 'file-check'} size={14} className={dirty ? 'text-warning' : ''} />
-        Page
+        {noun}
         <span className={`size-1.5 shrink-0 rounded-full ${dirty ? 'bg-warning' : 'invisible'}`} aria-hidden />
       </button>
 
       {open && (
         <div
           role="menu"
-          aria-label="Page options"
+          aria-label={`${noun} options`}
           className="absolute top-full right-0 z-40 mt-1 flex w-72 flex-col rounded-md border border-line-strong bg-surface-raised p-1 text-fg"
           style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
         >
@@ -209,7 +236,7 @@ export function PageMenu({
             <div className="flex items-center gap-1.5 text-sm font-semibold">
               <Icon name={shared ? 'file' : 'user'} size={13} className="text-fg-subtle" />
               {pageName}
-              <span className="text-xs font-normal text-fg-subtle">{shared ? 'Shared page' : 'Personal page'}</span>
+              <span className="text-xs font-normal text-fg-subtle">{shared ? `Shared ${noun.toLowerCase()}` : `Personal ${noun.toLowerCase()}`}</span>
             </div>
             {dirty ? (
               <ul className="mt-1 flex flex-col gap-0.5 text-xs text-fg-muted" aria-label="Unsaved changes">
@@ -253,7 +280,7 @@ export function PageMenu({
             <Icon name="undo-2" className="mt-0.5 shrink-0 text-fg-subtle" />
             <span className="flex flex-col">
               Revert
-              <span className="text-xs text-fg-subtle">Go back to how you saved the Page</span>
+              <span className="text-xs text-fg-subtle">Go back to how you saved the {noun}</span>
             </span>
           </button>
           {canSave && (
@@ -261,7 +288,7 @@ export function PageMenu({
               <Icon name="save" className="mt-0.5 shrink-0 text-fg-subtle" />
               <span className="flex flex-col">
                 Save
-                <span className="text-xs text-fg-subtle">{shared ? 'Update this page for everyone who uses it' : 'Update your page'}</span>
+                <span className="text-xs text-fg-subtle">{shared ? `Update this ${noun.toLowerCase()} for everyone who uses it` : `Update your ${noun.toLowerCase()}`}</span>
               </span>
             </button>
           )}
@@ -307,6 +334,8 @@ export function PageMenu({
           defaultName={dialog.kind === 'personal' ? `My ${pageName.toLowerCase()}` : `${pageName} copy`}
           folders={folders}
           defaultFolderId={defaultFolderId}
+          takenNames={dialog.kind === 'personal' ? personalPageNames : takenPageNames}
+          space={dialog.kind === 'personal' ? 'company' : pageSpace}
           onClose={() => setDialog(null)}
           onSave={(name, folderId) => {
             setDialog(null);

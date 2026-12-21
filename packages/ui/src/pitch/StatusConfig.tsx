@@ -670,7 +670,10 @@ function CreateStatus({
     <div className="flex flex-col gap-3 rounded-md border border-line p-3">
       <div className="flex flex-wrap gap-3">
         <label className="flex min-w-40 flex-1 flex-col gap-1">
-          <span className="text-fg-muted">Long name</span>
+          <span className="flex flex-wrap items-baseline gap-x-2 text-fg-muted">
+            <span>Long name</span>
+            {taken && label.trim() ? <span className="text-xs text-danger">A {term.one} with that name already exists.</span> : null}
+          </span>
           <input className={control} style={height} value={label} placeholder={term === STATUS_TERM ? 'In Lighting' : 'Animation'} onChange={(event) => setLabel(event.target.value)} />
           {existing.length > 0 && (
             <span className="flex flex-wrap items-center gap-1 text-xs text-fg-subtle">
@@ -692,7 +695,10 @@ function CreateStatus({
           {alreadyListed && <span className="text-xs text-fg-subtle">{alreadyListed.label} is already on this field.</span>}
         </label>
         <label className="flex w-24 flex-col gap-1">
-          <span className="text-fg-muted">Short name{optionalLook ? ' (optional)' : ''}</span>
+          <span className="flex flex-wrap items-baseline gap-x-2 text-fg-muted">
+            <span>Short name{optionalLook ? ' (optional)' : ''}</span>
+            {shortTaken ? <span className="text-xs text-danger">Another {term.one} already has the short name {shortLabel}.</span> : null}
+          </span>
           <input
             className={`${control} font-mono uppercase`}
             style={height}
@@ -739,9 +745,6 @@ function CreateStatus({
       <div className="flex items-center gap-3">
         <span className="text-xs text-fg-subtle">Preview</span>
         <PreviewValue status={preview} icons={look !== 'names'} />
-        {taken && label.trim() && !alreadyListed && !existing.some((status) => status.label.toLowerCase() === needle) && (
-          <span className="text-xs text-danger">A {term.one} with that name already exists.</span>
-        )}
         <span className="ml-auto flex gap-2">
           <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onCancel}>
             Cancel

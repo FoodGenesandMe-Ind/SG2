@@ -93,26 +93,27 @@ export function commitField(
   shots: AnyRecord[],
   lock: 'open' | 'locked' | 'system',
   table?: string,
-): { ok: true; changed: boolean; patch: Partial<AnyRecord>; reverse?: { record: AnyRecord; field: EffectiveField; ids: string[] } } | { ok: false } {
-  if (!fieldEditable(field, table)) return { ok: false };
+): { ok: true; changed: boolean; patch: Partial<AnyRecord>; reverse?: { record: AnyRecord; field: EffectiveField; ids: string[] } } | { ok: false; reason: string } {
+  const locked = lock === 'system' ? 'Locked by the system. This cannot be changed.' : 'This record is locked. Unlock it to change this value.';
+  if (!fieldEditable(field, table)) return { ok: false, reason: 'This field cannot be edited.' };
   if (field.type === 'checkbox') {
     const ids = (Array.isArray(input) ? input : [input]).filter(Boolean);
-    if (ids.length !== 1 || (ids[0] !== 'true' && ids[0] !== 'false')) return { ok: false };
+    if (ids.length !== 1 || (ids[0] !== 'true' && ids[0] !== 'false')) return { ok: false, reason: 'Pick yes or no.' };
     const stored = ids[0] === 'true';
     const changed = !!shot[field.api_name] !== stored;
     if (!changed) return { ok: true, changed: false, patch: {} };
-    if (lock !== 'open') return { ok: false };
+    if (lock !== 'open') return { ok: false, reason: locked };
     return { ok: true, changed: true, patch: { [field.api_name]: stored } as Partial<AnyRecord> };
   }
   if (field.type === 'link' || field.type === 'multi_link') {
     const allowed = new Set(choiceOptions(field, shot).map((option) => option.id));
     const ids = (Array.isArray(input) ? input : [input]).filter(Boolean);
-    if (ids.some((id) => !allowed.has(id))) return { ok: false };
-    if (field.type === 'link' && ids.length !== 1) return { ok: false };
+    if (ids.some((id) => !allowed.has(id))) return { ok: false, reason: 'Pick a record this field can link to.' };
+    if (field.type === 'link' && ids.length !== 1) return { ok: false, reason: 'Pick one record.' };
     const stored = field.type === 'link' ? ids[0]! : ids;
     const changed = JSON.stringify(choiceValue(field, shot)) !== JSON.stringify(field.type === 'link' ? [stored] : stored);
     if (!changed) return { ok: true, changed: false, patch: {} };
-    if (lock !== 'open') return { ok: false };
+    if (lock !== 'open') return { ok: false, reason: locked };
     if (field.reverseOf) return { ok: true, changed: true, patch: {}, reverse: { record: shot, field, ids: Array.isArray(stored) ? stored : [stored] } };
     return { ok: true, changed: true, patch: { [field.api_name]: stored } as Partial<AnyRecord> };
   }
@@ -121,31 +122,31 @@ export function commitField(
   let stored: string | number | null = null;
   if (field.type === 'number') {
     const number = parseNumberText(trimmed);
-    if (number === null) return { ok: false };
+    if (number === null) return { ok: false, reason: `Enter a number for ${field.label}.` };
     stored = number;
   } else if (field.type === 'date') {
     const iso = parseDateText(trimmed);
-    if (!iso) return { ok: false };
+    if (!iso) return { ok: false, reason: `Enter a date for ${field.label}.` };
     stored = iso;
   } else if (field.type === 'status' || field.type === 'list') {
     const code = matchChoice(field, trimmed);
-    if (!code) return { ok: false };
+    if (!code) return { ok: false, reason: `Enter a ${field.label} value from the list.` };
     stored = code;
   } else if (field.type === 'icon') {
-    if (!trimmed) return { ok: false };
+    if (!trimmed) return { ok: false, reason: 'Pick an icon.' };
     stored = trimmed;
   } else if (field.type === 'text') {
-    if (field.unique && trimmed === '') return { ok: false };
+    if (field.unique && trimmed === '') return { ok: false, reason: `${field.label} cannot be empty.` };
     if (field.unique && shots.some((item) => item.id !== shot.id && String(item[field.api_name] ?? '').toLowerCase() === trimmed.toLowerCase())) {
-      return { ok: false };
+      return { ok: false, reason: `Another record already has this ${field.label}.` };
     }
     stored = trimmed;
   } else {
-    return { ok: false };
+    return { ok: false, reason: 'This field cannot be edited.' };
   }
   const changed = String(shot[field.api_name] ?? '') !== String(stored ?? '');
   if (!changed) return { ok: true, changed: false, patch: {} };
-  if (lock !== 'open') return { ok: false };
+  if (lock !== 'open') return { ok: false, reason: locked };
   return { ok: true, changed: true, patch: { [field.api_name]: stored } as Partial<AnyRecord> };
 }
 
@@ -154,12 +155,15 @@ export function CellEditor({
   value,
   numeric,
   date = false,
+  heading,
   onCommit,
 }: {
   value: string;
   numeric: boolean;
   /** Date fields open a calendar under the cell; typing still works. */
   date?: boolean;
+  /** Shown above the box when the value applies to more than one record. */
+  heading?: string;
   onCommit: (text: string, how: 'save' | 'cancel', tab: -1 | 0 | 1) => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -181,9 +185,14 @@ export function CellEditor({
 
   return (
     <>
+    {heading && (
+      <span className="absolute bottom-full left-0 z-30 mb-0.5 whitespace-nowrap rounded-sm border border-line bg-surface-raised px-1.5 py-0.5 text-xs font-semibold text-fg">
+        {heading}
+      </span>
+    )}
     <input
       ref={ref}
-      aria-label="Edit cell"
+      aria-label={heading ?? 'Edit cell'}
       value={draft}
       onChange={(event) => setDraft(event.target.value)}
       onMouseDown={(event) => event.stopPropagation()}

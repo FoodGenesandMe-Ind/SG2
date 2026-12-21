@@ -388,6 +388,8 @@ export function useInlineEdit({
   nameField,
   table,
   editBlock: editBlockOverride,
+  selectedIds,
+  recordType,
 }: {
   /** Tab moves between cells inside this element only. */
   rootRef: RefObject<HTMLElement | null>;
@@ -396,6 +398,10 @@ export function useInlineEdit({
   nameField: string;
   /** Table code, so Event system fields stay read-only. */
   table?: string;
+  /** Records selected on this view. Two or more make a field edit apply to all of them. */
+  selectedIds?: string[];
+  /** The table label used in a multi-record edit header, for example "Shots". */
+  recordType?: string;
   lockOf?: (shotId: string) => LockState;
   /** Absent for viewers who can only read records. */
   onEditRecord?: (shotId: string, patch: Partial<AnyRecord>) => void;
@@ -405,8 +411,9 @@ export function useInlineEdit({
   editBlock?: EditBlock | null;
 }) {
   // A field can show twice on one card (header and body), so the open editor is pinned to one place: its slot.
-  const [editing, setEditing] = useState<{ shotId: string; api_name: string; slot: string } | null>(null);
+  const [editing, setEditing] = useState<{ shotId: string; api_name: string; slot: string; ids: string[] } | null>(null);
   const [flashes, setFlashes] = useState<Record<string, Flash>>({});
+  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [lockedNotice, setLockedNotice] = useState<{ shotId: string; n: number; message?: string } | null>(null);
   const toast = useToast();
   const pageEditBlock = useContext(EditBlockContext);
@@ -416,7 +423,25 @@ export function useInlineEdit({
     const record = shots.find((shot) => shot.id === shotId);
     return record && editBlock ? editBlock(record, field) : null;
   };
-  const markFlash = (key: string, tone: Flash['tone']) => setFlashes((all) => ({ ...all, [key]: { tone, n: (all[key]?.n ?? 0) + 1 } }));
+  const markFlash = (key: string, tone: Flash['tone'], reason?: string) => {
+    setFlashes((all) => ({ ...all, [key]: { tone, n: (all[key]?.n ?? 0) + 1 } }));
+    if (tone === 'bad' && reason) {
+      setRejectReasons((all) => ({ ...all, [key]: reason }));
+      window.setTimeout(() => {
+        setRejectReasons((all) => {
+          if (all[key] !== reason) return all;
+          const { [key]: _gone, ...rest } = all;
+          return rest;
+        });
+      }, 2600);
+    } else {
+      setRejectReasons((all) => {
+        if (!(key in all)) return all;
+        const { [key]: _gone, ...rest } = all;
+        return rest;
+      });
+    }
+  };
 
   /** Whether a record (or one field of it) can change now; otherwise the toast says why. */
   const canChange = (shotId: string, field?: EffectiveField) => {
@@ -441,6 +466,19 @@ export function useInlineEdit({
     return true;
   };
 
+  const mayChange = (shotId: string, field: EffectiveField) => {
+    if (!onEditRecord || isLocked(shotId)) return false;
+    if (derivedNote({ id: shotId }, field)) return false;
+    if (blockOf(shotId, field)) return false;
+    return fieldEditable(field, table) || field.api_name === 'locked';
+  };
+  const editIds = (shotId: string) => {
+    if (!selectedIds || selectedIds.length < 2 || !selectedIds.includes(shotId)) return [shotId];
+    return selectedIds;
+  };
+  const headingFor = (field: EffectiveField, ids: string[]) =>
+    ids.length > 1 ? `Edit ${field.label} on the ${ids.length} selected ${recordType ?? 'records'}` : undefined;
+
   const startEdit = (shotId: string, field: EffectiveField, slot: string) => {
     // The lock itself stays editable on a locked record; only the system's lock is fixed.
     if (field.api_name === 'locked') {
@@ -449,11 +487,12 @@ export function useInlineEdit({
         setLockedNotice((current) => ({ shotId, n: (current?.n ?? 0) + 1 }));
         return;
       }
-      setEditing({ shotId, api_name: field.api_name, slot });
+      setEditing({ shotId, api_name: field.api_name, slot, ids: [shotId] });
       return;
     }
     if (!fieldEditable(field, table) || !canChange(shotId, field)) return;
-    setEditing({ shotId, api_name: field.api_name, slot });
+    const ids = editIds(shotId).filter((id) => id === shotId || mayChange(id, field));
+    setEditing({ shotId, api_name: field.api_name, slot, ids: ids.length > 1 ? ids : [shotId] });
   };
 
   const finishEdit = (shot: AnyRecord, field: EffectiveField, slot: string, value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => {
@@ -471,9 +510,29 @@ export function useInlineEdit({
       }
       return;
     }
+    const targets = editing?.ids?.length ? editing.ids : [shot.id];
+    if (targets.length > 1) {
+      let peers = shots;
+      for (const id of targets) {
+        const record = peers.find((item) => item.id === id);
+        if (!record) continue;
+        const result = commitField(field, value, record, peers, lockOf?.(id) ?? 'open', table);
+        if (!result.ok) {
+          markFlash(`${id}:${field.api_name}`, 'bad', result.reason);
+          continue;
+        }
+        if (!result.changed) continue;
+        if (result.reverse) applyReverseEdit(result.reverse.record, result.reverse.field, result.reverse.ids);
+        else onEditRecord?.(id, result.patch);
+        peers = peers.map((item) => (item.id === id ? { ...item, ...result.patch } : item));
+        markFlash(`${id}:${field.api_name}`, 'ok');
+      }
+      setEditing(null);
+      return;
+    }
     const result = commitField(field, value, shot, shots, lockOf?.(shot.id) ?? 'open', table);
     if (!result.ok) {
-      markFlash(key, 'bad');
+      markFlash(key, 'bad', result.reason);
       setEditing(null);
       return;
     }
@@ -492,7 +551,7 @@ export function useInlineEdit({
     );
     const index = cells.findIndex((cell) => cell.dataset.editCell === cellKey);
     const next = cells[index + tab];
-    if (next?.dataset.shotId && next.dataset.field) setEditing({ shotId: next.dataset.shotId, api_name: next.dataset.field, slot: next.dataset.slot ?? 'cell' });
+    if (next?.dataset.shotId && next.dataset.field) setEditing({ shotId: next.dataset.shotId, api_name: next.dataset.field, slot: next.dataset.slot ?? 'cell', ids: [next.dataset.shotId] });
     else setEditing(null);
   };
 
@@ -533,6 +592,8 @@ export function useInlineEdit({
         derivedNote(shot, field) ??
         (table === 'Event' && field.system ? 'Event fields are written by the system. Nobody can edit them.' : undefined),
       flash: flashes[`${shot.id}:${field.api_name}`],
+      rejectReason: rejectReasons[`${shot.id}:${field.api_name}`],
+      heading: editing?.shotId === shot.id && editing.api_name === field.api_name && editing.slot === slot ? headingFor(field, editing.ids) : undefined,
       onEdit: () => startEdit(shot.id, field, slot),
       onCommit: (value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => finishEdit(shot, field, slot, value, how, tab),
     }),
@@ -620,6 +681,8 @@ export function EditableCell({
   blocked,
   derived,
   flash,
+  rejectReason,
+  heading,
   onEdit,
   onCommit,
 }: {
@@ -650,6 +713,10 @@ export function EditableCell({
   /** Why nobody sets this value by hand: the record works it out (a parent task's status). */
   derived?: string;
   flash?: Flash;
+  /** Why the last edit was refused. Shown at once, and kept as the cell tooltip while it is up. */
+  rejectReason?: string;
+  /** When this edit applies to several selected records. */
+  heading?: string;
   onEdit: () => void;
   onCommit: (value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => void;
 }) {
@@ -689,7 +756,7 @@ export function EditableCell({
       data-slot={slot}
       data-shot-id={shot.id}
       data-field={field.api_name}
-      title={isLock && lock === 'system' ? 'Locked by the system. This cannot be unlocked.' : blocked ?? undefined}
+      title={rejectReason ?? (isLock && lock === 'system' ? 'Locked by the system. This cannot be unlocked.' : blocked ?? undefined)}
       onDoubleClick={(event) => {
         if (!editable && !isLock) return;
         event.preventDefault();
@@ -705,16 +772,17 @@ export function EditableCell({
             options={options()}
             value={isLock ? [lock && lock !== 'open' ? 'locked' : 'open'] : choiceValue(field, shot)}
             multiple={kind === 'multi'}
+            heading={heading}
             onCommit={onCommit}
           />
         </>
       ) : editing && field.type === 'icon' ? (
         <>
           {value}
-          <IconCellEditor anchorRef={cellRef} value={String(shot[field.api_name] ?? '')} onCommit={onCommit} />
+          <IconCellEditor anchorRef={cellRef} value={String(shot[field.api_name] ?? '')} heading={heading} onCommit={onCommit} />
         </>
       ) : editing ? (
-        <CellEditor value={fieldEditText(field, shot)} numeric={field.type === 'number'} date={field.type === 'date'} onCommit={onCommit} />
+        <CellEditor value={fieldEditText(field, shot)} numeric={field.type === 'number'} date={field.type === 'date'} heading={heading} onCommit={onCommit} />
       ) : (
         value
       )}
@@ -727,6 +795,15 @@ export function EditableCell({
           style={{ background: flash.tone === 'ok' ? 'var(--sgp-color-success)' : 'var(--sgp-color-danger)' }}
         />
       )}
+      {rejectReason ? (
+        <span
+          role="tooltip"
+          className="absolute left-0 top-full z-20 mt-1 whitespace-nowrap rounded-md border border-line-strong bg-surface-raised px-2 py-1 text-xs text-fg"
+          style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
+        >
+          {rejectReason}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -789,6 +866,7 @@ export function TableGrid({
 }) {
   const { settings, groups, allRecords } = model;
   const tableRef = useRef<HTMLDivElement>(null);
+  const selection = useRowSelection(allRecords.map((s) => s.id));
   const edit = useInlineEdit({
     rootRef: tableRef,
     shots: allRecords,
@@ -797,6 +875,8 @@ export function TableGrid({
     lockOf,
     onEditRecord,
     onToggleLock,
+    selectedIds: allRecords.filter((shot) => selection.isSelected(shot.id)).map((shot) => shot.id),
+    recordType: model.kind.label,
   });
   const querySource = useContext(QuerySourceContext) ?? { table: model.kind.table, projectId: model.projectId };
   const columns: SplitField[] = (columnOrder ? columnOrder.map(model.fieldByCode).filter((f): f is EffectiveField => !!f) : model.columns).flatMap((field) =>
@@ -874,7 +954,6 @@ export function TableGrid({
     });
   };
 
-  const selection = useRowSelection(allRecords.map((s) => s.id));
   const [openGroups, toggleGroup] = useOpenSet(allGroupIds(groups), groupingResetKey(model.grouping));
   const { pageCount, safePage, setPage, onThisPage, groupOnPage } = useRecordPage(allRecords, groups, model.grouping, model.kind.parentField);
   const linkRead = useContext(LinkReadContext);
@@ -905,9 +984,10 @@ export function TableGrid({
                 role="columnheader"
                 aria-colspan={run.span}
                 aria-label={run.label}
-                className="flex h-full min-w-0 items-center gap-1 border-x border-line px-2"
+                data-split-group={run.parent}
+                className="relative flex h-full min-w-0 items-center gap-1 border-x border-line px-2"
                 style={{ gridColumn: `${run.start} / span ${run.span}` }}
-                title={`${run.label}. Query field, split into one column for each value. ${run.field ? queryDescription(run.field, querySource) : ''} Right-click for options.`}
+                title={`${run.label}. Query field, split into one column for each value. Drag the right edge to resize every column in this group. ${run.field ? queryDescription(run.field, querySource) : ''} Right-click for options.`}
                 onContextMenu={(event) => {
                   if (!onColumnContextMenu || !run.field) return;
                   event.preventDefault();
@@ -918,6 +998,11 @@ export function TableGrid({
                   <Icon name="sigma" size={12} className="text-fg-subtle" />
                 </span>
                 <span className="truncate">{run.label}</span>
+                {layout.groupHandle(
+                  run.label,
+                  columns.slice(run.start - 2, run.start - 2 + run.span).map((col) => col.api_name),
+                  run.parent,
+                )}
               </span>
             ))}
           </div>

@@ -196,6 +196,8 @@ These six are not edge cases. They are exactly the surfaces studios rebuild with
 
 **Rule for SGPipeline:** if a human can configure it in the UI under a permission, an authorized API client can configure it too — same permission check, same validation, same events.
 
+**Every input is validated on the client and on the server.** The client shows the reason and blocks the save. The server checks the same rule and refuses the write. A request that skips the UI still gets the server check. The error names the field and the reason.
+
 ---
 
 ## 4. Behavioral traps (parity means “don’t copy the bugs”)

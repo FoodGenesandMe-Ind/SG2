@@ -223,7 +223,7 @@ Example Agent ask: “Disable the Card view on this page?” → `pages.views.en
 | Action | Gate | Tool |
 | --- | --- | --- |
 | List rules on a page / project | Read page or Manage fields | `formatting.list` |
-| Create / reorder / edit / delete rule | Configure pages or project-wide manage | `formatting.save` / `formatting.delete` |
+| Create / reorder / edit / delete rule. A number or date the field cannot store shows beside that input, and Apply stays dark. | Configure pages or project-wide manage | `formatting.save` / `formatting.delete` |
 | Preview rule | Same as edit | `formatting.preview` |
 | Receive format flags with query results | Read records | *(included in `records.find`)* |
 
@@ -236,18 +236,21 @@ Covers Database, Display, Conditional formatting tabs (Storybook).
 | Action | Gate | Tool |
 | --- | --- | --- |
 | Open Configure | Configure pages (shared) or owner (My Pages) | `pages.configure.open` |
-| Rename page (Keep / Escape / green flash) | Same | `pages.rename` |
+| Rename page (Keep / Escape / green flash). A blank name, or a name already used in this project or in Company pages, stays open with the error beside the name. Escape restores the saved name. Leaving any other way also restores the saved name. | Same | `pages.rename` |
 | Edit PageQuery (filters, match all/any, tokens). The table stays fixed; a different table needs a new page | Same | `pages.query.set` |
 | Show Query (API) JSON (copy; Ctrl/Cmd+A selects JSON) | Same | `pages.query.export_json` |
 | Select Shot \| Task in Database (manage Task fields when Gantt on) | Configure pages; Gantt enabled | `pages.data.select_table` |
-| Rename table display name | Manage fields / schema | `schema.table.rename_label` |
+| Rename table display name. The name must be unique among tables that are not deleted. A blank or taken name stays open with the error beside the name. Escape restores the saved name. | Manage fields / schema | `schema.table.rename_label` |
 | Enable / disable views (Table, Card, Thumbnail, Kanban, Gantt) | Configure pages | `pages.views.enable` |
 | Per-view field show/hide and order | Configure pages | `pages.view.set_fields` |
 | Set status / number / date / link display options (Link and Multiple links: icon, hyperlink; Multiple links also count only as hyperlink) | Configure pages | `pages.view.set_display` |
 | Set related (through-link) fields on page | Configure pages | `pages.view.set_related_fields` |
 | Group by / Sort by | Configure pages or personal unsaved, then save rules | `pages.group.set` / `pages.sort.set` |
-| Save / Revert / Save as new page / Save into My Pages | Per Page menu permissions | `pages.save` / `pages.revert` / `pages.save_as` / `pages.save_personal` |
+| Save / Revert / Save as new page / Save into My Pages. Save as needs a name that is unique in that project, or in Company pages for a Company page or a page saved into My Pages. A blank or taken name shows beside Name, and Save stays dark. | Per Page menu permissions | `pages.save` / `pages.revert` / `pages.save_as` / `pages.save_personal` |
+| On a detail-page tab, the Tab menu offers the same actions as the Page menu, including Save as new page and Save into My Pages | Per Page menu permissions | `pages.save` / `pages.revert` / `pages.save_as` / `pages.save_personal` |
 | Discard dirty view state | Self | `pages.revert` |
+| Undo the last record action (one edit, or one edit on several records) | Same gate as the action | `records.undo` |
+| Dismiss the undo notice | Self | `records.undo_dismiss` |
 
 ---
 
@@ -308,7 +311,7 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Open record detail (any table: Activity and Info tabs, then the tabs configured for that table) | Read record | `detail.open` |
+| Open record detail (any table: Events and Info tabs, then the tabs configured for that table) | Read record | `detail.open` |
 | Add / remove / reorder tabs (each tab follows a path of links from the record, for example a shot's Tasks, then their Versions) | Configure detail template or page | `detail.tabs.set` |
 | Show / hide header fields | Configure / personal | `detail.header.set_fields` |
 | Open threaded detail (Notes, Issues) | Read | `detail.open_thread` |
@@ -340,7 +343,7 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | Export selection CSV | Read fields exported | `export.csv` |
 | Export XLSX / PDF reports | Report permission | `export.report` |
 | Copy selection | Read | `records.copy` |
-| Paste records (new ids; unique rename) | Create on table | `records.paste` |
+| Paste records (new ids; unique required fields such as the name get " copy", then " copy 2". Copied required values that are still valid are kept. If a required field holds a value that is no longer valid, a modal names how many records, the field, and the legacy value, and asks for a valid replacement. After a pick, the next distinct legacy value and field is asked, until every new record can be created. The view stays on the page the person is on. New records on that page scroll into view if needed and flash green. If they land on another page, a notice says where they went) | Create on table | `records.paste` |
 | Import rows / media (bulk) | Create + import tool permission | `import.run` |
 | Bulk upload thumbnails | Edit image fields | `media.bulk_thumbnails` |
 
@@ -351,19 +354,19 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | Action | Gate | Tool |
 | --- | --- | --- |
 | List fields (Company configuration) | Read schema or Manage fields | `schema.fields.list` |
-| Open a field's configuration from its column header with Configure database (Page > Configure > Database, field selected; Task fields from the gantt open with Task selected) | Read schema or Manage fields | UI only (no tool) |
-| Open the current view's display settings from a column header with Configure display (Page > Configure > Display on the view showing now, field selected) | Configure pages | UI only (no tool) |
-| Wrap text from a column header (text, the name column, web links, Link and Multiple links, formulas; shown disabled on the gantt, which can't wrap) | Configure / own page | `pages.wrap.set` |
-| Create custom field (one form with Permissions and Create field below them; saved at once with its permissions, including optional per-permission conditions; Create field lights up once it has a name, a type, and what the type requires, such as a List's first value or a finished formula; a Query is built one step at a time — the table, a finished filter, and what it shows; including a Link or Multiple links to one table or any number of tables; a Link to several holds one record from any of them) | Manage fields | `schema.fields.create` |
-| Edit custom field (rename, change type, change linked tables, except removing a table the field still holds links to, unique values, formula, query, and permissions including optional conditions, all in one form; Update field, lit only once something changed, saves it all at once, with Delete field to its right, saved at once like Update field (asks first when the field holds values); leaving with changes asks whether to keep them; asks first when it holds values: a type change clears them, a table change drops links outside the new tables) | Manage fields | `schema.fields.update` |
-| Configure field (uniqueness, required, defaults) | Manage fields | `schema.fields.configure` |
-| Rename a system field (Edit Field name on the field's top row in Configure > Database; Keep / Enter / blur to keep; Escape cancel; green flash on keep) | Manage fields | `schema.fields.update` |
+| Open a field's configuration from its column header with Configure database (Page > Configure > Database, field selected; Task fields from the gantt open with Task selected). Detail-page tabs, including Events, open the same Configure modal on Database for the tab's table, with that field selected | Read schema or Manage fields | UI only (no tool) |
+| Open the current view's display settings from a column header with Configure display (Page > Configure > Display on the view showing now, field selected). Detail-page tabs open the same Configure modal on Display for the view showing now, with that field selected | Configure pages | UI only (no tool) |
+| Wrap text from a column header (text, the name column, web links, Link and Multiple links, formulas; shown disabled on the gantt, which can't wrap). On a record's Events tab, When follows the same wrap: off cuts overflow with an ellipsis; on wraps the value | Configure / own page | `pages.wrap.set` |
+| Create custom field (one form with Permissions and Create field below them; saved at once with its permissions, including optional per-permission conditions; a Required checkbox marks whether a new record needs a value in the field; Create field lights up once it has a name, a type, and what the type requires, such as a List's first value or a finished formula; a name already used on that table keeps Create field dark and shows "Name already taken on" that table beside the Name label until the name is valid; a Query is built one step at a time — the table, a finished filter, and what it shows; including a Link or Multiple links to one table or any number of tables; a Link to several holds one record from any of them) | Manage fields | `schema.fields.create` |
+| Edit custom field (top row shows the display name, API name, and type as text, with Edit Field name like a system field; type cannot be changed; change linked tables, except removing a table the field still holds links to, unique values, formula, query, and permissions including optional conditions; Update field, lit only once something changed, saves it all at once, with Delete field to its right, saved at once like Update field (asks first when the field holds values); leaving with changes asks whether to keep them; asks first when it holds values: a table change drops links outside the new tables) | Manage fields | `schema.fields.update` |
+| Configure field (uniqueness, Required, defaults). Required is a checkbox in Configure > Database, including on a system field that a person can fill. Turning it on or off changes which fields the Create record modal lists under Required fields. | Manage fields | `schema.fields.configure` |
+| Rename a field (Edit Field name on the field's top row in Configure > Database, including a custom field and a reverse link field; Keep / Enter / blur to keep; Escape cancel; green flash on keep). A blank name, or a name already used on that table, stays open with "Name already taken on" that table beside the name. Escape restores the saved name. | Manage fields | `schema.fields.update` |
 | Edit Company status list (Configure > Database, Status field: tick Show or untick to move a status to Not shown, which keeps it on records that hold it; drag shown statuses to reorder; add; edit a status's name, short name, icon, and color, asking first when records hold it; delete a status not shown that nothing uses and no project shows), Company field configuration; Status is a system field, only its values change | Manage fields | `schema.status_list.edit` |
-| Set a project's own statuses (+ Per project configuration beside Configuration on a Status field, on that project's pages only, until the project has its own list; Company pages have no link; Company and project tabs above Permissions; the project tab ticks which statuses the project shows and drags their order, starting from Company's; a status created there also joins Company's list, not shown, and only that project edits it; Use Company statuses goes back to Company's list and order; a Company admin sees a tab for every live and template project that has its own statuses) | Manage status fields (project) | `schema.status_list.set_project` |
+| Set a project's own statuses (+ Per project configuration beside Configuration on a Status field, on that project's pages only, until the project has its own list; Company pages have no link; Company and project tabs above Permissions; the project tab ticks which statuses the project shows and drags their order, starting from Company's; a status created there also joins Company's list, not shown, and only that project edits it; Use Company statuses goes back to Company's list and order; a Company admin sees a tab for every live and template project that has its own statuses). Needs Admin > Settings > Projects to allow projects to customize their own system Status fields. If that setting is later turned off, existing project Status lists stay, and further changes wait until it is turned back on. | Manage status fields (project) | `schema.status_list.set_project` |
 | Edit List field values (choose whether values have icons, all or nothing; edit a value's name, short name, icon, and color, asking first when records hold it; removing a value nothing uses deletes it; add with a long name, optional short name, and, with icons, a required icon and icon color; reorder; remove; replace-in-use), Company field configuration | Manage fields | `schema.list_values.edit` |
 | Set a field permission condition (limit Read / Create / Edit / Delete to when a person field is the current person, or a checkbox is true / false) | Manage fields | `schema.fields.access.condition.set` |
 | Create / edit calculated field (expression tree): numbers, dates, and text (join with + or &, text functions such as REGEXMATCH, SUBSTITUTE, LEFT; IF(), AND(), OR() as in Google Sheets, or if … then … else). Fields are named only by API name; with the formula focused, click a field's API name in the Database field list (links open to any depth) to add it | Manage fields | `schema.fields.formula.set` |
-| Create / edit query field (create is numbered steps: Quick Start from a detail link, or Build from scratch through table, filters, and what it shows; each step has a why and two examples; after add, Database keeps those steps. Cmd+click a summary cell opens or closes every row in that column. A table, filter groups that can walk links and compare to This record, then a summary — record count, status percentage, status breakdown, sum, earliest, and the other column-summary kinds — or one record by a sort, or a list; optional one column per value of a List or Status field, with the query field's name once in a row above its columns, and a Column headers step for a Status or icon List (name, pill with name, pill with short name, icon only; a plain List always shows each value's name); fields and order of the list it opens, set like Display's field list: shown fields with grips to reorder, Not shown below, and a + on every link to list a field of the linked record; open on every row). A column can be sorted. Planned: filter and group a page by a query field; project / company scope | Manage fields | `schema.fields.query.set` |
+| Create / edit query field (create is numbered steps: Quick Start from a detail link, or Build from scratch through table, filters, and what it shows; each step has a why and two examples; after add, Database keeps those steps. Cmd+click a summary cell opens or closes every row in that column. A table, filter groups that can walk links and compare to This record, then a summary — record count, status percentage, status breakdown, sum, earliest, and the other column-summary kinds — or one record by a sort, or a list; optional one column per value of a List or Status field, with the query field's name once in a row above its columns (drag that header's right edge to resize the group: the width change is shared equally across its columns), and a Column headers step for a Status or icon List (name, pill with name, pill with short name, icon only; a plain List always shows each value's name); fields and order of the list it opens, set like Display's field list: shown fields with grips to reorder, Not shown below, and a + on every link to list a field of the linked record; open on every row). A column can be sorted. Planned: filter and group a page by a query field; project / company scope | Manage fields | `schema.fields.query.set` |
 | Open a query value to list the linked records behind it | Read records | UI only (no tool; `schema.fields.evaluate` returns the records) |
 | Delete / revive field | Manage fields | `schema.fields.delete` / `revive` |
 | Hide / show field without deleting data | Manage fields | `schema.fields.visibility.set` |
@@ -449,7 +452,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Search across entity types | Read those types | `search.text` |
+| Search record names from the top Global search field. As the person types, up to 10 matching names appear, limited to records they can read and to tables included in Admin > Settings > Global Search. The list updates with each character. Clicking a result opens that record's detail page, including a record that is not on the page you are on. The detail breadcrumbs are the path you took, then the record. Escape or a click outside leaves the search field. | Read those tables | `search.text` |
 | Search within page | Read page table | `search.page` |
 | Search navigation tree | Visible nav only | `search.nav` |
 
@@ -460,6 +463,7 @@ Dates never move automatically from dependency edits; violations stay visible.
 | Action | Gate | Tool |
 | --- | --- | --- |
 | Open Group dialog (detail-page tabs; table pages group in Page > Configure > Display or from a column's right-click Group by) | Read page | `pages.group.open` |
+| Ungroup from a column header's right-click menu: removes every grouping on that view, not only the grouping on that column | Read page | `pages.group.set` |
 | Set up to ten group levels | Configure / personal then save | `pages.group.set` |
 | Set multi-level sort | Same | `pages.sort.set` |
 | Click column header to sort | Read | `pages.sort.toggle_column` |
@@ -559,7 +563,7 @@ Addressed notes live under Home → Notes (not a separate left-nav Inbox).
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Open Home (Notes, Tasks, Timecards, Activity tabs) | Company access → Home | `nav.open` (`home`) |
+| Open Home (Notes, Tasks, Timecards, Events tabs) | Company access → Home | `nav.open` (`home`) |
 | Open My Pages | Company access → My Pages | `nav.open` (`myPages`) |
 
 ---
@@ -572,6 +576,15 @@ Addressed notes live under Home → Notes (not a separate left-nav Inbox).
 | Open a Company table row on the Company page for that table, with no project filter | Company access → that table | `nav.open` |
 | See a listed page as a dead link when it belongs to a project the viewer has no permission on | Project permission on that page's project | UI only (no tool) |
 | Open Admin > Permissions | Company access → People | `nav.open` (`permissions`) |
+| Open Admin > Settings | Company access → Admin | `nav.open` (`settings`) |
+| Include or exclude a table in Global Search (Admin > Settings > Global Search). Events, Tables, and Permissions start excluded. A change takes effect at once. Permission filtering still applies. | Company access → Admin | `search.settings.set` |
+| Allow Projects to customize their own system Status fields (Admin > Settings > Projects). On by default. Turning it off leaves existing project Status lists in place and blocks further changes until it is turned back on. While it is off, Create, Edit, and Delete on Manage status fields stay disabled on Project permissions. Changing a project's statuses still needs the Manage status fields project permission. | Manage schema | `schema.status_list.allow_project` |
+| Allow Projects to customize their own Detail Pages (Admin > Settings > Projects). Off until turned on. Turning it off leaves existing project Detail Pages in place and blocks further changes until it is turned back on. The Detail Page customization itself is not built yet. | Manage schema | `pages.detail.allow_project` |
+| Pick a preset or custom theme (Admin > Settings > Themes). Themes start collapsed. Expand one to see its color swatches and labels. The choice changes the colors on screen. Presets are Dark, Light, Classic Dark, Classic Light, Bold Dark, Bold Light, Vintage Dark, and Vintage Light. | Manage schema | `themes.user.set_mode` |
+| Resize the Themes color swatches with the same size slider as Thumbnail view (Admin > Settings > Themes). The swatches start 25% smaller than the previous default. | Self | `themes.swatch_size` |
+| Create a custom theme (Admin > Settings > Themes > + Custom theme). The dialog says "Pick your starting point", lists the existing themes, and asks for a theme name. The name starts as the starting theme plus " copy", and it must be unique. The new theme appears on Themes. | Manage schema | `themes.company.create` |
+| Rename a theme (Admin > Settings > Themes). Edit theme name sits to the right of the name. A blank or taken name stays open with the error beside the name. Escape restores the saved name. Keep shows the green flash. | Manage schema | `themes.company.edit` |
+| Change a theme color (Admin > Settings > Themes), including a preset. Click the swatch or its label. A row opens below that swatch's row, the swatch moves down into that row just left of center, and the color picker sits to its right. The old place stays blank. Picking a color, or Escape, moves the swatch back and collapses the row. Save lights up after a color changes. Revert to Saved puts back the colors last saved. A preset also has Revert to original, to the left of Revert to Saved, which puts back the shipped name and colors. After Save, the undo notice at the top can undo that save. | Manage schema | `themes.company.edit` |
 | Open / collapse left nav | Self preference | `nav.toggle` |
 | Resize left nav width | Self preference | `nav.resize` |
 | Create / rename / delete nav folder | Manage shared pages or admin | `nav.folders.set` |
@@ -624,8 +637,8 @@ Addressed notes live under Home → Notes (not a separate left-nav Inbox).
 | Action | Gate | Tool |
 | --- | --- | --- |
 | List company / project Permission roles | Manage permissions (or read-only admin) | `permissions.list` |
-| Create permission (copy or blank) | Manage permissions | `permissions.create` |
-| Rename permission | Manage permissions | `permissions.rename` |
+| Create permission (copy or blank). A permission name is required and must be unique. The error shows beside Permission name, and Create stays dark. | Manage permissions | `permissions.create` |
+| Rename permission. A blank or taken name stays open with the error beside the name. Escape restores the saved name. | Manage permissions | `permissions.rename` |
 | Edit access matrix (config + tables/fields) | Manage permissions | `permissions.set_matrix` |
 | Set field/row conditions (tokens) | Manage permissions | `permissions.set_condition` |
 | Assign user company permission | Manage permissions | `permissions.assign_company` |
@@ -653,12 +666,12 @@ Addressed notes live under Home → Notes (not a separate left-nav Inbox).
 | Action | Gate | Tool |
 | --- | --- | --- |
 | List / open projects | Company access → Projects + Read | `projects.list` / `projects.open` |
-| Create project from template or existing | Create Project | `projects.create` |
+| Create project from template or existing. The project name must be unique among projects that are not deleted. The error shows beside Project name, and Create project stays dark. | Create Project | `projects.create` |
 | Review who will have access before creating a project | Create Project | `projects.create` |
 | Grant read-only access to all new projects | Manage permissions | `permissions.grant_new_projects` |
 | Delete project (Context menu item on the Project table). A warning says deleting the project also deletes all of its records. The project and those records go to Recycle bin. | Delete | `projects.delete` |
 | Set a project's icon (double-click the Icon cell on Admin > Projects to open the icon picker; the left nav shows it beside the project) | Edit on the Project Icon field | `records.update` |
-| Archive project (Context menu item on the Project table). The project leaves the Projects page and appears in Archived. | Project admin | `projects.archive` |
+| Archive project (Context menu item on the Project table). The project stays on Admin > Projects, leaves the live Projects list, and appears in Archived. | Project admin | `projects.archive` |
 | Unarchive project (Context menu item on the project row in Archived) | Project admin | `projects.unarchive` |
 | Open Archived folder under Projects | Project permission on that project | `projects.archive.open` |
 | Open Template projects folder under Projects (one entry per template project you are on, each with its own pages) | Project permission on that template project | `projects.template.open` |
@@ -696,14 +709,14 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Pe
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Create record (+ Add on a table page opens Create {record}, which asks for the required fields: today the table's name field, unique where the field says so. Create stays greyed out, saying why, until they are filled in. The record is made in the page's project at the first shown status and stays in the view you were in: it scrolls into view and flashes green, or, when it lands on another page, a notice gives its place in the sort order and the record count flashes green on OK. On Company pages + Add is greyed out for tables whose records belong to a project, and says why) | Create on required fields | `records.create` |
+| Create record (+ Add on a table page opens Create {record}. Required fields lists every field marked Required. Other fields starts collapsed and, when opened, shows the other fields a person can fill out. Create stays greyed out, saying why, until required fields are filled in. A bad number, a bad date, or a unique clash shows beside the field label, including on a filled Other field. Unique values must not clash. The record is made in the page's project and stays in the view you were in: it scrolls into view and flashes green, or, when it lands on another page, a notice gives its place in the sort order and the record count flashes green on OK. On Company pages + Add is greyed out for tables whose records belong to a project, and says why) | Create on required fields | `records.create` |
 | Read / find one | Read | `records.get` / `records.find` |
-| Update field(s) (double-click a value in a table, card, kanban, or thumbnail view, or on a record's detail page: its header and its Info tab. A read-only viewer, a locked record, or a permission condition says why. Bookkeeping fields and the lock stay read-only on the detail page) | Edit those fields + unlocked | `records.update` / `records.update_field` |
+| Update field(s) (double-click a value in a table, card, kanban, or thumbnail view, or on a record's detail page: its header and its Info tab. A read-only viewer, a locked record, or a permission condition says why. Bookkeeping fields and the lock stay read-only on the detail page. In table, card, and thumbnail view, when several records are selected, double-clicking a field on one of them opens the usual editor with a header such as "Edit Status on the 10 selected Shots", and the chosen value is written to every selected record that can be edited. Each of those fields then flashes green. One selected record keeps the single-record edit) | Edit those fields + unlocked | `records.update` / `records.update_field` |
 | Delete | Delete | `records.delete` |
 | Open Recycle bin | Delete or admin | `recycle.list` |
 | Restore from Recycle bin | Delete | `recycle.restore` |
 | Empty Recycle bin | Delete or admin | `recycle.empty` |
-| Inline cell edit (UI) | Edit field | `records.update_field` |
+| Inline cell edit (UI). A value the field cannot keep flashes red, restores the previous value, and shows the reason at once beside the cell. | Edit field | `records.update_field` |
 | Open selection context menu (copy / export / delete) | Per command | `records.selection_action` |
 
 ---
@@ -716,7 +729,7 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Pe
 | Read inverse relationship lists (two-way links; e.g. Shot.task_link_reverse ↔ Task.link, Asset.shot_assets_reverse ↔ Shot.assets) | Read | `records.related.list` |
 | Add / remove links (Link and Multiple links fields, to any table with records, e.g. Shot > Reels) | Edit the link field | `records.links.set` |
 | Open a linked record's detail page from a hyperlink (any table; same layout as Shot detail) | Read the linked table | `records.get` |
-| Go back to an earlier page through the navigation-path breadcrumbs (returns to the tab you left) | None (client navigation) | n/a |
+| Go back to an earlier page through the navigation-path breadcrumbs (returns to the tab you left). The trail is the path taken, including when Global search opened the record from Home, Permissions, Settings, Recycle bin, or a dashboard. The page crumb and Back name that same previous page | None (client navigation) | n/a |
 | Hide a column in this view from the column header menu (table and gantt; on the table, not the column that names each row; the gantt can hide its Task column) | None until saved; saving needs Configure pages | `pages.view.set_fields` |
 | Display or hide fields from the eye (after the last column header in Table and Gantt; end of the Totals bar in Cards, Thumbnails, Kanban), which opens Page > Configure > Display on that view's tab | Configure pages | `pages.view.set_fields` |
 | Open every linked record from a count hyperlink (gantt for Tasks, table otherwise) | Read the linked table | `records.related.list` |
@@ -782,7 +795,7 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Pe
 
 | Action | Gate | Tool |
 | --- | --- | --- |
-| Open shot detail tabs (Activity, Shot info, then the Shot table's configured tabs: Tasks, Versions, Notes, Assets) | Read | `detail.open` |
+| Open shot detail tabs (Events, Shot info, then the Shot table's configured tabs: Tasks, Versions, Notes, Assets) | Read | `detail.open` |
 | Dispatch to render (when approved final) | Render dispatch permission | `render.dispatch` |
 | Read render job manifest | Read | `render.manifest.get` |
 
@@ -802,6 +815,7 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Pe
 | Action | Gate | Tool |
 | --- | --- | --- |
 | List tables | Company access → Tables or schema read | `schema.tables.list` |
+| Set a table's icon (double-click the Icon cell on Admin > Tables to open the icon picker; the left nav and the rest of the UI show that icon for the table) | Edit on the Table Icon field | `records.update` |
 | Create custom table (Company-owned; a project-based table has `project`) | Manage schema, a Company permission | `schema.tables.create` |
 | Set table traits (has_tasks, has_steps, has_departments, threaded, has_timecards) | Manage schema | `schema.table.set_traits` |
 | Delete / revive table | Manage schema | `schema.tables.delete` |
@@ -814,7 +828,7 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Pe
 | --- | --- | --- |
 | CRUD Task / sub-task (parent link; any table with a parent field shows sub-rows under their parent, with an arrow) | Task field access | `tasks.*` → [Records](#records-crud) |
 | A parent task's status follows its sub-tasks (the shared status, else the earliest in the Status field's order); it cannot be set by hand, and trying says why on the row | Read | derived, no tool |
-| Open a task's detail page from its name (Tasks table, gantt, and a record's Tasks tab): Activity, Task info, the Task table's tabs, and every Task field in the header | Read Task | `records.get` |
+| Open a task's detail page from its name (Tasks table, gantt, and a record's Tasks tab): Events, Task info, the Task table's tabs, and every Task field in the header | Read Task | `records.get` |
 | Assign people / groups | Edit assignee fields | `tasks.assign` |
 | Add / toggle to-do items | Edit to-dos | `tasks.todos.set` |
 | Read open to-do summary | Read | `tasks.todos.summary` |
@@ -858,8 +872,9 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Pe
 | Open theme designer | Company theme admin | `themes.designer.open` |
 | Create company theme (fork or blank) | Same | `themes.company.create` |
 | Edit theme colors | Same | `themes.company.edit` |
+| Pick Dark or Light, or create a custom theme, from Admin > Settings > Themes | Manage schema | `themes.company.create` |
 
-Shipped themes are never overwritten.
+A preset theme can be edited. Revert to original puts its shipped name and colors back.
 
 ---
 
@@ -898,7 +913,7 @@ Shipped themes are never overwritten.
 | Action | Gate | Tool |
 | --- | --- | --- |
 | List / search people | Company access → People | `users.list` |
-| Open person detail (Activity, Tasks, Notes, Timecards) | Read Person | `people.open` |
+| Open person detail (Events, Tasks, Notes, Timecards) | Read Person | `people.open` |
 | Invite person | Manage people | `users.invite` |
 | Edit profile / department / rates (rate fields often Finance) | Edit People fields as allowed | `users.update` |
 | Deactivate person | Manage people | `users.deactivate` |

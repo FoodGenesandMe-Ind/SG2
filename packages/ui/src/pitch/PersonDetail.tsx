@@ -16,7 +16,7 @@ import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { directions, type Direction } from './directions';
 import { Icon } from './Icon';
 import { Avatar } from './people';
-import { RecordPage, type RecordSpec } from './RecordPage';
+import { RecordPage, type DetailTabMenu, type RecordSpec } from './RecordPage';
 import { activitySpec, noteSpec, taskSpec } from './recordSpecs';
 import {
   projectName,
@@ -203,6 +203,7 @@ export function PersonDetail({
   companyRoles,
   /** Home is the current person's page from the left nav (no peer cycling). */
   home = false,
+  tabMenu,
 }: {
   personId: string;
   breadcrumbs: UserBreadcrumb[];
@@ -219,6 +220,7 @@ export function PersonDetail({
   projectRoles?: RoleDraft[];
   companyRoles?: RoleDraft[];
   home?: boolean;
+  tabMenu?: Omit<DetailTabMenu, 'name' | 'projectId'>;
 }) {
   const person = people.find((item) => item.id === personId);
   const data = userData(personId);
@@ -248,10 +250,10 @@ export function PersonDetail({
         { id: 'notes', label: 'Notes', count: data.threads.length },
         { id: 'tasks', label: 'Tasks', count: data.personTasks.filter((task) => !task.parent_task).length },
         { id: 'timecards', label: 'Timecards', count: data.timecards.length },
-        { id: 'activity', label: 'Activity', count: data.activity.length },
+        { id: 'activity', label: 'Events', count: data.activity.length },
       ]
     : [
-        { id: 'activity', label: 'Activity', count: data.activity.length },
+        { id: 'activity', label: 'Events', count: data.activity.length },
         { id: 'tasks', label: 'Tasks', count: data.personTasks.filter((task) => !task.parent_task).length },
         { id: 'notes', label: 'Notes', count: data.threads.length },
         { id: 'timecards', label: 'Timecards', count: data.timecards.length },
@@ -379,7 +381,8 @@ export function PersonDetail({
             direction={direction}
             grouping={groupingFor('activity')}
             onGrouping={setGroupingFor('activity')}
-            groupNote="Activity for this user. Grouping stays as you switch this tab's views."
+            groupNote="Events for this user. Grouping stays as you switch this tab's views."
+            tabMenu={tabMenu ? { ...tabMenu, name: 'Events' } : undefined}
           />
         )}
         {tab === 'tasks' && (
@@ -389,6 +392,7 @@ export function PersonDetail({
             grouping={groupingFor('tasks')}
             onGrouping={setGroupingFor('tasks')}
             groupNote="Tasks assigned to this user. Grouping stays when you switch views."
+            tabMenu={tabMenu ? { ...tabMenu, name: 'Tasks' } : undefined}
           />
         )}
         {tab === 'notes' && (
@@ -398,6 +402,7 @@ export function PersonDetail({
             grouping={groupingFor('notes')}
             onGrouping={setGroupingFor('notes')}
             groupNote="Notes from or to this user. Grouping stays as you switch this tab's views."
+            tabMenu={tabMenu ? { ...tabMenu, name: 'Notes' } : undefined}
           />
         )}
         {tab === 'timecards' && (
@@ -407,6 +412,7 @@ export function PersonDetail({
             grouping={groupingFor('timecards')}
             onGrouping={setGroupingFor('timecards')}
             groupNote="Timecard rows inferred from time logged on this user's tasks (pitch)."
+            tabMenu={tabMenu ? { ...tabMenu, name: 'Timecards' } : undefined}
           />
         )}
       </div>

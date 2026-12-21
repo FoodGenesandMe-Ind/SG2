@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { RecordGroup } from './tablePage';
 import type { AnyRecord } from './records';
 
@@ -8,11 +8,15 @@ export const PAGE_SIZE = 50;
 /** A record just created on this page: the view showing it scrolls to it and flashes it, or says where it went. */
 export interface NewRecordSignal {
   id: string;
+  /** Every record just added, when a paste creates more than one. Absent: just `id`. */
+  ids?: string[];
   /** Changes with every new record, so each is shown once. */
   n: number;
   /** The record is not on the page in view: its place in the sort order (null when the page's filters leave it out). */
   onOffPage: (position: number | null, total: number) => void;
 }
+
+const createdIds = (created: NewRecordSignal) => created.ids?.length ? created.ids : [created.id];
 
 export const NewRecordContext = createContext<NewRecordSignal | null>(null);
 const shownSignals = new Set<number>();
@@ -50,7 +54,9 @@ export function useNewRecordFlash() {
     if (!created || shownSignals.has(created.n)) return;
     shownSignals.add(created.n);
     requestAnimationFrame(() => {
-      if (!flashRecordElement(created.id)) created.onOffPage(null, 0);
+      const ids = createdIds(created);
+      const flashed = ids.filter((id) => flashRecordElement(id));
+      if (!flashed.length) created.onOffPage(null, 0);
     });
   });
 }
@@ -98,9 +104,14 @@ export function useRecordPage(records: AnyRecord[], groups: RecordGroup[], group
   const pageCount = Math.max(1, pages.length);
   const safePage = Math.min(page, pageCount - 1);
   const pageIds = new Set((pages[safePage] ?? []).map((record) => record.id));
-  // A record just added keeps the page in view; a new sort, filter, or grouping goes back to page 1.
+  // Records added in this view stay out of the page key, so a later paste or create does not jump back to page 1.
+  // A new sort, filter, or grouping still changes the remaining ids and goes back to page 1.
+  const addedIds = useRef(new Set<string>());
+  if (created) {
+    for (const id of createdIds(created)) addedIds.current.add(id);
+  }
   const recordKey = ordered
-    .filter((record) => record.id !== created?.id)
+    .filter((record) => !addedIds.current.has(record.id))
     .map((record) => record.id)
     .join(',');
   useEffect(() => {
@@ -109,9 +120,16 @@ export function useRecordPage(records: AnyRecord[], groups: RecordGroup[], group
   useEffect(() => {
     if (!created || shownSignals.has(created.n)) return;
     shownSignals.add(created.n);
-    const index = ordered.findIndex((record) => record.id === created.id);
+    const ids = createdIds(created);
+    const onPage = ids.filter((id) => pageCount === 1 || pageIds.has(id));
+    if (onPage.length) {
+      requestAnimationFrame(() => {
+        for (const id of onPage) flashRecordElement(id);
+      });
+      return;
+    }
+    const index = ordered.findIndex((record) => ids.includes(record.id));
     if (index < 0) created.onOffPage(null, ordered.length);
-    else if (pageCount === 1 || pageIds.has(created.id)) requestAnimationFrame(() => flashRecordElement(created.id));
     else created.onOffPage(index + 1, ordered.length);
   });
   const onThisPage = (rows: AnyRecord[]) => (pageCount > 1 ? rows.filter((record) => pageIds.has(record.id)) : rows);

@@ -27,6 +27,8 @@ export function ColumnMenu({
   wrapBlocked,
   onSort,
   onGroupBy,
+  onUngroup,
+  ungroupBlocked,
   onSummary,
   onHide,
   hideBlocked,
@@ -58,6 +60,9 @@ export function ColumnMenu({
   /** Sorts this view by the column; absent where the view cannot. */
   onSort?: (direction: 'asc' | 'desc') => void;
   onGroupBy?: () => void;
+  /** Removes every grouping level from this view. Absent shows the item muted, with `ungroupBlocked` as the reason. */
+  onUngroup?: () => void;
+  ungroupBlocked?: string;
   /** Opens Page > Configure > Display with this column selected, at its Summary options. */
   onSummary?: () => void;
   /** Hides the column in this view; absent shows the item disabled with `hideBlocked` as the reason. */
@@ -169,6 +174,18 @@ export function ColumnMenu({
         }}
       >
         <Icon name="group" /> Group by this column
+      </button>
+      <button
+        role="menuitem"
+        className={`${item} ${onUngroup ? '' : 'text-fg-muted'}`}
+        style={height}
+        title={onUngroup ? 'Remove every grouping from this view' : (ungroupBlocked ?? 'This view is not grouped.')}
+        onClick={() => {
+          onUngroup?.();
+          onClose();
+        }}
+      >
+        <Icon name="ungroup" /> Ungroup
       </button>
       {onSummary && (
         <button

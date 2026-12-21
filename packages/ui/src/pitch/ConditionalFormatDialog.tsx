@@ -6,6 +6,7 @@ import {
   formatClass,
   kindOf,
   conditionReady,
+  conditionValueProblem,
   needsValue,
   newCondition,
   OPS,
@@ -159,14 +160,29 @@ function ValueEditor({
         </>
       )}
       {value?.kind === 'value' && (
-        <input
-          type={kind === 'date' ? 'date' : 'number'}
-          aria-label="Value"
-          className={`${control} ${kind === 'date' ? 'w-36' : 'w-24'} tabular-nums`}
-          style={{ ...height, colorScheme: 'inherit' }}
-          value={String(value.value)}
-          onChange={(e) => onChange({ kind: 'value', value: kind === 'date' ? e.target.value : Number(e.target.value) })}
-        />
+        <span className="flex items-center gap-1.5">
+          <input
+            type={kind === 'date' ? 'date' : 'text'}
+            inputMode={kind === 'date' ? undefined : 'decimal'}
+            aria-label="Value"
+            aria-invalid={!!conditionValueProblem({ ...condition, value }, fields)}
+            className={`${control} ${kind === 'date' ? 'w-36' : 'w-24'} tabular-nums`}
+            style={{ ...height, colorScheme: 'inherit' }}
+            value={String(value.value)}
+            onChange={(e) => {
+              const text = e.target.value;
+              if (kind === 'date') onChange({ kind: 'value', value: text });
+              else if (!text.trim()) onChange({ kind: 'value', value: '' });
+              else {
+                const number = Number(text);
+                onChange({ kind: 'value', value: Number.isFinite(number) && text.trim() === String(number) ? number : text });
+              }
+            }}
+          />
+          {conditionValueProblem({ ...condition, value }, fields) ? (
+            <span className="text-xs text-danger">{conditionValueProblem({ ...condition, value }, fields)}</span>
+          ) : null}
+        </span>
       )}
       {value?.kind === 'field' && (
         <HopSelect
@@ -337,6 +353,10 @@ export function ConditionalFormatDialog({
   const rule = current.rule;
   const locked = current.scope === 'project' && !canEditProject;
   const dirty = JSON.stringify(items) !== saved;
+  const unfinished = items.some(
+    (item) => !item.rule.name.trim() || item.rule.conditions.length === 0 || !item.rule.conditions.every((condition) => conditionReady(condition, fields)),
+  );
+  const canApply = dirty && !unfinished;
   const update = (change: Partial<ConditionalFormat>) => {
     if (composing) setDraft((item) => ({ ...item, rule: { ...item.rule, ...change } }));
     else setItems((all) => all.map((i) => (i.rule.id === rule.id ? { ...i, rule: { ...i.rule, ...change } } : i)));
@@ -650,17 +670,26 @@ export function ConditionalFormatDialog({
           <span className="ml-auto text-xs text-fg-subtle">
             {!dirty
               ? 'No changes to apply.'
-              : projectChanged
-                ? `Project-wide changes apply to ${projectWide} as soon as you apply.`
-                : 'Applying changes the page; save it from the Page menu.'}
+              : unfinished
+                ? 'Finish the condition first. Enter a value the field can store.'
+                : projectChanged
+                  ? `Project-wide changes apply to ${projectWide} as soon as you apply.`
+                  : 'Applying changes the page; save it from the Page menu.'}
           </span>
           <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onClose}>
             Cancel
           </button>
           <button
-            className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${dirty ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+            className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${canApply ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
             style={height}
-            disabled={!dirty}
+            disabled={!canApply}
+            title={
+              !dirty
+                ? 'No changes to apply.'
+                : unfinished
+                  ? 'Finish the condition first. Enter a value the field can store.'
+                  : 'Apply these formatting rules'
+            }
             onClick={() => {
               onApply(
                 items.filter((i) => i.scope === 'page').map((i) => i.rule),

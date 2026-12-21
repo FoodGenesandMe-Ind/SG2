@@ -24,7 +24,7 @@ export type FieldType =
   | 'calculated'
   | 'summary'
   | 'todos'
-  /** An icon name from the icon library. Only the system Project icon uses it; not offered for custom fields. */
+  /** An icon name from the icon library. Only the system Project and Table icons use it; not offered for custom fields. */
   | 'icon';
 
 /**
@@ -99,6 +99,8 @@ export interface FieldDef {
    * A paste that would collide is renamed, for example "020_0010 copy".
    */
   unique?: 'project' | 'table';
+  /** A new record cannot be created without a value in this field. */
+  required?: boolean;
   /** How a number field (or a calculated field that gives a number) is shown. The stored value is unchanged. */
   display?: NumberDisplay;
   /** How a date field reads. A view setting, applied when a view shows the field; absent reads DD-Mon-YYYY. */
@@ -394,7 +396,8 @@ export interface Person {
 
 export interface Project {
   id: string;
-  code: string;
+  /** Example custom field. A studio can fill it, rename it, or leave it empty. */
+  code?: string;
   name: string;
   /** Shown beside the project in the left nav and wherever the project is listed. */
   icon?: string;

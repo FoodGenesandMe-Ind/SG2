@@ -17,6 +17,7 @@ import {
 } from '@sgp/mock-data';
 import { getArchivedProjects } from './archiveStore';
 import { getProjectIcons } from './projectIconStore';
+import { getTableIcons } from './tableIconStore';
 
 export type AnyRecord = { id: string; project?: string | null } & Record<string, unknown>;
 
@@ -73,7 +74,13 @@ const SOURCES: Record<string, () => unknown[]> = {
     }),
   Permission: () => permissions,
   Template: () => templates,
-  Table: () => tables.map((table) => ({ ...table, id: table.api_name, name: table.label })),
+  Table: () => {
+    const icons = getTableIcons();
+    return tables.map((table) => {
+      const icon = icons[table.api_name] ?? table.icon;
+      return { ...table, id: table.api_name, name: table.label, ...(icon ? { icon } : {}) };
+    });
+  },
   Issue: () => issues,
   Team: () => teams,
   Sequence: () => sequences,
@@ -143,6 +150,8 @@ export function tableLabel(code: string) {
   return tables.find((table) => table.api_name === code)?.label ?? code;
 }
 
+/** The icon set on the table's Icon field; a table without one shows the Tables table icon. */
 export function tableIcon(code: string) {
-  return tables.find((table) => table.api_name === code)?.icon ?? 'box';
+  const chosen = getTableIcons()[code] ?? recordById('Table', code)?.icon;
+  return typeof chosen === 'string' && chosen ? chosen : 'layout-list';
 }

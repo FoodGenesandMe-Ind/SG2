@@ -10,10 +10,12 @@ const WIDTH = 320;
 export function IconCellEditor({
   anchorRef,
   value,
+  heading,
   onCommit,
 }: {
   anchorRef: RefObject<HTMLElement | null>;
   value: string;
+  heading?: string;
   onCommit: (value: string, how: 'save' | 'cancel', tab: -1 | 0 | 1) => void;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -71,7 +73,7 @@ export function IconCellEditor({
       <div
         ref={boxRef}
         role="dialog"
-        aria-label="Choose an icon"
+        aria-label={heading ?? 'Choose an icon'}
         className="fixed z-50 rounded-md border border-accent bg-surface-raised p-2 text-fg"
         style={{ left: place?.left ?? -9999, top: place?.top ?? -9999, width: WIDTH, boxShadow: 'var(--sgp-shadow-overlay)' }}
         onMouseDown={stop}
@@ -79,6 +81,7 @@ export function IconCellEditor({
         onClick={stop}
         onDoubleClick={stop}
       >
+        {heading && <p className="mb-1 text-xs font-semibold text-fg">{heading}</p>}
         <Suspense fallback={<p className="text-xs text-fg-subtle">Loading icons…</p>}>
           <IconPicker value={value} color="currentColor" onChange={(name) => finish('save', name)} />
         </Suspense>

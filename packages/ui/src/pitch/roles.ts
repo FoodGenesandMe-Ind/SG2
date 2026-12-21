@@ -154,7 +154,7 @@ export const COMPANY_NAV_ITEMS: Array<ConfigItem & { baseline?: boolean; folderI
   {
     id: 'home',
     label: 'Home',
-    hint: 'Your home page: Notes, Tasks, Timecards, and Activity',
+    hint: 'Your home page: Notes, Tasks, Timecards, and Events',
     baseline: true,
   },
   { id: 'myPages', label: 'My Pages', hint: 'Your personal pages', baseline: true },
@@ -363,12 +363,16 @@ export function setTableColumn(role: RoleDraft, tableCode: string, column: Acces
   return clearTableConditions({ ...role, tables: { ...role.tables, [tableCode]: next } }, tableCode);
 }
 
-export function setConfigColumn(role: RoleDraft, column: AccessColumn): RoleDraft {
+export function setConfigColumn(role: RoleDraft, column: AccessColumn, lockStatusWrites = false): RoleDraft {
   const current = accessesForConfig(role);
   const allOn = columnState(current, column) === 'all';
   const next: Record<string, FieldAccess> = {};
   for (const item of configItemsFor(role.scope)) {
     const access = role.config[item.id] ?? HIDDEN;
+    if (lockStatusWrites && item.id === 'manageStatusFields' && (column === 'create' || column === 'edit' || column === 'delete')) {
+      next[item.id] = access;
+      continue;
+    }
     if (column === 'hidden') next[item.id] = allOn ? READ : HIDDEN;
     else if (column === 'read') next[item.id] = allOn ? HIDDEN : READ;
     else {
@@ -414,7 +418,8 @@ export function setFieldCondition(
   return { ...next, conditions: { ...next.conditions, [tableCode]: tableConds } };
 }
 
-export function setConfigAccess(role: RoleDraft, itemId: string, column: AccessColumn): RoleDraft {
+export function setConfigAccess(role: RoleDraft, itemId: string, column: AccessColumn, lockStatusWrites = false): RoleDraft {
+  if (lockStatusWrites && itemId === 'manageStatusFields' && (column === 'create' || column === 'edit' || column === 'delete')) return role;
   const current = role.config[itemId] ?? HIDDEN;
   return { ...role, config: { ...role.config, [itemId]: toggleAccess(current, column) } };
 }

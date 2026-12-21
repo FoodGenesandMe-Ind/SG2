@@ -206,14 +206,16 @@ This gives multiple layers of fail-overs: we have timely backups of clients data
 
 ## 15. Types of Pages
 
-**Single Record types, aka "Detail" types of pages:** Listed below, all of them have the breadcrumb navigation on top row and the previous record "<" and next record ">" nav on the second row just like we have now in Storyboard, and the type of single record ("detail") page is set by admins per Project per Table:
+**Type 1: Single Record types, aka "Detail" types of pages:** Listed below, all of them have the breadcrumb navigation on top row and the previous record "<" and next record ">" nav on the second row just like we have now in Storyboard, which moves forward or backward one record in the result, which is determined by context (eg. I'm on a All Shots page inside a project, so the set is all Shots where Shot.project = current_project) and the type of single record ("detail") page is set by admins per Project per Table if the Company setting allows and permissions allow:
 
-- Default: (What we have now in Storybook for Shots) shows key fields in a top pane, if a media field exists it is top left, and the top pane is configurable (which fields to hide, how many sections); the bottom half of the page (aka bottom pane) features an Activity tab, Info tab, and additinal tabs as added by admins (e.g. records from linked fields)
+- Default: (What we have now in Storybook for Shots) shows key fields in a top pane, and the top pane is configurable (which fields to hide, how many sections); the bottom half of the page (aka bottom pane) features an Activity tab, Info tab, and additinal tabs as added by admins (e.g. records from linked fields)
 - Filemaker Pro Style: (real name tbd) This type of page offers the remaining page area as a canvas to position fields, add widgets from a library of widgets, (More to come)
 - Messages: Like what we have now for Notes and Issues, catered to flow like email, supports Replies that go on and on. Looks / feels / behaves like email, very clear about what is read or unread.
 
-**Left Navigation pages** These pages live in the UI at the top-level of navigation: the Left Navigation pane:
+**Type 2: Left Navigation pages** These pages live in the UI at the top-level of navigation: the Left Navigation pane:
 
 - _Single Query Left Navigation_ pages (like Shots, Assets, etc.) usually will show _all_ records of a table, but admins can adjust query (e.g., to show "Non-Omitted Shots"/aka only the shots that have "made the latest cut")
 - _Multi-Query Left Navigation_ pages (dashboards, different queries for each widget, each query powers a widget and may query any eliglible Table)
-- _Special Left Navigation_ pages that are essentially the equivalent of a Single Record page, and have an icon that is configurable as part of the design. Examples: the 'My Home Page' that will ship in most templates, is the equivalent of a Person's detail page, but for the currently logged-in user. Admins can design these in-flight, or as part of templates -- e.g. to design a 'My Project Home' page inside a Project, or a "My Team Home" page inside a project
+- _Special Left Navigation_ pages. Partially configurable in some cases. Examples:
+  - The 'Home' page that will ship in most templates, which will be special because it will be badge-enabled both on tabs and on its left-navigation icon.
+  - The Settings page in the Left Nav

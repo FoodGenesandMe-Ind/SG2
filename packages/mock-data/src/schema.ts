@@ -62,7 +62,7 @@ const catalog: TableDef[] = [
     system: true,
     icon: 'clapperboard',
     fields: [
-      { api_name: 'code', label: 'Project code', type: 'text', system: true },
+      { api_name: 'code', label: 'Project code', type: 'text' },
       { api_name: 'name', label: 'Project name', type: 'text', system: true },
       { api_name: 'icon', label: 'Icon', type: 'icon', system: true },
       { api_name: 'started_from', label: 'Started from', type: 'link', linkTo: ['Template', 'Project'], system: true },
@@ -173,6 +173,7 @@ const catalog: TableDef[] = [
     fields: [
       { api_name: 'api_name', label: 'System name', type: 'text', system: true },
       { api_name: 'name', label: 'Table name', type: 'text', system: true },
+      { api_name: 'icon', label: 'Icon', type: 'icon', system: true },
       { api_name: 'level', label: 'Level', type: 'list', options: levelOptions, validValues: codesOf(levelOptions), listIcons: true },
       { api_name: 'system', label: 'System', type: 'checkbox', system: true },
     ],
@@ -441,10 +442,15 @@ const catalog: TableDef[] = [
   },
 ];
 
-export const tables: TableDef[] = catalog.map((t) => ({
-  ...t,
-  fields: [...t.fields, ...systemFields.filter((f) => !t.fields.some((own) => own.api_name === f.api_name))],
-}));
+export const tables: TableDef[] = catalog.map((t) => {
+  const nameField = t.nameField ?? 'name';
+  return {
+    ...t,
+    fields: [...t.fields, ...systemFields.filter((f) => !t.fields.some((own) => own.api_name === f.api_name))].map((field) =>
+      field.api_name === nameField || field.type === 'status' ? { ...field, required: true } : field,
+    ),
+  };
+});
 
 /** A table is project-based when it has the system project field. Every table is Company-owned. */
 export function tableHasProject(table: { fields: Array<{ api_name: string }> }): boolean {

@@ -3,7 +3,6 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
 import { directions, type PillStyle } from './directions';
 import { Specimen } from './Specimen';
-import { RoleEditor } from './RoleEditor';
 import { DarkAndLight, StatusMatrix, StoryFrame, ThemeLabel } from './StoryFrame';
 
 const studioNeutral = directions[1];
@@ -33,7 +32,7 @@ export const TableView: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: table view"
-      intro="The Shots page with totals at the top, grouped by sequence. Group each view under Page > Configure > Display, or right-click a column and choose Group by: up to ten fields. Drag a grip to reorder them; each field is ascending or descending. Grouping changes what you see right away. Saving the page so everyone else opens it that way stays with someone who can edit the page. Click a group arrow to collapse or expand it; Cmd+click collapses or expands every group at that level. Each row starts with the record's type icon (a shot). Click a row to select it and the icon becomes a tick; click it again to deselect it. Shift+click selects a range, Cmd+click adds or removes one. Press on a row and drag up or down to select every row you pass over. Click empty space or press Escape to clear the selection. Right-click a selection to copy, export a CSV, or delete (linked records are kept). After a copy, right-click empty space to paste; unique fields such as Shot are renamed, for example 020_0010 copy. Once anything is selected the header shows a tick box: faded for some, solid for all; click it to select all. Click a shot name to open its detail page."
+      intro="The Shots page with totals at the top, grouped by sequence. Group each view under Page > Configure > Display, or right-click a column and choose Group by: up to ten fields. Ungroup in that same menu removes every grouping. Drag a grip to reorder them; each field is ascending or descending. Grouping changes what you see right away. Saving the page so everyone else opens it that way stays with someone who can edit the page. Click a group arrow to collapse or expand it; Cmd+click collapses or expands every group at that level. Each row starts with the record's type icon (a shot). Click a row to select it and the icon becomes a tick; click it again to deselect it. Shift+click selects a range, Cmd+click adds or removes one. Press on a row and drag up or down to select every row you pass over. Click empty space or press Escape to clear the selection. Right-click a selection to copy, export a CSV, or delete (linked records are kept). After a copy, right-click empty space to paste; unique fields such as Shot name are renamed, for example 020_0010 copy. Paste stays on the page you are on. With several shots selected, double-click a field to edit that field on all of them. If a copied required value is no longer valid, pick a replacement before the records are created. + Add Shot asks for fields marked Required first; Other fields starts collapsed. A Required checkbox in Configure > Database sets that. Once anything is selected the header shows a tick box: faded for some, solid for all; click it to select all. Click a shot name to open its detail page. After a record edit, create, paste, or delete, the top of the page shows one undo notice, such as undo: edit on Shot, until the next action, dismiss, or a refresh."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -114,7 +113,7 @@ export const ShotDetailPage: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: shot detail page"
-      intro="What opens when you click a shot. Modeled on Flow's detail page: a large thumbnail beside the key fields and the pipeline at a glance, then tabs. Every tab except Shot info is a page in its own right, with the same view options as any page (Table, Cards, Thumbnails, and Gantt when it has dates). Activity is the Event table for this shot. Add notes from the Notes tab with + Note; open any note for its detail page."
+      intro="What opens when you click a shot. Modeled on Flow's detail page: a large thumbnail beside the key fields and the pipeline at a glance, then tabs. Every tab except Shot info is a page in its own right, with the same view options as any page (Table, Cards, Thumbnails, and Gantt when it has dates). Events is the Event table for this shot and opens in table view, with When wide enough for the full date and time. Each tab has a Tab menu like the Page menu, including Save as new page and Save into My Pages. Add notes from the Notes tab with + Note; open any note for its detail page."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -135,7 +134,7 @@ export const RecordDetailPage: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: record detail page (any table)"
-      intro="What opens when you click a linked record (an asset, a task, a reel) anywhere a link shows as a hyperlink. Laid out like the Shot detail page: media, name, status, key fields, and the pipeline when the record has tasks, then Activity, Info, and one tab per link to or from the record (Pip's Shots and Tasks). Tasks open in the gantt. Links in Info are hyperlinks too. Back returns to the page the link was on."
+      intro="What opens when you click a linked record (an asset, a task, a reel) anywhere a link shows as a hyperlink. Laid out like the Shot detail page: media, name, status, key fields, and the pipeline when the record has tasks, then Events, Info, and one tab per link to or from the record (Pip's Shots and Tasks). Events opens in table view. Each tab has a Tab menu like the Page menu. Tasks open in the gantt. Links in Info are hyperlinks too. Back returns to the page the link was on."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -339,8 +338,9 @@ export const QueryFields: StoryObj = {
           record, or a list. Animation Dept is the status breakdown of Tasks whose Stage is Animation. Latest approved
           version is the newest approved Version through the shot&apos;s tasks, as a link. Asset status and Tasks approved
           by Stage stay. Tasks approved by Stage is one column per Stage. Click a summary to list the records; click a
-          version name to open it. A count of zero reads 0. Make one under Page &gt; Configure &gt; Data, type Query. Open a
-          link with + in Display, the query, group, or sort to use a field further along.
+          version name to open it. A count of zero reads 0. Drag the right edge of Tasks approved by Stage to resize that
+          group; the width change is shared equally across its Stage columns. Make one under Page &gt; Configure &gt; Data,
+          type Query. Open a link with + in Display, the query, group, or sort to use a field further along.
         </>
       }
     >
@@ -604,9 +604,22 @@ export const CreateProjectAccess: StoryObj = {
   render: () => (
     <StoryFrame
       title="Studio neutral: create a project"
-      intro="Open Projects and click + Project. The dialog lists everyone who will have access, including people whose company permission grants read-only access to new projects. Change a permission or remove a person before you create the project."
+      intro="Open Projects and click + Project. The dialog asks for a project name, which must be unique among projects that are not deleted. It lists everyone who will have access, including people whose company permission grants read-only access to new projects. Change a permission or remove a person before you create the project."
     >
       <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={680} viewerId="p01" initialPage="projects" />
+    </StoryFrame>
+  ),
+};
+
+export const SettingsGlobalSearch: StoryObj = {
+  name: 'Settings: Global Search',
+  tags: ['proposed'],
+  render: () => (
+    <StoryFrame
+      title="Settings: Global Search"
+      intro="Open Admin > Settings. The Global Search tab lists every table alphabetically, with a checkbox to include or exclude it. Events, Tables, and Permissions start excluded. Unchecking a table keeps its records out of Global Search. Permission filtering still applies. The Projects tab has Allow Projects to customize their own system Status fields, and Allow Projects to customize their own Detail Pages. Turning one off leaves existing project copies in place and blocks further changes until it is turned back on. The Themes tab lists the preset themes and any custom themes, all collapsed until you expand one. Presets include Dark, Light, Classic, Bold, and Vintage, each in Dark and Light. The swatches start smaller, and the Swatch size slider still sets how large they are. + Custom theme asks for a starting point and a theme name. Edit theme name sits to the right of each name. Click a swatch to move it into a row below, with the color picker beside it. Pick a color, or press Escape, to put the swatch back. Save lights up after a color change. Revert to Saved puts back the last saved colors. A preset also has Revert to original."
+    >
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={680} />
     </StoryFrame>
   ),
 };
@@ -623,18 +636,13 @@ export const ProjectRoles: StoryObj = {
           A project record uses that project's permission. A record with no project uses the company permission.
           Company permissions also gate Wiki, Company Pages, Projects, People, Events, Issues, and Tables.
           Executive has Grant read-only access to all new projects. Creating a project lists everyone who will have access.
-          Project and Company third panes list people (+ Add person / Remove); names open the Person detail page (header with
-          company permission and project permissions; tabs: Activity, Tasks, Notes, Timecards). Collapsible Permission
+          While Admin &gt; Settings does not allow projects to customize their own system Status fields, Create, Edit, and Delete on Manage status fields stay disabled. Project and Company third panes list people (+ Add person / Remove); names open the Person detail page (header with
+          company permission and project permissions; tabs: Events, Tasks, Notes, Timecards). Events opens in table view. Each tab has a Tab menu like the Page menu. Collapsible Permission
           (API) JSON matches Configure → Data → Query (API).
         </>
       }
     >
-      <div
-        className={`sgp-dir-${studioNeutral.id} sgp-theme-dark font-sans text-md`}
-        style={{ colorScheme: 'dark' }}
-      >
-        <RoleEditor />
-      </div>
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={680} initialPage="permissions" />
     </StoryFrame>
   ),
 };

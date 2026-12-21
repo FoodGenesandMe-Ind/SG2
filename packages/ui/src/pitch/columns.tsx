@@ -95,6 +95,98 @@ function paintColumnWidth(
   }
 }
 
+/**
+ * Show a group resize while the pointer moves: each child column takes its share of the header's width change.
+ * Track index comes from the child header row, which lists one header per column.
+ */
+function paintColumnWidths(
+  table: HTMLElement,
+  widths: Record<string, number>,
+  delta: number,
+  pinned: Record<string, number>,
+) {
+  const childRow = [...table.querySelectorAll<HTMLElement>('[role=row]')].find((row) =>
+    [...row.children].some((child) => (child as HTMLElement).dataset.col),
+  );
+  if (!childRow) return;
+  const cells = [...childRow.children];
+  const indexOf = (code: string) => cells.findIndex((child) => (child as HTMLElement).dataset.col === code);
+  const nextAt = new Map<number, number>();
+  for (const [code, px] of Object.entries(widths)) {
+    const at = indexOf(code);
+    if (at >= 0) nextAt.set(at, px);
+  }
+  const pinnedAt = new Map<number, number>();
+  for (const [code, px] of Object.entries(pinned)) {
+    const at = indexOf(code);
+    if (at >= 0) pinnedAt.set(at, px);
+  }
+  const grids = [...table.querySelectorAll<HTMLElement>('*')].filter((el) => el.style.gridTemplateColumns);
+  const pane = grids.find((el) => el.style.width);
+  const previousEdge = pane?.style.width;
+  for (const el of grids) {
+    const tracks = splitTracks(el.style.gridTemplateColumns);
+    const sized = !!el.style.width;
+    const base = sized ? (el.dataset.resizePane ? Number(el.dataset.resizePane) : el.getBoundingClientRect().width) : 0;
+    if (sized && !el.dataset.resizePane) el.dataset.resizePane = String(base);
+    for (const [at, px] of pinnedAt) if (at < tracks.length) tracks[at] = `${px}px`;
+    for (const [at, px] of nextAt) if (at < tracks.length) tracks[at] = `${px}px`;
+    el.style.gridTemplateColumns = tracks.join(' ');
+    if (sized) el.style.width = `${Math.round(base + delta)}px`;
+  }
+  if (table.style.width) {
+    const base = table.dataset.resizePane ? Number(table.dataset.resizePane) : table.getBoundingClientRect().width;
+    if (!table.dataset.resizePane) table.dataset.resizePane = String(base);
+    table.style.width = `${Math.round(base + delta)}px`;
+  }
+  if (pane?.dataset.resizePane) {
+    const edge = `${Math.round(Number(pane.dataset.resizePane) + delta)}px`;
+    table.querySelectorAll<HTMLElement>('*').forEach((el) => {
+      if (el.dataset.resizeEdge || (previousEdge && el.style.left === previousEdge)) {
+        el.dataset.resizeEdge = '1';
+        el.style.left = edge;
+      }
+    });
+    const divider = table.parentElement?.parentElement?.querySelector<HTMLElement>('[aria-label="Resize the column pane"]');
+    if (divider) divider.style.left = edge;
+  }
+}
+
+/** Split a pixel change across columns. The first columns take the leftover pixel so the shares add up to the change. */
+function shareDelta(delta: number, count: number) {
+  if (count <= 0) return [];
+  const sign = delta < 0 ? -1 : 1;
+  const abs = Math.abs(delta);
+  const base = Math.floor(abs / count);
+  const extra = abs % count;
+  return Array.from({ length: count }, (_, i) => sign * (base + (i < extra ? 1 : 0)));
+}
+
+/** Keep every child at least MIN_WIDTH, while the header still moves by one shared amount. */
+function groupWidths(starts: number[], delta: number) {
+  const valid = (amount: number) => {
+    const shares = shareDelta(amount, starts.length);
+    return starts.every((width, i) => width + shares[i]! >= MIN_WIDTH);
+  };
+  let applied = delta;
+  if (delta < 0 && !valid(delta)) {
+    let lo = delta;
+    let hi = 0;
+    let best = 0;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (valid(mid)) {
+        best = mid;
+        hi = mid - 1;
+      } else lo = mid + 1;
+    }
+    applied = best;
+  }
+  const shares = shareDelta(applied, starts.length);
+  const widths = starts.map((width, i) => width + shares[i]!);
+  return { applied: widths.reduce((sum, width) => sum + width, 0) - starts.reduce((sum, width) => sum + width, 0), widths };
+}
+
 function clearResizeMarks(table: HTMLElement | null) {
   if (!table) return;
   delete table.dataset.resizePane;
@@ -152,6 +244,7 @@ function track(onMove: (event: PointerEvent) => void, onUp: (cancelled: boolean)
 
 /**
  * Drag a column header to move the column; drag a header's right edge to resize it; double-click the edge to fit it.
+ * A split query header resizes every child column by an equal share of the header's width change.
  * Header cells carry role="columnheader" and data-col; body cells carry data-col so fitting can measure them.
  */
 export function useColumnLayout({
@@ -275,6 +368,88 @@ export function useColumnLayout({
     if (tableRef.current && onWidth) onWidth(code, fitWidth(tableRef.current, code), pinnedWidths(code));
   };
 
+  const pinnedWidthsExcept = (codes: string[]) =>
+    Object.fromEntries(
+      flexible
+        .filter((other) => !codes.includes(other))
+        .flatMap((other) => {
+          const header = tableRef.current?.querySelector<HTMLElement>(`[role=columnheader][data-col="${other}"]`);
+          return header ? [[other, Math.round(header.getBoundingClientRect().width)]] : [];
+        }),
+    );
+
+  const saveWidths = (widths: Record<string, number>, pinned: Record<string, number>) => {
+    if (!onWidth) return;
+    Object.entries(widths).forEach(([code, width], index) => onWidth(code, width, index === 0 ? pinned : {}));
+  };
+
+  const startGroupResize = (codes: string[], group: string) => (event: ReactPointerEvent<HTMLElement>) => {
+    event.stopPropagation();
+    event.preventDefault();
+    const table = tableRef.current;
+    if (event.button !== 0 || !onWidth || !table || codes.length === 0) return;
+    const startX = event.clientX;
+    const starts = codes.map((code) => {
+      const header = table.querySelector<HTMLElement>(`[role=columnheader][data-col="${CSS.escape(code)}"]`);
+      return header ? Math.round(header.getBoundingClientRect().width) : MIN_WIDTH;
+    });
+    const pinned = pinnedWidthsExcept(codes);
+    let latest = groupWidths(starts, 0);
+    let moved = false;
+    let frame = 0;
+    const guide = document.createElement('span');
+    guide.setAttribute('aria-hidden', 'true');
+    guide.className = 'pointer-events-none absolute top-0 bottom-0 z-30 w-px bg-accent';
+    const placeGuide = () => {
+      const live = tableRef.current;
+      if (!live) return;
+      if (!guide.isConnected) live.appendChild(guide);
+      const header = live.querySelector<HTMLElement>(`[data-split-group="${CSS.escape(group)}"]`);
+      if (header) guide.style.left = `${header.getBoundingClientRect().right - live.getBoundingClientRect().left}px`;
+    };
+    const paint = () => {
+      frame = 0;
+      const live = tableRef.current;
+      if (!live) return;
+      const widths = Object.fromEntries(codes.map((code, i) => [code, latest.widths[i]!]));
+      paintColumnWidths(live, widths, latest.applied, pinned);
+      placeGuide();
+    };
+    placeGuide();
+    const line = event.currentTarget.firstElementChild;
+    line?.classList.add('bg-accent');
+    line?.classList.remove('bg-transparent');
+    const setCursor = track(
+      (e) => {
+        moved = true;
+        latest = groupWidths(starts, Math.round(e.clientX - startX));
+        if (!frame) frame = requestAnimationFrame(paint);
+      },
+      () => {
+        if (frame) cancelAnimationFrame(frame);
+        if (moved && latest.applied !== 0) {
+          paint();
+          saveWidths(Object.fromEntries(codes.map((code, i) => [code, latest.widths[i]!])), pinned);
+        }
+        clearResizeMarks(tableRef.current);
+        guide.remove();
+        line?.classList.remove('bg-accent');
+        line?.classList.add('bg-transparent');
+        justMoved.current = true;
+      },
+      'col-resize',
+    );
+    setCursor();
+  };
+
+  const fitGroup = (codes: string[]) => (event: ReactMouseEvent) => {
+    event.stopPropagation();
+    const table = tableRef.current;
+    if (!table || !onWidth || codes.length === 0) return;
+    const pinned = pinnedWidthsExcept(codes);
+    saveWidths(Object.fromEntries(codes.map((code) => [code, fitWidth(table, code)])), pinned);
+  };
+
   /**
    * Props for a header cell (add `relative` to its class so the resize handle can sit on its edge).
    * With `onSort`, a click on the header sorts by that column, ascending first and then flipping.
@@ -316,6 +491,22 @@ export function useColumnLayout({
       </span>
     ) : null;
 
+  /** Resize handle for a split query header. Dragging it resizes every child column by an equal share. */
+  const groupHandle = (label: string, codes: string[], group: string) =>
+    onWidth && codes.length > 0 ? (
+      <span
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={`Resize ${label}`}
+        title="Drag to resize, double-click to fit"
+        onPointerDown={startGroupResize(codes, group)}
+        onDoubleClick={fitGroup(codes)}
+        className="group/resize absolute top-0 -right-1 z-10 flex h-full w-2 cursor-col-resize justify-center"
+      >
+        <span className="h-full w-0.5 bg-transparent group-hover/resize:bg-accent" />
+      </span>
+    ) : null;
+
   const from = drag ? order.indexOf(drag.api_name) : -1;
   const moves = !!drag && drag.insertAt !== from && drag.insertAt !== from + 1;
 
@@ -344,7 +535,7 @@ export function useColumnLayout({
     </>
   ) : null;
 
-  return { headerProps, handle, overlay, movingCode: drag?.api_name ?? null };
+  return { headerProps, handle, groupHandle, overlay, movingCode: drag?.api_name ?? null };
 }
 
 /** The sort a click on a column header gives: ascending by that column, or the other direction if it already leads. */

@@ -12,22 +12,22 @@ Working product name: **SGPipeline** (renameable). Brand / legal name is still o
 
 Three layers, always:
 
-| Layer | What it is | Example |
-| --- | --- | --- |
-| **UI label** | What a person sees | People, Assigned to, Date created |
-| **Table / field `api_name`** | Stable API and catalog schema name | `Shot`, `assigned_to` |
-| **Token** | Query / permission placeholder | `current_person` |
+| Layer                        | What it is                         | Example                           |
+| ---------------------------- | ---------------------------------- | --------------------------------- |
+| **UI label**                 | What a person sees                 | People, Assigned to, Date created |
+| **Table / field** `api_name` | Stable API and catalog schema name | `Shot`, `assigned_to`             |
+| **Token**                    | Query / permission placeholder     | `current_person`                  |
 
-**`api_name` is the shared catalog key** on both `TableDef` and `FieldDef`. Do not use field `code` or table `table_name` for that key. Relabeling changes `label` only.
+`api_name` **is the shared catalog key** on both `TableDef` and `FieldDef`. Do not use field `code` or table `table_name` for that key. Relabeling changes `label` only.
 
-`code` remains only where it means something else: `ListValue.code` (private status/list short id), and ordinary record fields whose `api_name` is `code` (Project code, Asset code).
+`code` remains only where it means something else: `ListValue.code` (private status/list short id), and ordinary record fields whose `api_name` is `code` (Project code, Asset code). Project code is a user-created example field, not a system field.
 
 Rules already in force:
 
-1. **Field `api_name` values, tokens, reverse names, and record keys use `snake_case`:** `assigned_to`, `created_by`, `created_at`, `current_person`. No `Id` suffix on a link field.
-2. **TypeScript and React language identifiers stay `camelCase`:** functions, components, props, local variables (`onSave`, `nameField`).
-3. **Table `api_name` values are PascalCase singular:** `Shot`, `Person`. The UI label is usually the plural: Shots, People.
-4. **The `api_name` is set when the table or field is created.** A later rename changes the label only.
+1. **Field** `api_name` **values, tokens, reverse names, and record keys use** `snake_case`**:** `assigned_to`, `created_by`, `created_at`, `current_person`. No `Id` suffix on a link field.
+2. **TypeScript and React language identifiers stay** `camelCase`**:** functions, components, props, local variables (`onSave`, `nameField`).
+3. **Table** `api_name` **values are PascalCase singular:** `Shot`, `Person`. The UI label is usually the plural: Shots, People.
+4. **The** `api_name` **is set when the table or field is created.** A later rename changes the label only.
 5. **System names are not renamed by agents** unless Nephi has already approved that rename (N4). Flag the rest.
 6. **UI copy** follows copy-grammar. A field shows its own label; the label does not change with count.
 7. **Status and List values:** people see names. The public API accepts the long name and the short name. Records store the private short `ListValue.code` (for example `ip`). The API maps long ↔ short on the way in and out. Do not rename `ListValue.code` to `api_name`.
@@ -39,60 +39,60 @@ Rules already in force:
 13. **Reverse API names** are `{table}_{field}_reverse`.
 14. **Public REST paths** use `/tables/shots`. Table names stay PascalCase (`Shot`).
 15. **Company** is the client. **Site** is the URL assigned to that company, for example `SG2.{company}.app`.
-16. **A table is project-based when it has the `project` field.** There is no `has_project` trait. The table-creation wizard can add that field; the field itself is the rule.
+16. **A table is project-based when it has the** `project` **field.** There is no `has_project` trait. The table-creation wizard can add that field; the field itself is the rule.
 17. **Page** is the destination. **Save** is a verb: you save the page into the left nav; you can save the Page into My Pages; you can save the altered page as a new page and give it a new name.
 
 ---
 
 ## 2. Decided terms
 
-| Pick | Retire / avoid | Definition |
-| --- | --- | --- |
-| **table** | entity (as our product word) | A catalog object that holds records. |
-| **record** | entity | One item in a table. |
-| **field** | column as the schema word | A typed property of a table. |
-| **link** / **multi_link** | `entity`, `multi-entity` | Field type ids. UI: Link / Multiple links. |
-| **People** | Users (as the table / nav name) | The company table of people and API Users. |
-| **Person** | User, HumanUser | One record in People. Table name: `Person`. |
-| **API User** | Integration, Script | A type of Person. Holds an API key and Permission roles. Managed on the same Permissions page as People. |
-| **API key** | Script key | The credential an API User uses. |
-| **person** | user (as the field type) | A field that points at a Person. |
-| **Person detail** | User detail | The detail page for a Person. |
-| **current_person** | current_user | Token for the signed-in person. |
-| **Permission role** | permission set, role alone | The named bundle of access. |
-| **project permission** / **company permission** | project membership, company membership | Access a person or API User holds. |
-| **Page** | Saved Page | A left-nav destination. Save is a verb. |
-| **view** | page (for Table, Cards, Thumbnails, Kanban, Gantt) | How a page displays records. |
-| **Home > Notes** | Inbox as a destination | Notes addressed to you. |
-| **My Pages** | Personal folder | The current person’s personal pages. One folder, locked second in the Company space after Home. |
-| **Recycle bin** | Trash | Left-nav destination for deleted records. Restore or empty. Always last in the Company space. |
-| **Archived** | Archive | Folder under Projects. Archive is a Context menu item on the Project table. Unarchive is a Context menu item on the project. Distinct from Delete. |
-| **Team** | Group | Named group of People used as a note alias. |
-| **Event** | EventLogEntry (our word) | One row for something that happened. |
-| **who** | actor | Event field for the person who did it. |
-| **Action** | AMI (in our product) | What a developer puts into the Context menu. Adding an Action creates a Context menu item. |
-| **Login** | Sign in | Auth and Event wording, and UI copy. |
-| **Follow** | subscribe | Follow a record or a note thread. |
-| **Person lock** | user lock | A person locking a record. Distinct from system lock. |
-| **Company** | — | The client. |
-| **site** | — | The app URL for that company. |
-| **Restore** | revive, retire | Bring a deleted record back from Recycle bin. |
-| **Unarchive** | Restore (for a project) | Bring an archived project back from Archived. Works on the project, not on its pages or records. |
-| **Delete** | retire | Send a record to Recycle bin. |
-| **Configure > Database** | Configure > Data | Schema configuration tab. |
-| **name** | `body` / `description` as the record name field | The field that holds the record’s name is `name` (including Note and Event). Project code and Asset code stay as ordinary fields whose `api_name` is `code`. |
-| **api_name** | field `code`, table `table_name` | Shared schema key on `TableDef` and `FieldDef`. |
-| **ListValue.code** on records | storing the long name on records | Private short id for Status and List values (`ip`, `wtg`, …). UI shows names; API accepts long and short. |
+| Pick                                            | Retire / avoid                                     | Definition                                                                                                                                                   |
+| ----------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **table**                                       | entity (as our product word)                       | A catalog object that holds records.                                                                                                                         |
+| **record**                                      | entity                                             | One item in a table.                                                                                                                                         |
+| **field**                                       | column as the schema word                          | A typed property of a table.                                                                                                                                 |
+| **link** / **multi_link**                       | `entity`, `multi-entity`                           | Field type ids. UI: Link / Multiple links.                                                                                                                   |
+| **People**                                      | Users (as the table / nav name)                    | The company table of people and API Users.                                                                                                                   |
+| **Person**                                      | User, HumanUser                                    | One record in People. Table name: `Person`.                                                                                                                  |
+| **API User**                                    | Integration, Script                                | A type of Person. Holds an API key and Permission roles. Managed on the same Permissions page as People.                                                     |
+| **API key**                                     | Script key                                         | The credential an API User uses.                                                                                                                             |
+| **person**                                      | user (as the field type)                           | A field that points at a Person.                                                                                                                             |
+| **Person detail**                               | User detail                                        | The detail page for a Person.                                                                                                                                |
+| **current_person**                              | current_user                                       | Token for the signed-in person.                                                                                                                              |
+| **Permission role**                             | permission set, role alone                         | The named bundle of access.                                                                                                                                  |
+| **project permission** / **company permission** | project membership, company membership             | Access a person or API User holds.                                                                                                                           |
+| **Page**                                        | Saved Page                                         | A left-nav destination. Save is a verb.                                                                                                                      |
+| **view**                                        | page (for Table, Cards, Thumbnails, Kanban, Gantt) | How a page displays records.                                                                                                                                 |
+| **Home > Notes**                                | Inbox as a destination                             | Notes addressed to you.                                                                                                                                      |
+| **My Pages**                                    | Personal folder                                    | The current person’s personal pages. One folder, locked second in the Company space after Home.                                                              |
+| **Recycle bin**                                 | Trash                                              | Left-nav destination for deleted records. Restore or empty. Always last in the Company space.                                                                |
+| **Archived**                                    | Archive                                            | Folder under Projects. Archive is a Context menu item on the Project table. Unarchive is a Context menu item on the project. Distinct from Delete.           |
+| **Team**                                        | Group                                              | Named group of People used as a note alias.                                                                                                                  |
+| **Event**                                       | EventLogEntry (our word)                           | One row for something that happened.                                                                                                                         |
+| **who**                                         | actor                                              | Event field for the person who did it.                                                                                                                       |
+| **Action**                                      | AMI (in our product)                               | What a developer puts into the Context menu. Adding an Action creates a Context menu item.                                                                   |
+| **Login**                                       | Sign in                                            | Auth and Event wording, and UI copy.                                                                                                                         |
+| **Follow**                                      | subscribe                                          | Follow a record or a note thread.                                                                                                                            |
+| **Lock**                                        | user lock                                          | A person locking a record. Distinct from system lock.                                                                                                        |
+| **Company**                                     | —                                                  | The client.                                                                                                                                                  |
+| **site**                                        | —                                                  | The app URL for that company.                                                                                                                                |
+| **Restore**                                     | revive, retire                                     | Bring a deleted record back from Recycle bin.                                                                                                                |
+| **Unarchive**                                   | Restore (for a project)                            | Bring an archived project back from Archived. Works on the project, not on its pages or records.                                                             |
+| **Delete**                                      | retire                                             | Send a record to Recycle bin.                                                                                                                                |
+| **Configure > Database**                        | Configure > Data                                   | Schema configuration tab.                                                                                                                                    |
+| **name**                                        | `body` / `description` as the record name field    | The field that holds the record’s name is `name` (including Note and Event). Project code and Asset code stay as ordinary fields whose `api_name` is `code`. Project code is a user-created example, not system. |
+| **api_name**                                    | field `code`, table `table_name`                   | Shared schema key on `TableDef` and `FieldDef`.                                                                                                              |
+| **ListValue.code** on records                   | storing the long name on records                   | Private short id for Status and List values (`ip`, `wtg`, …). UI shows names; API accepts long and short.                                                    |
 
 ### Tokens already named
 
-| Token | Meaning |
-| --- | --- |
-| `current_person` | The signed-in person |
-| `current_shot` | Example token in fundamentals |
-| `assigned_to` | Person field; often compared to `current_person` |
-| `this_record` | The record the query is standing on |
-| `today` | Calendar today in filters and formatting |
+| Token            | Meaning                                          |
+| ---------------- | ------------------------------------------------ |
+| `current_person` | The signed-in person                             |
+| `current_shot`   | Example token in fundamentals                    |
+| `assigned_to`    | Person field; often compared to `current_person` |
+| `this_record`    | The record the query is standing on              |
+| `today`          | Calendar today in filters and formatting         |
 
 ### Link and reverse names
 
@@ -112,17 +112,17 @@ A table is project-based when it has the `project` field. The field is the rule.
 
 ## 3. Casing map
 
-| Kind of name | Casing | Status |
-| --- | --- | --- |
-| Table `api_name` | PascalCase singular | Decided |
-| Field `api_name` / token / reverse / record key | `snake_case` | Decided |
-| Status / List value `code` | Short internal id (`ip`, `wtg`, …) | Decided |
-| TypeScript language identifiers | `camelCase` | Decided |
-| UI label | Human labels | In use |
-| REST path | `/tables/shots` | Decided |
-| CSS tokens | `--sgp-*` | In use |
-| Permission matrix columns | Hidden, Read, Create, Edit, Delete | In use |
-| Status / List API values | Long name, also short name | Decided |
+| Kind of name                                    | Casing                             | Status  |
+| ----------------------------------------------- | ---------------------------------- | ------- |
+| Table `api_name`                                | PascalCase singular                | Decided |
+| Field `api_name` / token / reverse / record key | `snake_case`                       | Decided |
+| Status / List value `code`                      | Short internal id (`ip`, `wtg`, …) | Decided |
+| TypeScript language identifiers                 | `camelCase`                        | Decided |
+| UI label                                        | Human labels                       | In use  |
+| REST path                                       | `/tables/shots`                    | Decided |
+| CSS tokens                                      | `--sgp-*`                          | In use  |
+| Permission matrix columns                       | Hidden, Read, Create, Edit, Delete | In use  |
+| Status / List API values                        | Long name, also short name         | Decided |
 
 ---
 
@@ -134,24 +134,24 @@ None. N1–N25 are closed.
 
 ## 5. Glossary (short)
 
-| Term | Meaning |
-| --- | --- |
-| **Company** | The client. |
-| **site** | The app URL for that company. |
-| **Project** | A production (or a template project). |
-| **API User** | A Person of type API User. |
-| **API key** | Credential for an API User. |
-| **Permission role** | Named bundle of access. |
-| **Page** | Left-nav destination. |
-| **View** | Table, Cards, Thumbnails, Kanban, or Gantt. |
-| **My Pages** | The current person’s personal pages. |
-| **Recycle bin** | Where deleted records wait to be restored or emptied. |
-| **Archived** | Folder of archived projects. |
-| **Team** | Named group of People. |
-| **Action** | Developer-defined command in the Context menu. |
-| **Context menu item** | The item an Action creates. |
-| **Event** | Log row. Field `who` is the person who did it. |
-| **Person lock** | A person locked this record. |
+| Term                  | Meaning                                               |
+| --------------------- | ----------------------------------------------------- |
+| **Company**           | The client.                                           |
+| **site**              | The app URL for that company.                         |
+| **Project**           | A production (or a template project).                 |
+| **API User**          | A Person of type API User.                            |
+| **API key**           | Credential for an API User.                           |
+| **Permission role**   | Named bundle of access.                               |
+| **Page**              | Left-nav destination.                                 |
+| **View**              | Table, Cards, Thumbnails, Kanban, or Gantt.           |
+| **My Pages**          | The current person’s personal pages.                  |
+| **Recycle bin**       | Where deleted records wait to be restored or emptied. |
+| **Archived**          | Folder of archived projects.                          |
+| **Team**              | Named group of People.                                |
+| **Action**            | Developer-defined command in the Context menu.        |
+| **Context menu item** | The item an Action creates.                           |
+| **Event**             | Log row. Field `who` is the person who did it.        |
+| **Person lock**       | A person locked this record.                          |
 
 ---
 
@@ -163,22 +163,23 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 
 ## 7. Decision log
 
-| Date | Decision | By |
-| --- | --- | --- |
-| 2026-12-15 | Product word is **table**, not entity. | Nephi |
-| (earlier, AGENTS) | People not Users; `person` not `user`; `current_person` not `current_user`; snake_case API names; link fields without an `Id` suffix. | Nephi |
-| 2026-12-16 | N1–N4, N6–N7, N9, N11–N21, N24–N25 as recorded earlier today. | Nephi |
-| 2026-12-16 | N5: API, schema, and record keys snake_case; TypeScript language identifiers camelCase. | Nephi |
-| 2026-12-16 | N8: Delete sends records to **Recycle bin** in the left nav. Users restore or empty it. **Archived** is a folder under Projects. Archive is a Context menu item on the Project table. Unarchive is a Context menu item on the project. | Nephi |
-| 2026-12-16 | N10: **API key** is the credential. **API User** is a type of Person with Permission roles, managed on the Permissions page. | Nephi |
-| 2026-12-16 | N14: project-based is the `project` field, not a `has_project` trait. | Nephi |
-| 2026-12-16 | N20: UI copy harmonizes to **Login**. | Nephi |
-| 2026-12-16 | N22: say **Page**. Save is a verb. | Nephi |
-| 2026-12-16 | N23: public API accepts long name and short name. Internal id stays private. | Nephi |
-| 2026-12-17 | Status and List fields store the private short `ListValue.code` on records (for example `ip`). UI shows names; API accepts long and short and maps to that code. `ListValue.code` is not renamed to `api_name`. | Nephi |
-| 2026-12-16 | Company left nav: Home is locked first, My Pages is locked second and is the only My Pages folder, Recycle bin is locked last. Folder name is **Archived**. Unarchive is a Context menu item on the project. | Nephi |
-| 2026-12-16 | Field types are `link` / `multi_link`. Archived projects leave the Projects page. | Nephi |
-| 2026-12-17 | Catalog table `Permission` (label Permissions). One record is a Permission role. Issue name field is `name`. Event field is `record`. `started_from` stores a Template or Project id. | Nephi |
-| 2026-12-17 | `TableDef.api_name` and `FieldDef.api_name` are the only catalog keys for table and field API names (values: PascalCase table, snake_case field). Note and Event name fields are `name`. Mock record keys snake_cased (`is_template`, `member_ids`, `read_by`, …). `StatusChange.by` (not `byId`). `ListValue.code` unchanged for status/list short codes. | Nephi |
+| Date              | Decision                                                                                                                                                                                                                                                                                                                                                   | By    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 2026-12-15        | Product word is **table**, not entity.                                                                                                                                                                                                                                                                                                                     | Nephi |
+| (earlier, AGENTS) | People not Users; `person` not `user`; `current_person` not `current_user`; snake_case API names; link fields without an `Id` suffix.                                                                                                                                                                                                                      | Nephi |
+| 2026-12-16        | N1–N4, N6–N7, N9, N11–N21, N24–N25 as recorded earlier today.                                                                                                                                                                                                                                                                                              | Nephi |
+| 2026-12-16        | N5: API, schema, and record keys snake_case; TypeScript language identifiers camelCase.                                                                                                                                                                                                                                                                    | Nephi |
+| 2026-12-16        | N8: Delete sends records to **Recycle bin** in the left nav. Users restore or empty it. **Archived** is a folder under Projects. Archive is a Context menu item on the Project table. Unarchive is a Context menu item on the project.                                                                                                                     | Nephi |
+| 2026-12-16        | N10: **API key** is the credential. **API User** is a type of Person with Permission roles, managed on the Permissions page.                                                                                                                                                                                                                               | Nephi |
+| 2026-12-16        | N14: project-based is the `project` field, not a `has_project` trait.                                                                                                                                                                                                                                                                                      | Nephi |
+| 2026-12-16        | N20: UI copy harmonizes to **Login**.                                                                                                                                                                                                                                                                                                                      | Nephi |
+| 2026-12-16        | N22: say **Page**. Save is a verb.                                                                                                                                                                                                                                                                                                                         | Nephi |
+| 2026-12-16        | N23: public API accepts long name and short name. Internal id stays private.                                                                                                                                                                                                                                                                               | Nephi |
+| 2026-12-17        | Status and List fields store the private short `ListValue.code` on records (for example `ip`). UI shows names; API accepts long and short and maps to that code. `ListValue.code` is not renamed to `api_name`.                                                                                                                                            | Nephi |
+| 2026-12-16        | Company left nav: Home is locked first, My Pages is locked second and is the only My Pages folder, Recycle bin is locked last. Folder name is **Archived**. Unarchive is a Context menu item on the project.                                                                                                                                               | Nephi |
+| 2026-12-16        | Field types are `link` / `multi_link`. Archived projects leave the Projects page.                                                                                                                                                                                                                                                                          | Nephi |
+| 2026-12-20        | An archived project stays on Company > Admin > Projects. It still leaves the live Projects list and appears in Archived.                                                                                                                                                                                                                                   | Nephi |
+| 2026-12-17        | Catalog table `Permission` (label Permissions). One record is a Permission role. Issue name field is `name`. Event field is `record`. `started_from` stores a Template or Project id.                                                                                                                                                                      | Nephi |
+| 2026-12-17        | `TableDef.api_name` and `FieldDef.api_name` are the only catalog keys for table and field API names (values: PascalCase table, snake_case field). Note and Event name fields are `name`. Mock record keys snake_cased (`is_template`, `member_ids`, `read_by`, …). `StatusChange.by` (not `byId`). `ListValue.code` unchanged for status/list short codes. | Nephi |
 
 When a new naming decision is made, add it here.
