@@ -186,6 +186,17 @@ export function createCustomThemeFromColors(name: string, colors: ThemeColors, m
   return theme;
 }
 
+/** Remove a custom theme. The current theme stays, so another theme has to be chosen first. */
+export function deleteCustomTheme(id: string): boolean {
+  if (selected?.id === id) return false;
+  if (!customThemes.some((theme) => theme.id === id)) return false;
+  customThemes = customThemes.filter((theme) => theme.id !== id);
+  const { [id]: _draft, ...rest } = drafts;
+  drafts = rest;
+  emit();
+  return true;
+}
+
 /** Copy a starting theme onto the Themes page and select it. Colors are edited there. */
 export function createCustomThemeCopy(startId: string): CustomTheme | null {
   const start = startTheme(startId);

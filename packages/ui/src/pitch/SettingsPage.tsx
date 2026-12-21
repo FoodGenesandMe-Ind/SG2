@@ -15,6 +15,7 @@ import { THUMB_SIZE, ThumbSizeSlider } from './PageControls';
 import { tableIcon } from './records';
 import { SHIPPED_THEMES, THEME_COLORS, themeSwatches, type ThemeColorKey, type ThemeColors, type ThemeMode } from './themeCatalog';
 import {
+  deleteCustomTheme,
   presetIsOriginal,
   renameTheme,
   restoreTheme,
@@ -626,6 +627,31 @@ export function SettingsPage({
                         >
                           {naming ? 'Keep' : 'Edit theme name'}
                         </button>
+                        {theme.preset ? null : (
+                          <button
+                            type="button"
+                            className={`text-sm text-accent hover:underline ${!canChange || selected ? 'cursor-default opacity-40 no-underline' : ''}`}
+                            disabled={!canChange || selected}
+                            title={
+                              blocked
+                                ?? (selected
+                                  ? `${theme.name} is the current theme. Choose another theme before deleting it.`
+                                  : `Delete ${theme.name}.`)
+                            }
+                            onClick={() => {
+                              if (!deleteCustomTheme(theme.id)) return;
+                              if (picker?.themeId === theme.id) setPicker(null);
+                              if (namingId === theme.id) setNamingId(null);
+                              setOpenThemes((all) => {
+                                const next = { ...all };
+                                delete next[theme.id];
+                                return next;
+                              });
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
                         <span className="ml-auto flex items-center gap-2">
                           {theme.preset ? (
                             <button
