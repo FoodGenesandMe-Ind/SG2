@@ -26,7 +26,6 @@ import { tableKind } from './tableKind';
 import { isShotView, withViewDisplay } from './viewDisplay';
 import { FieldViewDisplayOptions, type DisplayDefaults, type DisplayDraft } from './DisplayOptions';
 import { fieldSystemName, formulaEligible, FormulaEditor, formulaName } from './formulaEditor';
-import { isNumberField } from './numberDisplay';
 import { fieldTypeLabel } from './fieldTypeLabel';
 import { hopChildren, hopLink, relatedField } from './relatedFields';
 import { reverseCodesOf, reverseFieldsFor } from './reverseLinks';
@@ -2280,11 +2279,51 @@ function RequiredOption({
   );
 }
 
+/** Fields the platform writes. A person does not fill them, so Required and uniqueness stay off. */
+const PLATFORM_WRITTEN = new Set([
+  'id',
+  'created_at',
+  'created_by',
+  'updated_at',
+  'updated_by',
+  'project',
+  'locked',
+  'started_from',
+  'archived_at',
+  'api_key',
+  'current_version',
+  'person_type',
+  'api_name',
+  'system',
+]);
+
 /** Types a person can fill on Create record. Calculated, query, media, and bookkeeping fields stay off that form. */
-function canMarkRequired(field: { type: string; api_name?: string; related?: unknown; reverseOf?: string }) {
+function canMarkRequired(field: { type: string; api_name?: string; related?: unknown; reverseOf?: string; system?: boolean }, table?: string) {
   if (field.related || field.reverseOf) return false;
-  if (field.api_name && ['id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'project', 'locked'].includes(field.api_name)) return false;
+  if (table === 'Event' && field.system) return false;
+  if (field.api_name && PLATFORM_WRITTEN.has(field.api_name)) return false;
   return !['calculated', 'query', 'media', 'todos', 'summary'].includes(field.type);
+}
+
+/** System text the platform owns. Uniqueness on these can fight the identity the table already uses. */
+function canChangeUnique(field: { type: string; api_name?: string; system?: boolean }, table?: string) {
+  if (field.type !== 'text') return false;
+  if (table === 'Event' && field.system) return false;
+  if (field.system && field.api_name && ['id', 'api_name', 'api_key'].includes(field.api_name)) return false;
+  return true;
+}
+
+/** Event Kind and Person Type are platform lists. Their values stay as shipped. */
+function canEditListValues(field: { type: string; api_name?: string; system?: boolean }) {
+  if (field.type !== 'list') return false;
+  return !(field.system && (field.api_name === 'kind' || field.api_name === 'person_type'));
+}
+
+/** Started from is written when a project is created. Its tables stay Template and Project. */
+function canChangeLinkTables(field: { type: string; api_name?: string; system?: boolean; linkTo?: string[]; linkToAll?: string[] }) {
+  if (!field.system || (field.type !== 'link' && field.type !== 'multi_link')) return false;
+  if (field.api_name === 'started_from') return false;
+  return (field.linkToAll ?? field.linkTo ?? []).length > 1;
 }
 
 const typeLabel = (type: FieldType) => TYPES.find((option) => option.value === type)?.label ?? SYSTEM_TYPE_LABELS[type] ?? type;
@@ -3470,14 +3509,14 @@ function FieldConfig({
   ) : null;
   const settings = (
     <>
-      {canMarkRequired(field) && (
+      {canMarkRequired(field, ownerTable) && (
         <RequiredOption
           required={field.required}
           disabled={!canManage}
           onChange={(required) => onPatch({ required: required || undefined })}
         />
       )}
-      {field.type === 'text' && (
+      {canChangeUnique(field, ownerTable) && (
         <UniqueOptions
           unique={field.unique}
           disabled={!canManage}
@@ -3510,7 +3549,7 @@ function FieldConfig({
           onPatch={onPatch}
         />
       )}
-      {field.type === 'list' && !valuesInEditor && (
+      {canEditListValues(field) && !valuesInEditor && (
         <StatusOptions
           values={field.validValues ?? []}
           replacements={field.statusReplacements ?? {}}
@@ -3532,7 +3571,7 @@ function FieldConfig({
             : {})}
         />
       )}
-      {field.system && isLinkType(field.type) && (field.linkToAll ?? field.linkTo ?? []).length > 1 && (
+      {canChangeLinkTables(field) && (
         <LinkTables field={field} canManage={canManage} onChange={(linkTo, linkToAll) => onPatch({ linkTo, linkToAll })} />
       )}
       {field.type === 'query' && ownerTable && queryDraft && onQueryDraft && (
@@ -3558,8 +3597,17 @@ function FieldConfig({
           Show this column to lock or unlock a record. A record locked by the system, such as a timecard after payroll, cannot be unlocked.
         </p>
       )}
-      {field.type !== 'text' && field.type !== 'calculated' && field.type !== 'status' && field.type !== 'list' && field.type !== 'query' && field.api_name !== 'locked' && !isNumberField(field) && !canMarkRequired(field) && (
-        <p className="text-sm text-fg-muted">Nothing else to configure for this type of field.</p>
+      {!canMarkRequired(field, ownerTable) &&
+        !canChangeUnique(field, ownerTable) &&
+        field.type !== 'calculated' &&
+        field.type !== 'status' &&
+        !canEditListValues(field) &&
+        field.type !== 'query' &&
+        field.api_name !== 'locked' &&
+        !canChangeLinkTables(field) && (
+        <p className="text-sm text-fg-muted">
+          {field.system ? 'This system field keeps the settings the table defines. Its name and permissions can still change.' : 'Nothing else to configure for this type of field.'}
+        </p>
       )}
     </>
   );
