@@ -99,6 +99,33 @@ export function addSessionProject(project: Project) {
   emit();
 }
 
+export function removeSessionProject(id: string) {
+  sessionProjects = sessionProjects.filter((project) => project.id !== id);
+  emit();
+}
+
+/** Roles, memberships, assignments, and session projects, for undo. */
+export interface RoleStoresSnapshot {
+  projectRoles: RoleDraft[];
+  companyRoles: RoleDraft[];
+  memberships: Membership[];
+  companyAssignments: CompanyAssignment[];
+  sessionProjects: Project[];
+}
+
+export function snapshotRoleStores(): RoleStoresSnapshot {
+  return structuredClone({ projectRoles, companyRoles, memberships, companyAssignments, sessionProjects });
+}
+
+export function restoreRoleStores(snapshot: RoleStoresSnapshot) {
+  projectRoles = snapshot.projectRoles.map(readOnlyEvents);
+  companyRoles = snapshot.companyRoles.map(readOnlyEvents);
+  memberships = snapshot.memberships;
+  companyAssignments = snapshot.companyAssignments;
+  sessionProjects = snapshot.sessionProjects;
+  emit();
+}
+
 function useStoreValue<T>(read: () => T): T {
   return useSyncExternalStore(subscribe, read, read);
 }

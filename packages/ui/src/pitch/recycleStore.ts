@@ -114,3 +114,19 @@ export function emptyRecycleBin() {
 export function useRecycled(): RecycledRecord[] {
   return useSyncExternalStore(subscribe, getRecycled, getRecycled);
 }
+
+/** The bin's records and the emptied list, for undo. */
+export interface RecycleSnapshot {
+  items: RecycledRecord[];
+  emptied: Record<string, string[]>;
+}
+
+export function snapshotRecycleBin(): RecycleSnapshot {
+  return structuredClone({ items, emptied });
+}
+
+export function restoreRecycleBin(snapshot: RecycleSnapshot) {
+  items = snapshot.items;
+  emptied = snapshot.emptied;
+  emit();
+}

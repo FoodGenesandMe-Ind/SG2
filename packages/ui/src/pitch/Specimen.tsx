@@ -42,7 +42,7 @@ import { RecycleBinPage } from './RecycleBin';
 import { getRemovedByTable, recycleProjects, recycleRecords, restoreRecycled, useRecycled } from './recycleStore';
 import { UndoNotice, undoLabel } from './UndoNotice';
 import { HoverTips } from './HoverTips';
-import { archiveProject, restoreArchivedProject, useArchivedProjects } from './archiveStore';
+import { archiveProject, getArchivedProjects, restoreArchivedProject, restoreArchivedProjects, useArchivedProjects } from './archiveStore';
 import { RoleEditor } from './RoleEditor';
 import { PersonDetail } from './PersonDetail';
 import { NoteDetail } from './NoteDetail';
@@ -68,11 +68,11 @@ import { GlobalSearch, type SearchHit } from './GlobalSearch';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
 import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
 import { canReadLinkedRecord, canReadRecord, conditionBlock, EditBlockContext, LinkReadContext, type EditBlock } from './editRules';
-import { EVENTS_READ_ONLY, projectConfigWrites } from './roles';
+import { EVENTS_READ_ONLY, projectConfigWrites, type RoleDraft } from './roles';
 import { CreateProjectDialog } from './CreateProjectDialog';
 import { CreateRecordDialog, NewRecordNotice } from './CreateRecordDialog';
 import { NewRecordContext, type NewRecordSignal } from './recordPages';
-import { useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
+import { getProjectRoles, setProjectRoles, useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { noteSubject } from './notes';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
@@ -410,7 +410,6 @@ export function Specimen({
   const [fieldsMode, setFieldsMode] = useState<'fields' | 'view'>('view');
   const [fieldsSection, setFieldsSection] = useState<'fields' | 'formats' | 'group' | 'data' | 'summary'>(initialFieldsSection);
   const [settingsTable, setSettingsTable] = useState(tables[0]?.api_name ?? 'Shot');
-  const settingsDatabaseLeave = useRef<((then: () => void) => void) | null>(null);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [createRecordOpen, setCreateRecordOpen] = useState(false);
   const [createdRecord, setCreatedRecord] = useState<{ id: string; ids?: string[]; n: number } | null>(null);
@@ -560,6 +559,38 @@ export function Specimen({
     return { singular: noun.charAt(0).toUpperCase() + noun.slice(1), plural: label };
   };
   const offerUndo = (label: string, run: () => void) => setUndo({ label, run });
+  /** Everything a Database or Configure save writes, so one undo restores the lot. */
+  const undoableSave = (label: string, run: () => void) => {
+    const before = structuredClone({
+      fieldPatchesBy,
+      customFieldsBy,
+      removedFieldsBy,
+      projectFormatsBy,
+      recordPatches,
+      drafts,
+      saved,
+      pageNames,
+      tableLabels,
+    });
+    run();
+    offerUndo(label, () => {
+      setFieldPatchesBy(before.fieldPatchesBy);
+      setCustomFieldsBy(before.customFieldsBy);
+      setRemovedFieldsBy(before.removedFieldsBy);
+      setProjectFormatsBy(before.projectFormatsBy);
+      setRecordPatches(() => before.recordPatches);
+      setDrafts(before.drafts);
+      setSaved(before.saved);
+      setPageNames(before.pageNames);
+      setTableLabels(before.tableLabels);
+    });
+  };
+  /** Field permissions share the Permissions page's store, so they undo on their own. */
+  const undoableRoles = (roles: RoleDraft[]) => {
+    const before = structuredClone(getProjectRoles());
+    setProjectRoles(roles);
+    offerUndo('undo: permissions change', () => setProjectRoles(before));
+  };
   const noteRecordEdit = (code: string, id: string) => {
     if (!editBatch.current || editBatch.current.table !== code) {
       editBatch.current = { table: code, before: {} };
@@ -956,13 +987,26 @@ export function Specimen({
   /** Any field except the thumbnail and the lock, hidden ones included. */
   const tableSortFields = () => orderedForPicking(allTableFields().filter((field) => field.type !== 'media' && field.api_name !== 'locked'));
 
+  /** Page saves write pages, saved layouts, drafts, and the open page; one undo restores the lot. */
+  const undoablePageChange = (label: string, run: () => void) => {
+    const before = { extraPages, saved, drafts, pageId };
+    run();
+    offerUndo(label, () => {
+      setExtraPages(before.extraPages);
+      setSaved(before.saved);
+      setDrafts(before.drafts);
+      setPageId(before.pageId);
+    });
+  };
   const saveTabPage = (page: TablePage) => {
-    const layout = layoutFromPage(page);
-    setExtraPages((list) => [...list, page]);
-    setSaved((all) => ({ ...all, [page.id]: layout }));
-    setDrafts((all) => ({ ...all, [page.id]: layout }));
-    setPageId(page.id);
-    closeDetail();
+    undoablePageChange(`undo: save on ${page.name}`, () => {
+      const layout = layoutFromPage(page);
+      setExtraPages((list) => [...list, page]);
+      setSaved((all) => ({ ...all, [page.id]: layout }));
+      setDrafts((all) => ({ ...all, [page.id]: layout }));
+      setPageId(page.id);
+      closeDetail();
+    });
   };
   const listedPages = [...pages, ...generatedPages, ...extraPages];
   const pageSpaceOf = (page: { id: string; query?: { table: string }; type?: string }) => {
@@ -1008,9 +1052,13 @@ export function Specimen({
       personalPageNames={namesInSpace('company')}
       pageSpace={currentSpace === 'company' ? 'company' : 'project'}
       onRevert={() => setDrafts((all) => ({ ...all, [pageId]: savedLayout }))}
-      onSave={() => setSaved((all) => ({ ...all, [pageId]: draft }))}
-      onSaveAs={(name, folderId) => saveCopy(name, { shared: true, folderId: folderId || undefined })}
-      onSaveToMyPages={(name) => saveCopy(name, { shared: false, folderId: undefined })}
+      onSave={() => undoablePageChange(`undo: save on ${current.name}`, () => setSaved((all) => ({ ...all, [pageId]: draft })))}
+      onSaveAs={(name, folderId) =>
+        undoablePageChange(`undo: save as ${name}`, () => saveCopy(name, { shared: true, folderId: folderId || undefined }))
+      }
+      onSaveToMyPages={(name) =>
+        undoablePageChange(`undo: save to My Pages ${name}`, () => saveCopy(name, { shared: false, folderId: undefined }))
+      }
       onConfigure={() => openFields('view')}
     />
   );
@@ -1023,10 +1071,6 @@ export function Specimen({
       setQuickFilter(emptyQuickFilter());
       closeDetail();
     };
-    if (pageId === SETTINGS_PAGE_ID && id !== SETTINGS_PAGE_ID) {
-      (settingsDatabaseLeave.current ?? ((then) => then()))(go);
-      return;
-    }
     go();
   };
   const homeContent = (
@@ -1496,7 +1540,11 @@ export function Specimen({
         <NavTreeSpecimen
           activePageId={activePageId}
           onOpenPage={openPage}
-          onUnarchiveProject={restoreArchivedProject}
+          onUnarchiveProject={(projectId) => {
+            const before = { ...getArchivedProjects() };
+            restoreArchivedProject(projectId);
+            offerUndo('undo: unarchive project', () => restoreArchivedProjects(before));
+          }}
           viewerId={viewerId}
           extraPages={[...generatedPages, ...extraPages]}
           pageNames={pageNames}
@@ -1522,14 +1570,14 @@ export function Specimen({
                 : pageId === HOME_PAGE_ID
                   ? homeContent
                   : pageId === PERMISSIONS_PAGE_ID
-                    ? <RoleEditor fill pageCrumbs={pageTrailCrumbs()} tabMenu={tabMenu} />
+                    ? <RoleEditor fill pageCrumbs={pageTrailCrumbs()} tabMenu={tabMenu} onAction={(label, undo) => offerUndo(label, undo)} />
                     : pageId === RECYCLE_BIN_PAGE_ID
                       ? (
                         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                           <div className="shrink-0 border-b border-line bg-surface px-4 py-2.5">
                             <Breadcrumbs crumbs={pageTrailCrumbs()} />
                           </div>
-                          <RecycleBinPage />
+                          <RecycleBinPage onAction={(label, undo) => offerUndo(label, undo)} />
                         </div>
                       )
                     : pageId === SETTINGS_PAGE_ID
@@ -1543,7 +1591,7 @@ export function Specimen({
                             canChange={permissionsFor(viewerId).manages_schema}
                             currentMode={shownMode}
                             onThemeSaved={(name, undo) => offerUndo(`undo: save on ${name}`, undo)}
-                            databaseLeaveRef={settingsDatabaseLeave}
+                            onAction={(label, undo) => offerUndo(label, undo)}
                             database={
                               <SettingsDatabase
                                 table={settingsTable}
@@ -1557,11 +1605,9 @@ export function Specimen({
                                     .map((record) => ({ ...record, ...recordPatches[code]?.[record.id] }))
                                 }
                                 onSelect={setSettingsTable}
-                                onLeaveGuard={(guard) => {
-                                  settingsDatabaseLeave.current = guard;
-                                }}
-                                onTableLabel={(code, label) => setTableLabels((all) => ({ ...all, [code]: label }))}
-                                onSave={(code, fields) => {
+                                onRolesChange={undoableRoles}
+                                onTableLabel={(code, label) => undoableSave(`undo: rename on ${tableLabel(code)}`, () => setTableLabels((all) => ({ ...all, [code]: label })))}
+                                onSave={(code, fields) => undoableSave(`undo: save on ${tableLabel(code)}`, () => {
                                   const config = resolveTableConfig(code, null);
                                   const custom = customFieldsBy[code] ?? [];
                                   const dropped = [
@@ -1615,7 +1661,7 @@ export function Specimen({
                                     [code]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
                                   }));
                                   setRemovedFieldsBy((all) => ({ ...all, [code]: dropped.filter((item) => (config?.fields ?? []).some((field) => field.api_name === item)) }));
-                                }}
+                                })}
                               />
                             }
                           />
@@ -1754,9 +1800,11 @@ export function Specimen({
             table === 'Project' &&
             recordMenu.shots.some((project) => !project.archived_at)
               ? () => {
+                  const before = { ...getArchivedProjects() };
                   for (const project of recordMenu.shots) {
                     if (!project.archived_at) archiveProject(project.id);
                   }
+                  offerUndo('undo: archive project', () => restoreArchivedProjects(before));
                   setRecordMenu(null);
                 }
               : undefined
@@ -1764,7 +1812,9 @@ export function Specimen({
           onRestoreArchive={
             recordMenu.kind === 'records' && table === 'Project' && recordMenu.shots.every((project) => !!project.archived_at)
               ? () => {
+                  const before = { ...getArchivedProjects() };
                   for (const project of recordMenu.shots) restoreArchivedProject(project.id);
+                  offerUndo('undo: unarchive project', () => restoreArchivedProjects(before));
                   setRecordMenu(null);
                 }
               : undefined
@@ -1958,7 +2008,7 @@ export function Specimen({
           takenPageNames={namesInSpace(currentSpace, pageId)}
           pageSpace={currentSpace === 'company' ? 'company' : 'project'}
           takenTableNames={tables.filter((item) => item.api_name !== (draft.queryTable ?? current?.query.table)).map((item) => tableLabels[item.api_name] ?? item.label)}
-          onSaveTaskFields={(fields) => {
+          onSaveTaskFields={(fields) => undoableSave(`undo: save on ${tableLabel('Task')}`, () => {
             setFieldPatchesBy((all) => ({
               ...all,
               [scoped('Task')]: {
@@ -1991,7 +2041,8 @@ export function Specimen({
               ...all,
               [scoped('Task')]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
             }));
-          }}
+          })}
+          onRolesChange={undoableRoles}
           projectId={projectId}
           pageProjectId={statusProjectId}
           viewPreview={{
@@ -2002,14 +2053,7 @@ export function Specimen({
             taskList: ganttTasks,
             zoom: draft.zoom,
           }}
-          onFormula={(code, formula) => {
-            if (code.startsWith('cf-') || customFields.some((field) => field.api_name === code && field.createdByUser)) {
-              setCustomFieldsBy((all) => ({ ...all, [scoped(table)]: (all[scoped(table)] ?? []).map((item) => (item.api_name === code ? { ...item, formula } : item)) }));
-              return;
-            }
-            setFieldPatchesBy((all) => ({ ...all, [scoped(table)]: { ...all[scoped(table)], [code]: { ...all[scoped(table)]?.[code], formula } } }));
-          }}
-          onSave={(shown, fields, views) => {
+          onSave={(shown, fields, views) => undoableSave(`undo: save on ${current.name}`, () => {
             const dropped = [
               ...model.fields.filter((field) => !field.system && !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
               ...customFields.filter((field) => !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
@@ -2117,7 +2161,7 @@ export function Specimen({
               [scoped(table)]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
             }));
             setRemovedFieldsBy((all) => ({ ...all, [table]: dropped.filter((code) => model.fields.some((field) => field.api_name === code)) }));
-          }}
+          })}
           onClose={() => {
             setFieldsOpen(false);
             setFieldsStart(undefined);
@@ -2160,6 +2204,7 @@ export function Specimen({
             onCreated={() => {
               setCreateProjectOpen(false);
             }}
+            onAction={(label, undo) => offerUndo(label, undo)}
           />
         </div>
       )}
@@ -2217,7 +2262,7 @@ function SettingsDatabase({
   onSelect,
   onTableLabel,
   onSave,
-  onLeaveGuard,
+  onRolesChange,
 }: {
   table: string;
   tableLabels: Record<string, string>;
@@ -2228,7 +2273,7 @@ function SettingsDatabase({
   onSelect: (table: string) => void;
   onTableLabel: (table: string, label: string) => void;
   onSave: (table: string, fields: DraftField[]) => void;
-  onLeaveGuard?: (guard: ((then: () => void) => void) | null) => void;
+  onRolesChange?: (roles: RoleDraft[]) => void;
 }) {
   const label = tableLabels[table] ?? tables.find((item) => item.api_name === table)?.label ?? table;
   const shown = fields.filter((field) => !field.hidden && field.api_name !== 'locked').map((field) => field.api_name);
@@ -2293,7 +2338,7 @@ function SettingsDatabase({
       takenTableNames={schemaTables.filter((item) => item.api_name !== table).map((item) => item.label)}
       schemaTables={schemaTables}
       onSchemaTable={onSelect}
-      onLeaveGuard={onLeaveGuard}
+      onRolesChange={onRolesChange}
       onSave={(_shown, next, views) => {
         if (views?.queryTableLabel) onTableLabel(table, views.queryTableLabel);
         onSave(table, next);

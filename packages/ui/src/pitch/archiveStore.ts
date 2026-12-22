@@ -33,6 +33,12 @@ export function restoreArchivedProject(projectId: string) {
   emit();
 }
 
+/** Put the archived map back, for undo. */
+export function restoreArchivedProjects(map: Record<string, string>) {
+  archived = { ...map };
+  emit();
+}
+
 export function useArchivedProjects(): Record<string, string> {
   return useSyncExternalStore(subscribe, getArchivedProjects, getArchivedProjects);
 }

@@ -417,3 +417,27 @@ export function useThemeDrafts(): Record<string, ThemeColors> {
 export function usePresetEdits(): Record<string, PresetEdit> {
   return useSyncExternalStore(subscribe, presetSnapshot, presetSnapshot);
 }
+
+/** Everything a theme action can change, for undo. */
+export interface ThemeSnapshot {
+  selected: SessionTheme | null;
+  customThemes: CustomTheme[];
+  familyNames: Record<string, string>;
+  presetSaved: Record<string, { name: string; colors: ThemeColors }>;
+  drafts: Record<string, ThemeColors>;
+  nextCustom: number;
+}
+
+export function snapshotThemes(): ThemeSnapshot {
+  return structuredClone({ selected, customThemes, familyNames, presetSaved, drafts, nextCustom });
+}
+
+export function restoreThemes(snapshot: ThemeSnapshot) {
+  selected = snapshot.selected;
+  customThemes = snapshot.customThemes;
+  familyNames = snapshot.familyNames;
+  presetSaved = snapshot.presetSaved;
+  drafts = snapshot.drafts;
+  nextCustom = snapshot.nextCustom;
+  emit();
+}

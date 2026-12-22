@@ -19,6 +19,7 @@ Full guide: **[Documents/storybook_work_guide.md](Documents/storybook_work_guide
 Suggested order (see guide for week-bands):
 
 - [x] Refine new record creation from project and from company page
+- [ ] Query Builder
 - [ ] Refine import to create / update
 
 - [ ] Define how left-nav management works

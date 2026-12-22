@@ -12,7 +12,7 @@ import {
   type Membership,
   type RoleDraft,
 } from './roles';
-import { addSessionProject, setMemberships } from './roleStore';
+import { addSessionProject, restoreRoleStores, setMemberships, snapshotRoleStores } from './roleStore';
 
 const height = { height: 'var(--sgp-row-compact)' };
 const control =
@@ -87,6 +87,7 @@ export function CreateProjectDialog({
   companyAssignments,
   onClose,
   onCreated,
+  onAction,
 }: {
   creatorId: string;
   projectRoles: RoleDraft[];
@@ -95,6 +96,8 @@ export function CreateProjectDialog({
   companyAssignments: CompanyAssignment[];
   onClose: () => void;
   onCreated: (project: Project) => void;
+  /** Offer undo after the project is created. */
+  onAction?: (label: string, undo: () => void) => void;
 }) {
   const sources = [
     ...templates.map((template) => ({ id: template.id, label: template.name, kind: 'template' as const })),
@@ -160,11 +163,13 @@ export function CreateProjectDialog({
       created_by: creatorId,
       updated_by: creatorId,
     };
+    const before = snapshotRoleStores();
     addSessionProject(project);
     setMemberships((list) => [
       ...list.filter((item) => item.projectId !== id),
       ...rows.map((row) => ({ personId: row.personId, projectId: id, roleId: row.roleId })),
     ]);
+    onAction?.(`undo: create on ${project.name}`, () => restoreRoleStores(before));
     onCreated(project);
   };
 

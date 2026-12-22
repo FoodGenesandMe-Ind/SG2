@@ -1,12 +1,18 @@
 import { useState } from 'react';
 import { Icon } from './Icon';
-import { emptyRecycleBin, restoreRecycled, useRecycled } from './recycleStore';
+import { emptyRecycleBin, restoreRecycled, restoreRecycleBin, snapshotRecycleBin, useRecycled, type RecycleSnapshot } from './recycleStore';
 
 const height = { height: 'var(--sgp-row-compact)' };
 
-export function RecycleBinPage() {
+export function RecycleBinPage({ onAction }: { onAction?: (label: string, undo: () => void) => void }) {
   const items = useRecycled();
   const [confirmEmpty, setConfirmEmpty] = useState(false);
+
+  const act = (label: string, run: () => void) => {
+    const before: RecycleSnapshot = snapshotRecycleBin();
+    run();
+    onAction?.(label, () => restoreRecycleBin(before));
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-raised text-fg" role="region" aria-label="Recycle bin">
@@ -54,7 +60,9 @@ export function RecycleBinPage() {
                             ? `Restore the project and the records deleted with it.`
                             : `Restore ${item.name} to ${item.tableLabel}.`
                       }
-                      onClick={() => restoreRecycled(item.table, item.id)}
+                      onClick={() =>
+                        act(`undo: restore on ${item.name}`, () => restoreRecycled(item.table, item.id))
+                      }
                     >
                       <Icon name="rotate-ccw" />
                       Restore
@@ -87,7 +95,7 @@ export function RecycleBinPage() {
                 className="rounded-md bg-danger px-3 text-sm font-medium text-fg-inverse"
                 style={height}
                 onClick={() => {
-                  emptyRecycleBin();
+                  act('undo: empty recycle bin', emptyRecycleBin);
                   setConfirmEmpty(false);
                 }}
               >

@@ -30,6 +30,7 @@ Our goal is to have very few hard-coded or system things. Tables, fields, lists,
 Naming, terms, casing, and leftover word-choices live in [`Documents/rules_and_conventions.md`](Documents/rules_and_conventions.md).
 
 - When a naming decision is made or a new convention is introduced, update [`Documents/rules_and_conventions.md`](Documents/rules_and_conventions.md).
+- Nephi's prompts often contain typos or mix up names (e.g. "Add field" for "Create field"). Always go by the documented standards and naming conventions; when a name in a request conflicts with the docs, double-check with Nephi before implementing.
 
 ## New app features / actions
 

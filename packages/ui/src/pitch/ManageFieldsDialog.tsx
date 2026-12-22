@@ -218,13 +218,12 @@ export function ManageFieldsDialog({
   viewPreview,
   onSave,
   onSaveTaskFields,
-  onFormula,
+  onRolesChange,
   onClose,
   embedded = false,
   databaseOnly = false,
   schemaTables,
   onSchemaTable,
-  onLeaveGuard,
 }: {
   tableLabel: string;
   fields: EffectiveField[];
@@ -302,8 +301,8 @@ export function ManageFieldsDialog({
   onSave: (shown: string[], fields: DraftField[], viewFields?: ViewFields) => void;
   /** Saves Task field schema edits from Data when Gantt is on (Shot | Task selector). */
   onSaveTaskFields?: (fields: DraftField[]) => void;
-  /** A saved formula recalculates that column immediately. */
-  onFormula?: (code: string, formula: Expr) => void;
+  /** Role edits commit at once; without this they go straight to the shared role store. */
+  onRolesChange?: (roles: RoleDraft[]) => void;
   onClose: () => void;
   /** Fill the parent instead of opening as a dialog. */
   embedded?: boolean;
@@ -312,11 +311,6 @@ export function ManageFieldsDialog({
   /** Settings > Database: the first pane lists these tables, and the query stays hidden. */
   schemaTables?: Array<{ api_name: string; label: string }>;
   onSchemaTable?: (table: string) => void;
-  /**
-   * Registers a leave guard so a parent (Settings tabs, left nav) can ask before navigating away
-   * with unsaved changes. Pass null on unmount.
-   */
-  onLeaveGuard?: (guard: ((then: () => void) => void) | null) => void;
 }) {
   const [draftFields, setDraftFields] = useState<EffectiveField[]>(() => fields.map((field) => ({ ...field })));
   const [draftTaskFields, setDraftTaskFields] = useState<EffectiveField[]>(() => taskFields.map((field) => ({ ...field })));
@@ -368,13 +362,6 @@ export function ManageFieldsDialog({
   const [tableNameDraft, setTableNameDraft] = useState('');
   const [tableNameFlash, setTableNameFlash] = useState(0);
   const [tableRenameConfirm, setTableRenameConfirm] = useState<{ from: string; to: string } | null>(null);
-  // What was last saved; changes since then are unsaved.
-  const [saved, setSaved] = useState(() => ({
-    fields: fields.map((field) => ({ ...field })),
-    shown,
-    views: viewFields,
-    pageName: viewFields?.pageName ?? tableLabel,
-  }));
   // Each section remembers the field it shows on the right.
   // One selected field across the views of this table's records, so moving between them keeps the same field on the right.
   // The gantt lists Task fields, so it remembers its own.
@@ -440,103 +427,78 @@ export function ManageFieldsDialog({
   }, [topTab, dataPanes.splits, draftFields, dataPanes]);
   /** Numbered query steps kept per field so Database shows them as left after create or edit. */
   const [queryDrafts, setQueryDrafts] = useState<Record<string, QueryDraft>>({});
-  // Field permissions edited here are drafts until Save, then shared with the Permissions page.
+  // Field permissions edited here save at once and are shared with the Permissions page.
   const [sharedRoles, setSharedRoles] = useProjectRoles();
   const [draftRoles, setDraftRoles] = useState<RoleDraft[]>(() => structuredClone(sharedRoles));
-  const [savedRoles, setSavedRoles] = useState<RoleDraft[]>(() => structuredClone(sharedRoles));
-  const [savedTaskFields, setSavedTaskFields] = useState(() => taskFields.map((field) => ({ ...field })));
   const ganttFieldTables =
     !!views && views.enabledViews.includes('gantt') && !ganttUnavailable && !tableKind(views.queryTable, null)?.isTasks;
   useEffect(() => {
     if (!ganttFieldTables && dataSchemaTable === 'Task') setDataSchemaTable('page');
   }, [ganttFieldTables, dataSchemaTable]);
-  const dirty =
-    JSON.stringify(visible) !== JSON.stringify(saved.shown) ||
-    JSON.stringify(draftFields) !== JSON.stringify(saved.fields) ||
-    JSON.stringify(draftTaskFields) !== JSON.stringify(savedTaskFields) ||
-    JSON.stringify(draftRoles) !== JSON.stringify(savedRoles) ||
-    pageName !== saved.pageName ||
-    (!!views && !!saved.views && sortedKey(views) !== sortedKey(saved.views));
-  const dirtyLeaveLabel = databaseOnly ? tableLabel : pageName || tableLabel;
-  const dirtyLeaveChanges = [
-    databaseOnly
-      ? 'Unsaved changes. Save changes the table for everyone.'
-      : mode === 'view'
-        ? 'Unsaved changes. Save keeps them on this page; field configuration in Database also changes the table for everyone.'
-        : 'Unsaved changes. A formula, a status list, or a uniqueness rule changes the table for everyone.',
-  ];
+  // The dialog's copies track the saved configuration: an outside change, like Undo, replaces them.
+  const fieldsSync = JSON.stringify(fields.map((field) => ({ ...field, statusReplacements: undefined, valuesReset: undefined })));
+  const shownSync = JSON.stringify(shown);
+  const viewsSync = viewFields ? sortedKey(viewFields) : '';
+  const taskSync = JSON.stringify(taskFields.map((field) => ({ ...field, statusReplacements: undefined, valuesReset: undefined })));
+  useEffect(() => {
+    setDraftFields(fields.map((field) => ({ ...field })));
+    setVisible([...shown]);
+    setDraftTaskFields(taskFields.map((field) => ({ ...field })));
+    if (viewFields) {
+      setViews(structuredClone(viewFields));
+      setPageName(viewFields.pageName ?? tableLabel);
+    }
+    setDraftRoles(structuredClone(sharedRoles));
+    // Resync only when the saved configuration itself changes, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldsSync, shownSync, viewsSync, taskSync, sharedRoles, tableLabel]);
+  /** Transient edit instructions that ride on a field until its change commits; they are not stored. */
+  const stripTransient = ({ statusReplacements: _moved, valuesReset: _reset, ...field }: DraftField) => field;
+  /**
+   * Every change in this dialog saves at once through the same callbacks the footer Save used.
+   * Only a field form's own unsaved typing stays pending, so leaving it can still ask about it.
+   */
+  const commit = (next?: {
+    fields?: DraftField[];
+    shown?: string[];
+    views?: ViewFields;
+    taskFields?: DraftField[];
+    roles?: RoleDraft[];
+    pageName?: string;
+  }) => {
+    const pageNameNow = next?.pageName ?? pageName;
+    const baseViews = next?.views !== undefined ? next.views : views;
+    const outViews = baseViews ? { ...baseViews, pageName: pageNameNow } : baseViews;
+    if (next?.fields !== undefined || next?.shown !== undefined || next?.views !== undefined || next?.pageName !== undefined) {
+      onSave(next?.shown ?? visible, next?.fields ?? draftFields, outViews);
+    }
+    if (next?.fields !== undefined) setDraftFields(next.fields.map(stripTransient));
+    if (next?.shown !== undefined) setVisible(next.shown);
+    if (next?.views !== undefined || next?.pageName !== undefined) setViews(outViews);
+    if (next?.taskFields !== undefined) {
+      const stored = next.taskFields.map(stripTransient);
+      onSaveTaskFields?.(stored);
+      setDraftTaskFields(stored);
+    }
+    if (next?.roles !== undefined) {
+      setDraftRoles(next.roles);
+      if (JSON.stringify(next.roles) !== JSON.stringify(sharedRoles)) (onRolesChange ?? setSharedRoles)(next.roles);
+    }
+  };
   /** A field form with changes not yet updated; leaving it asks whether to keep them. */
   const pendingEdit = useRef<PendingEdit | null>(null);
   const [leaveAsk, setLeaveAsk] = useState<{ edit: PendingEdit; then: () => void } | null>(null);
   const replaying = useRef(false);
-  const save = () => {
-    const nextViews = views ? { ...views, pageName } : views;
-    onSave(visible, draftFields, nextViews);
-    if (JSON.stringify(draftRoles) !== JSON.stringify(savedRoles)) {
-      const committed = structuredClone(draftRoles);
-      setSharedRoles((current) => current.map((role) => committed.find((item) => item.id === role.id) ?? role));
-      setSavedRoles(committed);
-    }
-    const storedTasks = draftTaskFields.map(({ statusReplacements: _moved, ...field }: DraftField) => field);
-    if (JSON.stringify(storedTasks) !== JSON.stringify(savedTaskFields)) {
-      onSaveTaskFields?.(storedTasks);
-      setDraftTaskFields(storedTasks);
-      setSavedTaskFields(storedTasks);
-    }
-    // Status moves happen on save; once done they are no longer pending.
-    const stored = draftFields.map(({ statusReplacements: _moved, ...field }: DraftField) => field);
-    setDraftFields(stored);
-    setSaved({ fields: stored, shown: visible, views: nextViews, pageName });
-    setViews(nextViews);
-  };
-  /** Puts drafts back to what was last saved. */
-  const revert = () => {
-    setDraftFields(saved.fields.map((field) => ({ ...field })));
-    setDraftTaskFields(savedTaskFields.map((field) => ({ ...field })));
-    setVisible([...saved.shown]);
-    setViews(saved.views ? structuredClone(saved.views) : undefined);
-    setPageName(saved.pageName);
-    setNameDraft(saved.pageName);
-    setNaming(false);
-    setDraftRoles(structuredClone(savedRoles));
-    pendingEdit.current = null;
-  };
-  /** Writes page fields straight through, as if saved; the dialog's other unsaved changes stay pending. */
-  const persistFields = (nextFields: EffectiveField[], nextShown = saved.shown, nextViews = saved.views) => {
-    onSave(nextShown, nextFields, nextViews);
-    setSaved((current) => ({ ...current, fields: nextFields, shown: nextShown, views: nextViews }));
-  };
-  const persistTaskFields = (next: EffectiveField[]) => {
-    onSaveTaskFields?.(next);
-    setSavedTaskFields(next);
-  };
   const leave = (then: () => void) => {
     const edit = pendingEdit.current;
     if (edit) {
       setLeaveAsk({ edit, then });
       return;
     }
-    if (dirty) {
-      setLeaveAsk({
-        edit: {
-          label: dirtyLeaveLabel,
-          changes: dirtyLeaveChanges,
-          keep: save,
-          discard: revert,
-        },
-        then,
-      });
-      return;
-    }
     then();
   };
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
-  useEffect(() => {
-    if (!onLeaveGuard) return;
-    onLeaveGuard((then) => leaveRef.current(then));
-    return () => onLeaveGuard(null);
-  }, [onLeaveGuard]);
   const requestClose = () => leave(onClose);
   /** Clicking a control outside the open field (another field, a tab, Save, Close) leaves it. */
   const guardLeave = (event: ReactMouseEvent) => {
@@ -580,7 +542,10 @@ export function ManageFieldsDialog({
     setPageName(next);
     setNameDraft(next);
     setNaming(false);
-    if (changed) setNameFlash((n) => n + 1);
+    if (changed) {
+      setNameFlash((n) => n + 1);
+      commit({ pageName: next });
+    }
   };
   const shownFields = visible.map((code) => draftFields.find((item) => item.api_name === code)).filter((item): item is EffectiveField => !!item);
   useEffect(() => {
@@ -606,33 +571,25 @@ export function ManageFieldsDialog({
     };
   }, [embedded]);
 
+  /** Every field edit saves at once; Task fields go to their own callback. */
   const patch = (code: string, change: Partial<DraftField>) => {
-    if (dataSchemaTable === 'Task' && topTab === 'data') {
-      setDraftTaskFields((all) => all.map((item) => (item.api_name === code ? { ...item, ...change } : item)));
-      return;
-    }
-    setDraftFields((all) => all.map((item) => (item.api_name === code ? { ...item, ...change } : item)));
-  };
-  /** Update field: the change applies to the draft and is saved at once, like adding a field. */
-  const updateField = (code: string, change: Partial<DraftField>) => {
-    patch(code, change);
-    const into = (stored: EffectiveField[], draft: EffectiveField[]) => {
-      const current = stored.find((item) => item.api_name === code) ?? draft.find((item) => item.api_name === code);
-      if (!current) return stored;
-      const next = { ...current, ...change };
-      return stored.some((item) => item.api_name === code) ? stored.map((item) => (item.api_name === code ? next : item)) : [...stored, next];
-    };
-    if (dataSchemaTable === 'Task' && topTab === 'data') persistTaskFields(into(savedTaskFields, draftTaskFields));
-    else {
-      const shownNow = !saved.shown.includes(code) && visible.includes(code) ? [...saved.shown, code] : saved.shown;
-      persistFields(into(saved.fields, draftFields), shownNow);
-    }
+    const list = dataSchemaTable === 'Task' && topTab === 'data' ? draftTaskFields : draftFields;
+    if (!list.some((item) => item.api_name === code)) return;
+    const apply = (all: EffectiveField[]) => all.map((item) => (item.api_name === code ? { ...item, ...change } : item));
+    if (dataSchemaTable === 'Task' && topTab === 'data') commit({ taskFields: apply(draftTaskFields) });
+    else commit({ fields: apply(draftFields) });
   };
 
+  /** Columns shown in the table view commit as they change. */
+  const setShown = (next: string[] | ((current: string[]) => string[])) => {
+    commit({ shown: typeof next === 'function' ? next(visible) : next });
+  };
   const toggleShown = (code: string) =>
-    setVisible((current) => (current.includes(code) ? current.filter((item) => item !== code) : [...current, code]));
+    setShown((current) => (current.includes(code) ? current.filter((item) => item !== code) : [...current, code]));
 
-  const setView = (change: (current: ViewFields) => Partial<ViewFields>) => setViews((current) => (current ? { ...current, ...change(current) } : current));
+  const setView = (change: (current: ViewFields) => Partial<ViewFields>) => {
+    if (views) commit({ views: { ...views, ...change(views) } });
+  };
 
 
   const activeDisplay: FieldsSection = sections.includes(displayView) ? displayView : sections[0] ?? 'table';
@@ -654,9 +611,7 @@ export function ManageFieldsDialog({
           conditions: { ...(role.conditions ?? {}), [table]: condition ? { ...otherConditions, [code]: structuredClone(condition) } : otherConditions },
         };
       });
-    setDraftRoles(apply);
-    setSavedRoles(apply);
-    setSharedRoles((current) => apply(current));
+    commit({ roles: apply(sharedRoles) });
   };
   const createField = (field: EffectiveField, access: RoleDraft[], query?: QueryDraft) => {
     const own = dataSchemaTable === 'Task' && topTab === 'data' ? draftTaskFields : draftFields;
@@ -665,17 +620,13 @@ export function ManageFieldsDialog({
     const next: EffectiveField = { ...field, api_name, createdByUser: true, hidden: false };
     const table = fieldTable();
     if (table) applyAccess(table, api_name, access, NEW_FIELD_CODE);
-    // Creating a field saves it at once; the dialog's other unsaved changes stay pending.
     if (query) setQueryDrafts((all) => ({ ...all, [api_name]: query }));
     if (dataSchemaTable === 'Task' && topTab === 'data') {
-      setDraftTaskFields((all) => [...all, next]);
-      persistTaskFields([...savedTaskFields, next]);
+      commit({ taskFields: [...draftTaskFields, next] });
       setTaskSelected(api_name);
       setCreating(null);
       return;
     }
-    setDraftFields((all) => [...all, next]);
-    setVisible((current) => [...current, api_name]);
     // A field created from a card, thumbnail, or kanban section also shows in that view's body.
     const inBody = (current: ViewFields): Partial<ViewFields> =>
       creating === 'card'
@@ -685,21 +636,21 @@ export function ManageFieldsDialog({
           : creating === 'thumb'
             ? { thumbBelow: [...current.thumbBelow, api_name] }
             : {};
-    setView(inBody);
-    persistFields([...saved.fields, next], [...saved.shown, api_name], saved.views ? { ...saved.views, ...inBody(saved.views) } : saved.views);
+    const nextViews = views ? { ...views, ...inBody(views) } : views;
+    commit({ fields: [...draftFields, next], shown: [...visible, api_name], views: nextViews });
     setSelected(api_name);
     setCreating(null);
   };
 
-  /** Deleting a field saves at once, like Create field and Update field; the dialog's other unsaved changes stay pending. */
+  /** Deleting a field saves at once, like Create field and Update field. */
   const removeField = (code: string) => {
     const without = (codes: string[]) => codes.filter((item) => item !== code);
     if (dataSchemaTable === 'Task' && topTab === 'data') {
-      setDraftTaskFields((all) => all.filter((item) => item.api_name !== code));
-      persistTaskFields(savedTaskFields.filter((item) => item.api_name !== code));
+      commit({
+        taskFields: draftTaskFields.filter((item) => item.api_name !== code),
+        views: views ? { ...views, ganttShown: without(views.ganttShown) } : views,
+      });
       setTaskSelected((current) => (current === code ? undefined : current));
-      setView((current) => ({ ganttShown: without(current.ganttShown) }));
-      if (saved.views) persistFields(saved.fields, saved.shown, { ...saved.views, ganttShown: without(saved.views.ganttShown) });
       return;
     }
     const places = (current: ViewFields): Partial<ViewFields> => ({
@@ -710,15 +661,12 @@ export function ManageFieldsDialog({
       kanbanHeader: without(current.kanbanHeader),
       kanbanBody: without(current.kanbanBody),
     });
-    setDraftFields((all) => all.filter((item) => item.api_name !== code));
-    setVisible(without);
+    commit({
+      fields: draftFields.filter((item) => item.api_name !== code),
+      shown: visible.filter((item) => item !== code),
+      views: views ? { ...views, ...places(views) } : views,
+    });
     setSelected((current) => (current === code ? undefined : current));
-    setView(places);
-    persistFields(
-      saved.fields.filter((item) => item.api_name !== code),
-      without(saved.shown),
-      saved.views ? { ...saved.views, ...places(saved.views) } : saved.views,
-    );
   };
   type PlaceKey = 'cardHeader' | 'cardBody' | 'thumbInside' | 'thumbBelow' | 'kanbanHeader' | 'kanbanBody';
   /**
@@ -741,14 +689,14 @@ export function ManageFieldsDialog({
   } => {
     if (section === 'table') {
       return {
-        places: [{ id: 'table', order: visible, setOrder: setVisible }],
+        places: [{ id: 'table', order: visible, setOrder: setShown }],
         candidates: draftFields,
         isShown: (code) => visible.includes(code),
         // In Configure views a column comes back where the field sits in the list, not at the end.
         show:
           mode === 'view'
             ? (code) =>
-                setVisible((current) => {
+                setShown((current) => {
                   if (current.includes(code)) return current;
                   const at = recordOrder.indexOf(code);
                   const before = at < 0 ? -1 : current.findIndex((item) => recordOrder.indexOf(item) > at);
@@ -881,7 +829,7 @@ export function ManageFieldsDialog({
         view={section}
         place={zoneId && zoneId !== 'gantt' && zoneId !== 'pinned' ? (zoneId as WrapPlace) : section === 'thumb' && zoneId === 'pinned' ? 'thumbInside' : undefined}
         draft={views}
-        onDraft={(change) => setViews((current) => (current ? { ...current, ...change(current) } : current))}
+        onDraft={(change) => setView(change)}
         defaults={displayDefaults}
         focusSummary={initialSection === 'summary' && item.api_name === initialField}
         shown={
@@ -1106,7 +1054,7 @@ export function ManageFieldsDialog({
                 type="button"
                 className="flex w-full items-center px-2 py-1 text-left text-sm hover:bg-row-hover"
                 title={`${item.label} is hidden. Click to show it again.`}
-                onClick={() => updateField(item.api_name, { hidden: false })}
+                onClick={() => patch(item.api_name, { hidden: false })}
               >
                 {item.label}
               </button>
@@ -1204,7 +1152,7 @@ export function ManageFieldsDialog({
             noun={configuringTasks ? 'task' : noun}
             fixedType={schemaField.reverseOf ? 'Field' : undefined}
             hasData={configuringTasks ? (taskHasData?.(schemaField.api_name) ?? false) : (hasData?.(schemaField.api_name) ?? false)}
-            onPatch={(change) => updateField(schemaField.api_name, change)}
+            onPatch={(change) => patch(schemaField.api_name, change)}
             onPending={trackPending}
             onQueryBuilt={(draft) => setQueryDrafts((all) => ({ ...all, [schemaField.api_name]: draft }))}
             linkCount={(linked) => (configuringTasks ? taskLinkCount : linkCount)?.(schemaField.api_name, linked) ?? 0}
@@ -1220,7 +1168,6 @@ export function ManageFieldsDialog({
               if (places.length && !window.confirm(`${schemaField.label} is used on ${places.join(', ')}. Delete it? Its reverse link field leaves those places too.`)) return;
               removeField(schemaField.api_name);
             }}
-            onFormula={onFormula}
             onFormulaPick={onFormulaPick}
             savedQuery={queryDrafts[schemaField.api_name]}
             permissions={permissionsFor()}
@@ -1256,7 +1203,6 @@ export function ManageFieldsDialog({
                 }
                 noun={configuringTasks ? 'task' : noun}
                 onPatch={(change) => patch(schemaField.api_name, change)}
-                onFormula={onFormula}
                 onDelete={
                   canManage && !schemaField.system
                     ? () => {
@@ -1284,7 +1230,7 @@ export function ManageFieldsDialog({
                     table,
                     tableLabel: tables.find((item) => item.api_name === table)?.label ?? table,
                     roles: draftRoles,
-                    onChange: (next: RoleDraft) => setDraftRoles((all) => all.map((role) => (role.id === next.id ? next : role))),
+                    onChange: (next: RoleDraft) => commit({ roles: draftRoles.map((role) => (role.id === next.id ? next : role)) }),
                     disabledReason: canManage ? undefined : 'Changing who can see and edit fields needs permission to manage the schema',
                   };
                 })()}
@@ -1321,13 +1267,12 @@ export function ManageFieldsDialog({
                 if (!schemaField.hidden) {
                   const places = [
                     visible.includes(schemaField.api_name) ? 'this page' : '',
-                    saved.shown.includes(schemaField.api_name) ? 'the Page as you saved it' : '',
                     ...(fieldPlaces?.(schemaField.api_name) ?? []),
                   ].filter(Boolean);
                   const unique = [...new Set(places)];
                   if (unique.length && !window.confirm(`${schemaField.label} is used on ${unique.join(', ')}. Hide it? Its column leaves those pages while it is hidden. Saved filters and query fields keep working.`)) return;
                 }
-                updateField(schemaField.api_name, { hidden: !schemaField.hidden });
+                patch(schemaField.api_name, { hidden: !schemaField.hidden });
               }}
             >
               {schemaField.hidden ? 'Show reverse link field' : 'Hide reverse link field'}
@@ -2191,46 +2136,18 @@ export function ManageFieldsDialog({
           </div>
         )}
 
-        <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
-          <span className="mr-auto text-xs text-fg-subtle">
-            {!dirty
-              ? 'No unsaved changes.'
-              : databaseOnly
-                ? 'Unsaved changes. Save changes the table for everyone.'
-                : mode === 'view'
-                  ? 'Unsaved changes. Save keeps them on this page; field configuration in Database also changes the table for everyone.'
-                  : 'Unsaved changes. A formula, a status list, or a uniqueness rule changes the table for everyone.'}
-          </span>
-          {embedded ? null : (
-          <button
-            className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
-            style={height}
-            title="Close. Unsaved changes ask whether to keep them."
-            onClick={requestClose}
-          >
-            Close
-          </button>
-          )}
-          <button
-            type="button"
-            className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover disabled:cursor-default disabled:opacity-40"
-            style={height}
-            disabled={!dirty}
-            title={dirty ? 'Put this back to what was last saved.' : 'No unsaved changes.'}
-            onClick={revert}
-          >
-            Revert to Saved
-          </button>
-          <button
-            className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${dirty ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
-            style={height}
-            disabled={!dirty}
-            title={dirty ? 'Save these changes.' : 'Change something first.'}
-            onClick={save}
-          >
-            Save
-          </button>
-        </footer>
+        {!embedded && (
+          <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-3">
+            <button
+              className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
+              style={height}
+              title="Close. A field form with unsaved typing asks whether to keep it."
+              onClick={requestClose}
+            >
+              Close
+            </button>
+          </footer>
+        )}
         {leaveAsk && <LeaveFieldAsk edit={leaveAsk.edit} onAnswer={answerLeave} onStay={() => setLeaveAsk(null)} />}
       </div>
     </div>
@@ -2672,7 +2589,6 @@ function CustomFieldEditor({
   onPatch,
   onCreate,
   onDelete,
-  onFormula,
   onPending,
   onQueryBuilt,
   savedQuery,
@@ -2699,7 +2615,6 @@ function CustomFieldEditor({
   /** Create field: the new field (the dialog gives it its code), its access, and its query steps. */
   onCreate?: (field: EffectiveField, access: RoleDraft[], query?: QueryDraft) => void;
   onDelete?: () => void;
-  onFormula?: (code: string, formula: Expr) => void;
   /** While the formula has focus, the field list's API names add fields to it. */
   onFormulaPick?: (pick: ((field: EffectiveField) => void) | null) => void;
   onPending?: (edit: PendingEdit | null) => void;
@@ -2856,10 +2771,7 @@ function CustomFieldEditor({
       linkToAll: undefined,
       ...(hasData && typeChanged ? { valuesReset: 'all' as const } : hasData && tablesChanged ? { valuesReset: field.valuesReset ?? ('links' as const) } : {}),
     });
-    if (formulaChanged && formulaDraft.formula) {
-      onFormula?.(field.api_name, formulaDraft.formula);
-      formulaSeen.current = JSON.stringify(formulaDraft.formula);
-    }
+    if (formulaChanged && formulaDraft.formula) formulaSeen.current = JSON.stringify(formulaDraft.formula);
     if (type === 'query') {
       onQueryBuilt?.(queryDraft);
       setQueryBase(JSON.stringify(queryDraft));
@@ -3037,6 +2949,48 @@ function CustomFieldEditor({
     />
   ) : null;
   const showTypeNeeds = creating || type === 'link' || type === 'multi_link' || type === 'list';
+  // A calculated field's Update field sits right under its formula, above Permissions.
+  const buttonUnderFormula = !creating && type === 'calculated';
+  const actions = confirming ? (
+    <div className={`flex flex-col gap-2 rounded-md border p-3 ${destructive ? 'border-danger' : 'border-line-strong'}`} role="alert">
+      <p className="text-sm">{warning}</p>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${destructive ? 'bg-danger hover:opacity-90' : 'bg-accent hover:bg-accent-hover'}`}
+          style={height}
+          autoFocus
+          title={destructive ? 'Make the change and clear the values that no longer fit' : 'Make the change; the values stay'}
+          onClick={commit}
+        >
+          {destructive ? 'Change and clear values' : 'Change it'}
+        </button>
+        <button
+          type="button"
+          className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
+          style={height}
+          title="Go back to editing without changing anything"
+          onClick={() => setConfirming(false)}
+        >
+          Go back
+        </button>
+      </div>
+    </div>
+  ) : (
+    <div className="flex flex-wrap items-start gap-2">
+      <button
+        type="button"
+        className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${lit ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+        style={height}
+        disabled={!lit}
+        title={primaryTitle}
+        onClick={keep}
+      >
+        {creating ? 'Create field' : 'Update field'}
+      </button>
+      {!creating && onDelete && <DeleteField label={field.label} hasData={hasData} onDelete={onDelete} />}
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-3" onKeyDown={creating ? undefined : onKeyDown}>
@@ -3181,6 +3135,7 @@ function CustomFieldEditor({
             ))}
         </ConfigurationSection>
       )}
+      {buttonUnderFormula && actions}
       {permissions ? (
         <FieldPermissions
           field={shownField}
@@ -3195,46 +3150,7 @@ function CustomFieldEditor({
       ) : (
         <p className="text-sm text-fg-muted">Who can see and edit {shownField.label} is set on the Permissions page.</p>
       )}
-      {confirming ? (
-        <div className={`flex flex-col gap-2 rounded-md border p-3 ${destructive ? 'border-danger' : 'border-line-strong'}`} role="alert">
-          <p className="text-sm">{warning}</p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${destructive ? 'bg-danger hover:opacity-90' : 'bg-accent hover:bg-accent-hover'}`}
-              style={height}
-              autoFocus
-              title={destructive ? 'Make the change and clear the values that no longer fit' : 'Make the change; the values stay'}
-              onClick={commit}
-            >
-              {destructive ? 'Change and clear values' : 'Change it'}
-            </button>
-            <button
-              type="button"
-              className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
-              style={height}
-              title="Go back to editing without changing anything"
-              onClick={() => setConfirming(false)}
-            >
-              Go back
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-start gap-2">
-          <button
-            type="button"
-            className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${lit ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
-            style={height}
-            disabled={!lit}
-            title={primaryTitle}
-            onClick={keep}
-          >
-            {creating ? 'Create field' : 'Update field'}
-          </button>
-          {!creating && onDelete && <DeleteField label={field.label} hasData={hasData} onDelete={onDelete} />}
-        </div>
-      )}
+      {!buttonUnderFormula && actions}
     </div>
   );
 }
@@ -3469,7 +3385,6 @@ function FieldConfig({
   usage,
   noun = 'record',
   onPatch,
-  onFormula,
   onDelete,
   permissions,
   valuesInEditor = false,
@@ -3497,7 +3412,6 @@ function FieldConfig({
   usage?: (value: string) => number;
   noun?: string;
   onPatch: (change: Partial<DraftField>) => void;
-  onFormula?: (code: string, formula: Expr) => void;
   onDelete?: () => void;
   /** Per-permission access to this field. Absent: a note points to where it is set. */
   permissions?: Omit<Parameters<typeof FieldPermissions>[0], 'field'>;
@@ -3597,10 +3511,7 @@ function FieldConfig({
           fields={fields}
           selfCode={field.api_name}
           canManage={canManage}
-          onSave={(formula) => {
-            onPatch({ formula });
-            onFormula?.(field.api_name, formula);
-          }}
+          onSave={(formula) => onPatch({ formula })}
         />
       )}
       {ownerTable === 'Task' && field.api_name === 'status' && (
@@ -3649,18 +3560,30 @@ function FieldConfig({
       )}
       {field.type === 'query' && ownerTable && queryDraft && onQueryDraft && (
         canManage ? (
-          <QuerySetup
-            ownerTable={ownerTable}
-            projectId={projectId}
-            ownerFields={fields}
-            draft={queryDraft}
-            onChange={(draft) => {
-              onQueryDraft(draft);
-              if (!queryDraftReady(draft, projectId)) return;
-              const built = queryFromDraft(draft);
-              onPatch({ query: { ...field.query, ...built } });
-            }}
-          />
+          <>
+            <QuerySetup ownerTable={ownerTable} projectId={projectId} ownerFields={fields} draft={queryDraft} onChange={onQueryDraft} />
+            {(() => {
+              const base = field.query ? draftFromQuery(field.query) : emptyQueryDraft();
+              const changed = JSON.stringify(queryDraft) !== JSON.stringify(base);
+              const ready = queryDraftReady(queryDraft, projectId);
+              const hint = queryDraftHint(queryDraft, projectId);
+              return (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${changed && ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+                    style={height}
+                    disabled={!changed || !ready}
+                    title={!changed ? 'The query has no changes to save.' : ready ? 'Save this query' : (hint ?? 'Finish the query first.')}
+                    onClick={() => onPatch({ query: { ...field.query, ...queryFromDraft(queryDraft) } })}
+                  >
+                    Update query
+                  </button>
+                  {changed && !ready && hint ? <span className="text-xs text-fg-subtle">{hint}</span> : null}
+                </div>
+              );
+            })()}
+          </>
         ) : (
           <p className="text-sm text-fg-muted">Changing what a query field reads needs permission to manage the schema.</p>
         )
@@ -3949,7 +3872,7 @@ function FieldPermissions({
   roles: RoleDraft[];
   onChange: (next: RoleDraft) => void;
   disabledReason?: string;
-  /** When the settings are saved. Absent: with the dialog. */
+  /** When the settings are saved. Absent: right away. */
   savedWhen?: string;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
@@ -3969,7 +3892,7 @@ function FieldPermissions({
       <h4 className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Permissions</h4>
       <p className="text-xs text-fg-subtle">
         Who can see and change {fieldName} on {tableLabel}, for each project permission. Add a condition to limit a
-        permission to records that meet a rule. Saved {savedWhen ?? 'with this dialog'}; the same settings as the Permissions
+        permission to records that meet a rule. Saved {savedWhen ?? 'right away'}; the same settings as the Permissions
         page.
       </p>
       <div className="overflow-hidden rounded-md border border-line" role="table" aria-label={`${fieldName} access by permission`}>

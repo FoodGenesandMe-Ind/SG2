@@ -5,7 +5,9 @@ import { PALETTE_KINDS, harmonyColors, themeFromPalette, type PaletteKind } from
 import {
   createCustomTheme,
   createCustomThemeFromColors,
+  restoreThemes,
   sessionTheme,
+  snapshotThemes,
   themeColors,
   themeCopyName,
   themeFamilyId,
@@ -31,7 +33,16 @@ function themeColorList(colors: ThemeColors): string[] {
 }
 
 /** Name the theme, then start from an existing theme or a palette. Creates dark and light. */
-export function CustomThemeDialog({ currentMode, onClose }: { currentMode: ThemeMode; onClose: () => void }) {
+export function CustomThemeDialog({
+  currentMode,
+  onClose,
+  onAction,
+}: {
+  currentMode: ThemeMode;
+  onClose: () => void;
+  /** Offer undo after the theme is created. */
+  onAction?: (label: string, undo: () => void) => void;
+}) {
   const custom = useCustomThemes();
   const nameRef = useRef<HTMLInputElement>(null);
   const [startId, setStartId] = useState('');
@@ -69,12 +80,15 @@ export function CustomThemeDialog({ currentMode, onClose }: { currentMode: Theme
 
   const create = () => {
     if (blocked) return;
-    if (palette) {
-      const base = showingTheme(currentMode);
-      createCustomThemeFromColors(name, themeFromPalette('dark', palette, seed), themeFromPalette('light', palette, seed), base.id);
-    } else {
-      createCustomTheme(startId, name);
-    }
+    const before = snapshotThemes();
+    const made = palette
+      ? (() => {
+          const base = showingTheme(currentMode);
+          return createCustomThemeFromColors(name, themeFromPalette('dark', palette, seed), themeFromPalette('light', palette, seed), base.id);
+        })()
+      : createCustomTheme(startId, name);
+    if (!made) return;
+    onAction?.(`undo: create on ${made.name}`, () => restoreThemes(before));
     onClose();
   };
 

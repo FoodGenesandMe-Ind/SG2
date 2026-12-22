@@ -53,7 +53,7 @@ export function StatusOptions({
   pool = statusValues,
   term = STATUS_TERM,
   onCreateValue,
-  appliedWhen = 'when you save',
+  appliedWhen = 'right away',
   look: lookProp,
   minValues = 1,
   onEditValue,
@@ -73,7 +73,7 @@ export function StatusOptions({
   term?: ValueTerm;
   /** A new value someone made here, with the field's values after it. Absent: it joins the pool. */
   onCreateValue?: (value: ListValue, values: string[]) => void;
-  /** When pending moves happen: "when you save", "when you update the field". */
+  /** When pending moves happen: "right away", "when you update the field". */
   appliedWhen?: string;
   /** Absent: status for Status, names for a List. */
   look?: ValueLook;
@@ -288,7 +288,7 @@ export function StatusOptions({
       )}
       <button
         type="button"
-        className={`flex items-center gap-1.5 self-start rounded-md border px-2 text-sm ${creating ? 'border-accent bg-accent-subtle' : 'border-line-strong hover:bg-row-hover'} disabled:opacity-40`}
+        className={`flex items-center gap-1.5 self-start whitespace-nowrap rounded-md border px-2 text-sm ${creating ? 'border-accent bg-accent-subtle' : 'border-line-strong hover:bg-row-hover'} disabled:opacity-40`}
         style={height}
         aria-expanded={creating}
         onClick={() => setCreating((open) => !open)}
@@ -553,7 +553,7 @@ export function StatusShowList({
       </FlipList>
       <button
         type="button"
-        className={`flex items-center gap-1.5 self-start rounded-md border px-2 text-sm ${creating ? 'border-accent bg-accent-subtle' : 'border-line-strong hover:bg-row-hover'} disabled:opacity-40`}
+        className={`flex items-center gap-1.5 self-start whitespace-nowrap rounded-md border px-2 text-sm ${creating ? 'border-accent bg-accent-subtle' : 'border-line-strong hover:bg-row-hover'} disabled:opacity-40`}
         style={height}
         aria-expanded={creating}
         disabled={!canManage}

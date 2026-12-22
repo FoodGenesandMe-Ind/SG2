@@ -1,14 +1,16 @@
 import { tables } from '@sgp/mock-data';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CustomThemeDialog } from './CustomThemeDialog';
 import { Icon } from './Icon';
 import {
+  projectsMayCustomizeDetailPages,
+  projectsMayCustomizeStatuses,
   setProjectsMayCustomizeDetailPages,
   setProjectsMayCustomizeStatuses,
   useProjectsMayCustomizeDetailPages,
   useProjectsMayCustomizeStatuses,
 } from './companySettingsStore';
-import { setTableInGlobalSearch, useExcludedSearchTables } from './globalSearchStore';
+import { getExcludedSearchTables, setTableInGlobalSearch, useExcludedSearchTables } from './globalSearchStore';
 import { blankName, nameTaken } from './nameRules';
 import { ThumbSizeSlider } from './PageControls';
 import { StatusColorPicker } from './StatusColorPicker';
@@ -20,11 +22,13 @@ import {
   presetIsOriginal,
   renameTheme,
   restoreThemeFamily,
+  restoreThemes,
   revertThemeFamily,
   revertThemeOriginal,
   saveThemeFamily,
   selectTheme,
   setThemeColor,
+  snapshotThemes,
   themeColors,
   themeFamilyDirty,
   themeName,
@@ -417,8 +421,8 @@ export function SettingsPage({
   canChange = true,
   currentMode = 'dark',
   onThemeSaved,
+  onAction,
   database,
-  databaseLeaveRef,
 }: {
   tableLabels?: Record<string, string>;
   /** Off when the viewer can open Settings but cannot change Company settings. */
@@ -427,10 +431,10 @@ export function SettingsPage({
   currentMode?: ThemeMode;
   /** After a custom theme is saved, offer the normal undo. */
   onThemeSaved?: (name: string, undo: () => void) => void;
+  /** Offer undo after a setting changes. */
+  onAction?: (label: string, undo: () => void) => void;
   /** Page > Configure > Database, with every table and no Query. */
   database?: ReactNode;
-  /** Leave guard from Settings > Database: asks before leaving with unsaved changes. */
-  databaseLeaveRef?: MutableRefObject<((then: () => void) => void) | null>;
 }) {
   const excluded = useExcludedSearchTables();
   const allowStatuses = useProjectsMayCustomizeStatuses();
@@ -450,10 +454,7 @@ export function SettingsPage({
     .map((table) => ({ api_name: table.api_name, label: tableLabels?.[table.api_name] ?? table.label }))
     .sort((a, b) => a.label.localeCompare(b.label) || a.api_name.localeCompare(b.api_name));
   const selectTab = (next: 'search' | 'projects' | 'themes' | 'database') => {
-    if (next === tab) return;
-    const go = () => setTab(next);
-    if (tab === 'database') (databaseLeaveRef?.current ?? ((then) => then()))(go);
-    else go();
+    if (next !== tab) setTab(next);
   };
 
   return (
@@ -556,9 +557,13 @@ export function SettingsPage({
                       return;
                     }
                     const changed = nameDraft.trim() !== theme.name;
+                    const before = snapshotThemes();
                     if (!renameTheme(theme.id, nameDraft)) return;
                     setNamingId(null);
-                    if (changed) setFlash((all) => ({ ...all, [theme.id]: (all[theme.id] ?? 0) + 1 }));
+                    if (changed) {
+                      setFlash((all) => ({ ...all, [theme.id]: (all[theme.id] ?? 0) + 1 }));
+                      onAction?.(`undo: rename on ${theme.name}`, () => restoreThemes(before));
+                    }
                   };
                   return (
                     <li key={theme.id} className="relative">
@@ -595,8 +600,10 @@ export function SettingsPage({
                             title={title}
                             onChange={() => {
                               if (selected) return;
+                              const before = snapshotThemes();
                               selectTheme(theme.id, currentMode);
                               setFlash((all) => ({ ...all, [theme.id]: (all[theme.id] ?? 0) + 1 }));
+                              onAction?.(`undo: theme on ${theme.name}`, () => restoreThemes(before));
                             }}
                           />
                           {naming ? (
@@ -656,6 +663,7 @@ export function SettingsPage({
                                   : `Delete ${theme.name}.`)
                             }
                             onClick={() => {
+                              const before = snapshotThemes();
                               if (!deleteCustomTheme(theme.id)) return;
                               if (picker?.themeId === darkId || picker?.themeId === lightId) setPicker(null);
                               if (namingId === theme.id) setNamingId(null);
@@ -664,6 +672,7 @@ export function SettingsPage({
                                 delete next[theme.id];
                                 return next;
                               });
+                              onAction?.(`undo: delete on ${theme.name}`, () => restoreThemes(before));
                             }}
                           >
                             Delete
@@ -683,10 +692,12 @@ export function SettingsPage({
                                     : `Put ${theme.name} back to its original name and colors.`)
                               }
                               onClick={() => {
+                                const before = snapshotThemes();
                                 revertThemeOriginal(theme.id);
                                 setPicker(null);
                                 setNamingId(null);
                                 setFlash((all) => ({ ...all, [theme.id]: (all[theme.id] ?? 0) + 1 }));
+                                onAction?.(`undo: revert on ${theme.name}`, () => restoreThemes(before));
                               }}
                             >
                               Revert to original
@@ -702,8 +713,10 @@ export function SettingsPage({
                                 ?? (dirty ? `Put ${theme.name} back to the colors last saved.` : `${theme.name} matches the colors last saved.`)
                             }
                             onClick={() => {
+                              const before = snapshotThemes();
                               revertThemeFamily(theme.id);
                               setPicker(null);
+                              onAction?.(`undo: revert on ${theme.name}`, () => restoreThemes(before));
                             }}
                           >
                             Revert to Saved
@@ -818,8 +831,14 @@ export function SettingsPage({
                           onChange={(event) => {
                             const next = event.target.checked;
                             if (next === item.on) return;
+                            const beforeStatuses = projectsMayCustomizeStatuses();
+                            const beforeDetails = projectsMayCustomizeDetailPages();
                             item.set(next);
                             setFlash((all) => ({ ...all, [item.id]: (all[item.id] ?? 0) + 1 }));
+                            onAction?.(`undo: ${item.label}`, () => {
+                              setProjectsMayCustomizeStatuses(beforeStatuses);
+                              setProjectsMayCustomizeDetailPages(beforeDetails);
+                            });
                           }}
                         />
                         <span>{item.label}</span>
@@ -860,8 +879,12 @@ export function SettingsPage({
                         onChange={(event) => {
                           const next = event.target.checked;
                           if (next === included) return;
+                          const before = new Set(getExcludedSearchTables());
                           setTableInGlobalSearch(table.api_name, next);
                           setFlash((all) => ({ ...all, [table.api_name]: (all[table.api_name] ?? 0) + 1 }));
+                          onAction?.(`undo: search on ${table.label}`, () => {
+                            for (const item of tables) setTableInGlobalSearch(item.api_name, !before.has(item.api_name));
+                          });
                         }}
                       />
                       <span>{table.label}</span>
@@ -874,7 +897,13 @@ export function SettingsPage({
         </div>
         )}
       </div>
-      {customOpen ? <CustomThemeDialog currentMode={sessionTheme?.mode ?? currentMode} onClose={() => setCustomOpen(false)} /> : null}
+      {customOpen ? (
+        <CustomThemeDialog
+          currentMode={sessionTheme?.mode ?? currentMode}
+          onClose={() => setCustomOpen(false)}
+          onAction={onAction}
+        />
+      ) : null}
     </div>
   );
 }

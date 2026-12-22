@@ -42,7 +42,16 @@ import { AccessRow, MATRIX_COLS, MatrixLockHeader } from './accessMatrix';
 import { isProjectArchived } from './archiveStore';
 import { useProjectsMayCustomizeStatuses } from './companySettingsStore';
 import { tableIcon } from './records';
-import { useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
+import {
+  restoreRoleStores,
+  snapshotRoleStores,
+  useCompanyAssignments,
+  useCompanyRoles,
+  useMemberships,
+  useProjectRoles,
+  useSessionProjects,
+  type RoleStoresSnapshot,
+} from './roleStore';
 
 function isApiUser(personId: string) {
   return people.find((person) => person.id === personId)?.person_type === 'api_user';
@@ -1630,12 +1639,41 @@ function UsersTab({
 }
 
 /** Permissions admin: Project permissions, Company permissions, and People. */
-export function RoleEditor({ fill = false, pageCrumbs, tabMenu }: { fill?: boolean; pageCrumbs?: Breadcrumb[]; tabMenu?: Omit<import('./RecordPage').DetailTabMenu, 'name' | 'projectId'> }) {
+export function RoleEditor({
+  fill = false,
+  pageCrumbs,
+  tabMenu,
+  onAction,
+}: {
+  fill?: boolean;
+  pageCrumbs?: Breadcrumb[];
+  tabMenu?: Omit<import('./RecordPage').DetailTabMenu, 'name' | 'projectId'>;
+  /** Offer undo after a permission change. */
+  onAction?: (label: string, undo: () => void) => void;
+}) {
   const [tab, setTab] = useState<TopTab>('project');
-  const [projectRoles, setProjectRoles] = useProjectRoles();
-  const [companyRoles, setCompanyRoles] = useCompanyRoles();
-  const [memberships, setMemberships] = useMemberships();
-  const [companyAssignments, setCompanyAssignments] = useCompanyAssignments();
+  const [projectRoles, setProjectRolesBase] = useProjectRoles();
+  const [companyRoles, setCompanyRolesBase] = useCompanyRoles();
+  const [memberships, setMembershipsBase] = useMemberships();
+  const [companyAssignments, setCompanyAssignmentsBase] = useCompanyAssignments();
+  // One user action can write several stores in the same tick; coalesce them into a single undo.
+  const undoBatch = useRef<RoleStoresSnapshot | null>(null);
+  const wrapStoreSetter =
+    <T,>(set: (next: T | ((prev: T) => T)) => void) =>
+    (next: T | ((prev: T) => T)) => {
+      if (!onAction) return set(next);
+      undoBatch.current ??= snapshotRoleStores();
+      set(next);
+      queueMicrotask(() => {
+        const before = undoBatch.current;
+        undoBatch.current = null;
+        if (before) onAction('undo: permissions change', () => restoreRoleStores(before));
+      });
+    };
+  const setProjectRoles = wrapStoreSetter(setProjectRolesBase);
+  const setCompanyRoles = wrapStoreSetter(setCompanyRolesBase);
+  const setMemberships = wrapStoreSetter(setMembershipsBase);
+  const setCompanyAssignments = wrapStoreSetter(setCompanyAssignmentsBase);
   const [viewing, setViewing] = useState<PersonViewContext | null>(null);
   const [resumeRoleId, setResumeRoleId] = useState<string | undefined>();
 
