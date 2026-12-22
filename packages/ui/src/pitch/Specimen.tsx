@@ -560,7 +560,7 @@ export function Specimen({
   };
   const offerUndo = (label: string, run: () => void) => setUndo({ label, run });
   /** Everything a Database or Configure save writes, so one undo restores the lot. */
-  const undoableSave = (label: string, run: () => void) => {
+  const undoableSave = (context: string, run: () => void, describe?: string) => {
     const before = structuredClone({
       fieldPatchesBy,
       customFieldsBy,
@@ -573,7 +573,7 @@ export function Specimen({
       tableLabels,
     });
     run();
-    offerUndo(label, () => {
+    offerUndo(describe ? `undo: ${describe} on ${context}` : `undo: save on ${context}`, () => {
       setFieldPatchesBy(before.fieldPatchesBy);
       setCustomFieldsBy(before.customFieldsBy);
       setRemovedFieldsBy(before.removedFieldsBy);
@@ -586,10 +586,10 @@ export function Specimen({
     });
   };
   /** Field permissions share the Permissions page's store, so they undo on their own. */
-  const undoableRoles = (roles: RoleDraft[]) => {
+  const undoableRoles = (roles: RoleDraft[], describe?: string) => {
     const before = structuredClone(getProjectRoles());
     setProjectRoles(roles);
-    offerUndo('undo: permissions change', () => setProjectRoles(before));
+    offerUndo(describe ? `undo: ${describe}` : 'undo: permissions change', () => setProjectRoles(before));
   };
   const noteRecordEdit = (code: string, id: string) => {
     if (!editBatch.current || editBatch.current.table !== code) {
@@ -1606,8 +1606,8 @@ export function Specimen({
                                 }
                                 onSelect={setSettingsTable}
                                 onRolesChange={undoableRoles}
-                                onTableLabel={(code, label) => undoableSave(`undo: rename on ${tableLabel(code)}`, () => setTableLabels((all) => ({ ...all, [code]: label })))}
-                                onSave={(code, fields) => undoableSave(`undo: save on ${tableLabel(code)}`, () => {
+                                onTableLabel={(code, label) => undoableSave(tableLabel(code), () => setTableLabels((all) => ({ ...all, [code]: label })), 'renamed the table')}
+                                onSave={(code, fields, describe) => undoableSave(tableLabel(code), () => {
                                   const config = resolveTableConfig(code, null);
                                   const custom = customFieldsBy[code] ?? [];
                                   const dropped = [
@@ -1661,7 +1661,7 @@ export function Specimen({
                                     [code]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
                                   }));
                                   setRemovedFieldsBy((all) => ({ ...all, [code]: dropped.filter((item) => (config?.fields ?? []).some((field) => field.api_name === item)) }));
-                                })}
+                                }, describe)}
                               />
                             }
                           />
@@ -2008,7 +2008,7 @@ export function Specimen({
           takenPageNames={namesInSpace(currentSpace, pageId)}
           pageSpace={currentSpace === 'company' ? 'company' : 'project'}
           takenTableNames={tables.filter((item) => item.api_name !== (draft.queryTable ?? current?.query.table)).map((item) => tableLabels[item.api_name] ?? item.label)}
-          onSaveTaskFields={(fields) => undoableSave(`undo: save on ${tableLabel('Task')}`, () => {
+          onSaveTaskFields={(fields, describe) => undoableSave(tableLabel('Task'), () => {
             setFieldPatchesBy((all) => ({
               ...all,
               [scoped('Task')]: {
@@ -2041,7 +2041,7 @@ export function Specimen({
               ...all,
               [scoped('Task')]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
             }));
-          })}
+          }, describe)}
           onRolesChange={undoableRoles}
           projectId={projectId}
           pageProjectId={statusProjectId}
@@ -2053,7 +2053,7 @@ export function Specimen({
             taskList: ganttTasks,
             zoom: draft.zoom,
           }}
-          onSave={(shown, fields, views) => undoableSave(`undo: save on ${current.name}`, () => {
+          onSave={(shown, fields, views, describe) => undoableSave(`${current.name} page`, () => {
             const dropped = [
               ...model.fields.filter((field) => !field.system && !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
               ...customFields.filter((field) => !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
@@ -2161,7 +2161,7 @@ export function Specimen({
               [scoped(table)]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
             }));
             setRemovedFieldsBy((all) => ({ ...all, [table]: dropped.filter((code) => model.fields.some((field) => field.api_name === code)) }));
-          })}
+          }, describe)}
           onClose={() => {
             setFieldsOpen(false);
             setFieldsStart(undefined);
@@ -2272,8 +2272,8 @@ function SettingsDatabase({
   recordsOf: (code: string) => AnyRecord[];
   onSelect: (table: string) => void;
   onTableLabel: (table: string, label: string) => void;
-  onSave: (table: string, fields: DraftField[]) => void;
-  onRolesChange?: (roles: RoleDraft[]) => void;
+  onSave: (table: string, fields: DraftField[], describe?: string) => void;
+  onRolesChange?: (roles: RoleDraft[], describe?: string) => void;
 }) {
   const label = tableLabels[table] ?? tables.find((item) => item.api_name === table)?.label ?? table;
   const shown = fields.filter((field) => !field.hidden && field.api_name !== 'locked').map((field) => field.api_name);
@@ -2339,9 +2339,9 @@ function SettingsDatabase({
       schemaTables={schemaTables}
       onSchemaTable={onSelect}
       onRolesChange={onRolesChange}
-      onSave={(_shown, next, views) => {
-        if (views?.queryTableLabel) onTableLabel(table, views.queryTableLabel);
-        onSave(table, next);
+      onSave={(_shown, next, views, describe) => {
+        if (views?.queryTableLabel && views.queryTableLabel !== label) onTableLabel(table, views.queryTableLabel);
+        onSave(table, next, views?.queryTableLabel && views.queryTableLabel !== label ? 'renamed the table' : describe);
       }}
       onClose={() => undefined}
     />

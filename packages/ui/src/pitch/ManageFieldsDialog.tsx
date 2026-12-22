@@ -22,7 +22,7 @@ import { RulesBoard } from './FieldFormats';
 import { CompactGroupSort, type GroupField } from './GroupDialog';
 import { ConfigureViewPreview, type ConfigurePreview } from './ConfigureViewPreview';
 import { isProjectScopedPage, QueryBuilder } from './QueryBuilder';
-import { VIEW_ICON } from './tablePage';
+import { VIEW_ICON, VIEW_LABEL } from './tablePage';
 import { tableKind } from './tableKind';
 import { isShotView, withViewDisplay } from './viewDisplay';
 import { FieldViewDisplayOptions, type DisplayDefaults, type DisplayDraft } from './DisplayOptions';
@@ -297,12 +297,13 @@ export function ManageFieldsDialog({
   /**
    * Saves without closing, so several changes can be made and saved in turn.
    * Fields can carry `statusReplacements`: records on a hidden status move to the named one.
+   * `describe` is a short phrase for the undo notice, like "disabled Cards view".
    */
-  onSave: (shown: string[], fields: DraftField[], viewFields?: ViewFields) => void;
+  onSave: (shown: string[], fields: DraftField[], viewFields?: ViewFields, describe?: string) => void;
   /** Saves Task field schema edits from Data when Gantt is on (Shot | Task selector). */
-  onSaveTaskFields?: (fields: DraftField[]) => void;
+  onSaveTaskFields?: (fields: DraftField[], describe?: string) => void;
   /** Role edits commit at once; without this they go straight to the shared role store. */
-  onRolesChange?: (roles: RoleDraft[]) => void;
+  onRolesChange?: (roles: RoleDraft[], describe?: string) => void;
   onClose: () => void;
   /** Fill the parent instead of opening as a dialog. */
   embedded?: boolean;
@@ -454,35 +455,96 @@ export function ManageFieldsDialog({
   }, [fieldsSync, shownSync, viewsSync, taskSync, sharedRoles, tableLabel]);
   /** Transient edit instructions that ride on a field until its change commits; they are not stored. */
   const stripTransient = ({ statusReplacements: _moved, valuesReset: _reset, ...field }: DraftField) => field;
-  /**
-   * Every change in this dialog saves at once through the same callbacks the footer Save used.
-   * Only a field form's own unsaved typing stays pending, so leaving it can still ask about it.
-   */
-  const commit = (next?: {
+  type CommitNext = {
     fields?: DraftField[];
     shown?: string[];
     views?: ViewFields;
     taskFields?: DraftField[];
     roles?: RoleDraft[];
     pageName?: string;
-  }) => {
+  };
+  const fieldCodeLabel = (code: string, list: DraftField[]) => list.find((item) => item.api_name === code)?.label ?? code;
+  /** One short phrase for the undo notice, built by diffing what this commit changes. */
+  const commitNote = (next: CommitNext): string | undefined => {
+    const parts: string[] = [];
+    if (next.pageName !== undefined && next.pageName !== pageName) parts.push('renamed the page');
+    if (next.shown !== undefined) {
+      const fieldList = next.fields ?? draftFields;
+      const hid = visible.filter((code) => !next.shown!.includes(code));
+      const showed = next.shown.filter((code) => !visible.includes(code));
+      if (hid.length === 1 && !showed.length) parts.push(`hid column "${fieldCodeLabel(hid[0], fieldList)}"`);
+      else if (showed.length === 1 && !hid.length) parts.push(`showed column "${fieldCodeLabel(showed[0], fieldList)}"`);
+      else if (!hid.length && !showed.length && JSON.stringify(visible) !== JSON.stringify(next.shown)) parts.push('reordered columns');
+      else if (hid.length || showed.length) parts.push('changed visible columns');
+    }
+    if (next.views !== undefined && views) {
+      const before = views;
+      const after = next.views;
+      for (const view of before.enabledViews.filter((item) => !after.enabledViews.includes(item))) {
+        parts.push(`disabled ${VIEW_LABEL[view]} view`);
+      }
+      for (const view of after.enabledViews.filter((item) => !before.enabledViews.includes(item))) {
+        parts.push(`enabled ${VIEW_LABEL[view]} view`);
+      }
+      const changed = (...keys: (keyof ViewFields)[]) => keys.some((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+      if (changed('queryTable', 'queryTableLabel', 'queryGroupMatch', 'queryFilterGroups')) parts.push('updated the query');
+      if (changed('formats', 'projectFormats')) parts.push('changed conditional formats');
+      if (changed('taskGrouping', 'ganttSort')) parts.push('changed gantt grouping');
+      if (changed('ganttShown')) parts.push('changed gantt columns');
+      if (changed('viewDisplay')) parts.push('changed view display');
+      if (changed('cardHeader', 'cardBody', 'thumbInside', 'thumbBelow', 'kanbanHeader', 'kanbanBody', 'wrap')) {
+        parts.push('changed field placement');
+      }
+      if (changed('cardThumb', 'kanbanThumb', 'cardThumbPlace', 'kanbanThumbPlace', 'cardColumns', 'thumbSize', 'kanbanColumns')) {
+        parts.push('changed view options');
+      }
+    }
+    const fieldsNote = (before: DraftField[], after: DraftField[] | undefined, word: string) => {
+      if (!after) return;
+      const added = after.filter((field) => !before.some((item) => item.api_name === field.api_name));
+      const removed = before.filter((item) => !after.some((field) => field.api_name === item.api_name));
+      const edited = after.filter((field) => {
+        const old = before.find((item) => item.api_name === field.api_name);
+        return !!old && JSON.stringify(stripTransient(old)) !== JSON.stringify(stripTransient(field));
+      });
+      for (const field of added.slice(0, 2)) parts.push(`added ${word} "${field.label}"`);
+      if (added.length > 2) parts.push(`added ${added.length} ${word}s`);
+      for (const field of removed.slice(0, 2)) parts.push(`deleted ${word} "${field.label}"`);
+      if (removed.length > 2) parts.push(`deleted ${removed.length} ${word}s`);
+      for (const field of edited.slice(0, 2)) parts.push(`updated ${word} "${field.label}"`);
+      if (edited.length > 2) parts.push(`updated ${edited.length} ${word}s`);
+    };
+    fieldsNote(draftFields, next.fields, 'field');
+    fieldsNote(draftTaskFields, next.taskFields, 'Task field');
+    if (next.roles !== undefined && JSON.stringify(next.roles) !== JSON.stringify(sharedRoles)) parts.push('changed field permissions');
+    return parts.length ? parts.join(', ') : undefined;
+  };
+  /**
+   * Every change in this dialog saves at once through the same callbacks the footer Save used.
+   * Only a field form's own unsaved typing stays pending, so leaving it can still ask about it.
+   */
+  const commit = (next?: CommitNext) => {
+    const note = next ? commitNote(next) : undefined;
     const pageNameNow = next?.pageName ?? pageName;
     const baseViews = next?.views !== undefined ? next.views : views;
     const outViews = baseViews ? { ...baseViews, pageName: pageNameNow } : baseViews;
     if (next?.fields !== undefined || next?.shown !== undefined || next?.views !== undefined || next?.pageName !== undefined) {
-      onSave(next?.shown ?? visible, next?.fields ?? draftFields, outViews);
+      onSave(next?.shown ?? visible, next?.fields ?? draftFields, outViews, note);
     }
     if (next?.fields !== undefined) setDraftFields(next.fields.map(stripTransient));
     if (next?.shown !== undefined) setVisible(next.shown);
     if (next?.views !== undefined || next?.pageName !== undefined) setViews(outViews);
     if (next?.taskFields !== undefined) {
       const stored = next.taskFields.map(stripTransient);
-      onSaveTaskFields?.(stored);
+      onSaveTaskFields?.(stored, note);
       setDraftTaskFields(stored);
     }
     if (next?.roles !== undefined) {
       setDraftRoles(next.roles);
-      if (JSON.stringify(next.roles) !== JSON.stringify(sharedRoles)) (onRolesChange ?? setSharedRoles)(next.roles);
+      if (JSON.stringify(next.roles) !== JSON.stringify(sharedRoles)) {
+        if (onRolesChange) onRolesChange(next.roles, note);
+        else setSharedRoles(next.roles);
+      }
     }
   };
   /** A field form with changes not yet updated; leaving it asks whether to keep them. */

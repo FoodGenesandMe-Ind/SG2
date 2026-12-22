@@ -42,4 +42,4 @@ Naming, terms, casing, and leftover word-choices live in [`Documents/rules_and_c
 
 ## Commit and Push after every App change
 
-- Right now Nephi is the only one working, so after each time the code is touched, go ahead a commit, then push to remote, do this like clockwork because Nephi forgets and there is no reason to let big uncommitted changes to build up. This will change in the future, but for now we want speed and not make Nephi ask for commit / pushes.
+- after each time the code is touched, go ahead and commit local changes, fetch the latest from remote, Sync this branch (merge), resolve any conflicts, then push to remote.
