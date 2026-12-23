@@ -731,16 +731,16 @@ function CreateStatus({
           </div>
         </>
       )}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <span className="text-xs text-fg-subtle">Preview</span>
         <PreviewValue status={preview} icons={look !== 'names'} />
-        <span className="ml-auto flex gap-2">
-          <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onCancel}>
+        <span className="ml-auto flex shrink-0 gap-2">
+          <button type="button" className="shrink-0 whitespace-nowrap rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onCancel}>
             Cancel
           </button>
           <button
             type="button"
-            className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
+            className={`shrink-0 whitespace-nowrap rounded-md px-3 text-sm font-medium text-fg-inverse ${ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
             style={height}
             disabled={!ready}
             title={blocked ?? (initial ? `Update ${initial.label} with these changes` : `Add ${label.trim()}`)}
