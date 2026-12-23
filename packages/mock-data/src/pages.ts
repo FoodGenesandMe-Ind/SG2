@@ -14,6 +14,7 @@ export const folders: Folder[] = [
   { id: 'f-lmp-production', name: 'Production', scope: { level: 'project', projectId: LMP } },
   { id: 'f-lmp-review', name: 'Review', scope: { level: 'project', projectId: LMP } },
   { id: 'f-lmp-budget', name: 'Budget', scope: { level: 'project', projectId: LMP } },
+  { id: 'f-lmp-wiki', name: 'Wiki', scope: { level: 'project', projectId: LMP } },
 ];
 
 /** Tables appear directly in the navigation; clients may file them into folders like pages. */
@@ -248,6 +249,32 @@ export const pages: Page[] = [
     },
     columnSettings: { status: { statusDisplay: 'long' } },
     ganttSettings: { startField: 'start_date', endField: 'due_date', zoom: 30 },
+  },
+  {
+    id: 'pg-lmp-wiki-home',
+    name: 'Wiki home',
+    type: 'dashboard',
+    ownerId: 'p01',
+    shared: true,
+    folderId: 'f-lmp-wiki',
+    rows: 1,
+    cols: 1,
+    widgets: [
+      {
+        id: 'w1',
+        kind: 'number',
+        title: 'Open issues',
+        query: {
+          table: 'Issue',
+          filters: [
+            { field: 'project', op: 'is', value: LMP },
+            { field: 'status', op: 'is', value: 'open' },
+          ],
+        },
+        row: 1,
+        col: 1,
+      },
+    ],
   },
   {
     id: 'pg-lmp-pending-review',
