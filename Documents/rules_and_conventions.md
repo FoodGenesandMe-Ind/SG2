@@ -145,6 +145,7 @@ None. N1–N25 are closed.
 | **API key**           | Credential for an API User.                           |
 | **Permission role**   | Named bundle of access.                               |
 | **Page**              | Left-nav destination.                                 |
+| **Wiki page**         | A saved page whose written content lives on the page. |
 | **View**              | Table, Cards, Thumbnails, Kanban, or Gantt.           |
 | **My Pages**          | The current person’s personal pages.                  |
 | **Recycle bin**       | Where deleted records wait to be restored or emptied. |
@@ -184,5 +185,6 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2026-12-17        | Catalog table `Permission` (label Permissions). One record is a Permission role. Issue name field is `name`. Event field is `record`. `started_from` stores a Template or Project id.                                                                                                                                                                      | Nephi |
 | 2026-12-17        | `TableDef.api_name` and `FieldDef.api_name` are the only catalog keys for table and field API names (values: PascalCase table, snake_case field). Note and Event name fields are `name`. Mock record keys snake_cased (`is_template`, `member_ids`, `read_by`, …). `StatusChange.by` (not `byId`). `ListValue.code` unchanged for status/list short codes. | Nephi |
 | 2026-12-21        | Event `When` is a date and time. Field type id is `datetime`; UI label is Date and time.                                                                                                                                                                                                                                                                   | Nephi |
+| 2026-12-23        | A **Wiki page** is a saved page whose written content lives on the page.                                                                                                                                                                                                                                                                                   | Nephi |
 
 When a new naming decision is made, add it here.

@@ -240,6 +240,19 @@ export const ReportingCharts: StoryObj = {
   ),
 };
 
+export const WikiPageStory: StoryObj = {
+  name: 'Wiki page',
+  tags: ['proposed'],
+  render: () => (
+    <StoryFrame
+      title="Studio neutral: wiki page"
+      intro="Open Projects, then The Last Lamplighter, then Wiki, then Wiki home. The page shows the written text saved on that page. Company Wiki stays in the company space, and its permission gate is unchanged."
+    >
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={720} initialPage="wiki" />
+    </StoryFrame>
+  ),
+};
+
 export const IssueDetailPage: StoryObj = {
   name: 'Issue detail page (threaded)',
   render: () => (

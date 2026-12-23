@@ -253,28 +253,13 @@ export const pages: Page[] = [
   {
     id: 'pg-lmp-wiki-home',
     name: 'Wiki home',
-    type: 'dashboard',
+    type: 'wiki',
     ownerId: 'p01',
     shared: true,
     folderId: 'f-lmp-wiki',
-    rows: 1,
-    cols: 1,
-    widgets: [
-      {
-        id: 'w1',
-        kind: 'number',
-        title: 'Open issues',
-        query: {
-          table: 'Issue',
-          filters: [
-            { field: 'project', op: 'is', value: LMP },
-            { field: 'status', op: 'is', value: 'open' },
-          ],
-        },
-        row: 1,
-        col: 1,
-      },
-    ],
+    scope: { level: 'project', projectId: LMP },
+    content:
+      'The Last Lamplighter\n\nIn a city switching to electric light, an old lamplighter and the moth who follows his flame make one final round.\n\nEzra is the city’s last lamplighter, forty-two years on the same route. Pip is a moth who meets him at the first lamp every evening. Mayor Voss wants a city that never goes dark.\n\nGas light is amber and soft-edged. Electric light is cool, hard, and white.',
   },
   {
     id: 'pg-lmp-pending-review',

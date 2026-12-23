@@ -21,6 +21,7 @@ import {
   type TablePage,
   type TableView,
   type ViewDisplay,
+  type WikiPage as WikiPageDef,
 } from '@sgp/mock-data';
 import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { recordMatchesFilterGroups } from './filterMatch';
@@ -50,6 +51,7 @@ import { PageMenu } from './PageMenu';
 import { completeLayout, layoutChanges, layoutFromPage, pageWithLayout, type PageLayout } from './pageLayout';
 import { KanbanFieldSelect } from './RecordPage';
 import { DashboardPage } from './Dashboard';
+import { WikiPage } from './WikiPage';
 import { IssueDetail } from './IssueDetail';
 import { TableGrid } from './TableGrid';
 import { kanbanFields, CardsView, KanbanView, ThumbsView } from './RecordViews';
@@ -110,7 +112,7 @@ const NAV_WIDTH_KEY = 'sgp.navWidth';
 
 const PROJECT_ID = 'prj01';
 
-export type SpecimenPage = 'shots' | 'tasks' | 'dashboard' | 'projects' | 'home' | 'permissions';
+export type SpecimenPage = 'shots' | 'tasks' | 'dashboard' | 'wiki' | 'projects' | 'home' | 'permissions';
 
 /** A link value after its field's tables changed: only ids still found in those tables stay. */
 function fitLinks(value: unknown, field: EffectiveField) {
@@ -371,6 +373,8 @@ export function Specimen({
       ? TASKS_PAGE_ID
       : initialPage === 'dashboard'
         ? DASHBOARD_PAGE_ID
+        : initialPage === 'wiki'
+          ? 'pg-lmp-wiki-home'
         : initialPage === 'projects'
           ? 'pg-projects'
           : initialPage === 'home'
@@ -513,6 +517,10 @@ export function Specimen({
   const dashboardPage = (id: string) => {
     const page = pages.find((item) => item.id === id);
     return page?.type === 'dashboard' ? page : undefined;
+  };
+  const wikiPage = (id: string): WikiPageDef | undefined => {
+    const page = pages.find((item) => item.id === id);
+    return page?.type === 'wiki' ? page : undefined;
   };
   const namedPage = (id: string) => {
     const base = tablePage(id);
@@ -715,7 +723,7 @@ export function Specimen({
   };
   const model = withGrouping(withSort(pageBase, pageSort, sortFields), draft.grouping);
   const filtersAreActive = quickFilterActive(quickFilter);
-  const page: 'table' | 'dashboard' = current ? 'table' : 'dashboard';
+  const page: 'table' | 'dashboard' | 'wiki' = current ? 'table' : wikiPage(pageId) ? 'wiki' : 'dashboard';
   const statusDisplay = draft.statusDisplay;
   const setStatusDisplay = (value: StatusDisplay) => update(() => ({ statusDisplay: value }));
   const setView = (view: TableView) => update(() => ({ view }));
@@ -930,6 +938,13 @@ export function Specimen({
       const folder = !dash.shared ? 'My Pages' : folders.find((folder) => folder.id === dash.folderId)?.name;
       return { project, folder: folder && folder !== project ? folder : undefined, name: pageNames[dash.id] ?? dash.name };
     }
+    const wiki = wikiPage(pageId);
+    if (wiki) {
+      const scope = resolvePageScope(wiki);
+      const project = scope.level === 'project' ? String(recordById('Project', scope.projectId)?.name ?? scope.projectId) : company.name;
+      const folder = !wiki.shared ? 'My Pages' : folders.find((folder) => folder.id === wiki.folderId)?.name;
+      return { project, folder: folder && folder !== project ? folder : undefined, name: pageNames[wiki.id] ?? wiki.name };
+    }
     const folder = current ? folderLabel(current) : undefined;
     return {
       project: projectName,
@@ -1065,7 +1080,7 @@ export function Specimen({
 
   const activePageId = detail?.kind === 'issue' ? 'pg-issues' : pageId;
   const openPage = (id: string) => {
-    if (id !== HOME_PAGE_ID && id !== PERMISSIONS_PAGE_ID && id !== RECYCLE_BIN_PAGE_ID && id !== SETTINGS_PAGE_ID && !dashboardPage(id) && !tablePage(id)) return;
+    if (id !== HOME_PAGE_ID && id !== PERMISSIONS_PAGE_ID && id !== RECYCLE_BIN_PAGE_ID && id !== SETTINGS_PAGE_ID && !dashboardPage(id) && !wikiPage(id) && !tablePage(id)) return;
     const go = () => {
       setPageId(id);
       setQuickFilter(emptyQuickFilter());
@@ -1669,7 +1684,9 @@ export function Specimen({
                       )
                     : page === 'table'
                       ? pageContent()
-                      : <DashboardPage page={dashboardPage(pageId)} />}
+                      : page === 'wiki'
+                        ? <WikiPage page={wikiPage(pageId)!} />
+                        : <DashboardPage page={dashboardPage(pageId)} />}
             </div>
           </RecordNavContext.Provider>
           {page === 'table' && pageId !== HOME_PAGE_ID && !detail && (

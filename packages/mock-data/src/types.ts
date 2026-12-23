@@ -873,7 +873,14 @@ export interface DashboardPage extends PageBase {
   widgets: Widget[];
 }
 
-export type Page = TablePage | DashboardPage;
+/** A saved page whose written content lives on the page itself. */
+export interface WikiPage extends PageBase {
+  type: 'wiki';
+  scope: PageScope;
+  content: string;
+}
+
+export type Page = TablePage | DashboardPage | WikiPage;
 
 export interface Folder {
   id: string;

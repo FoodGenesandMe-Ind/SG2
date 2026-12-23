@@ -1,4 +1,4 @@
-import { buildNavTree, pages as savedPages, type EffectiveTable, type NavLevel, type Page } from '@sgp/mock-data';
+import { buildNavTree, pages as savedPages, resolvePageScope, type EffectiveTable, type NavLevel, type Page } from '@sgp/mock-data';
 import {
   createContext,
   useContext,
@@ -74,7 +74,9 @@ let savedScrollTop = 0;
 const expandedByKey: Record<string, boolean> = {};
 
 function pageIcon(page: Page) {
-  return page.type === 'dashboard' ? 'layout-dashboard' : VIEW_ICON[page.view];
+  if (page.type === 'dashboard') return 'layout-dashboard';
+  if (page.type === 'wiki') return 'book-open';
+  return VIEW_ICON[page.view];
 }
 
 const LEVEL_TOGGLE_HINT = 'Cmd+click to open or close all at this level.';
@@ -175,6 +177,10 @@ const TEMPLATE_PROJECT_ABOUT =
 
 /** True when this page is company-scoped, or the viewer has permission on its project. */
 function canOpenPage(page: Page, projectIds: string[]): boolean {
+  if (page.type === 'wiki') {
+    const scope = resolvePageScope(page);
+    return scope.level !== 'project' || projectIds.includes(scope.projectId);
+  }
   if (page.type !== 'table') return true;
   const projectId = pageProject(page);
   return !projectId || projectIds.includes(projectId);

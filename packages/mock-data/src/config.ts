@@ -256,6 +256,7 @@ export function resolveQueryScope(query: PageQuery): PageScope {
 
 export function resolvePageScope(page: Page): PageScope {
   if (page.type === 'table') return resolveQueryScope(page.query);
+  if (page.type === 'wiki') return page.scope;
   const scopes = page.widgets.map((w) => resolveQueryScope(w.query));
   const first = scopes[0];
   if (first?.level === 'project' && scopes.every((s) => sameScope(s, first))) return first;
