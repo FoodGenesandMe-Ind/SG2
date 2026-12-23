@@ -69,7 +69,7 @@ Also gateable: Company Wiki, Company Pages, Projects, People, Events, Issues, Ta
 
 ### Project configuration
 
-Configure pages · Manage shared pages · Manage permissions and members · Manage fields · Manage status fields · Approve · Share by link.
+Configure pages · Manage shared pages · Wiki pages · Manage permissions and members · Manage fields · Manage status fields · Approve · Share by link.
 
 ### Per-table fields
 
@@ -973,7 +973,7 @@ Tooltips always state current state (e.g. “Card view is on… Click to turn it
 | Action                           | Gate                                         | Tool                      |
 | -------------------------------- | -------------------------------------------- | ------------------------- |
 | Open company / project wiki      | Company access → Company Wiki / project wiki | `wiki.open`               |
-| Edit wiki pages                  | Edit wiki                                    | `wiki.edit`               |
+| Edit wiki pages                  | Wiki pages                                   | `wiki.edit`               |
 | Agent: answer using wiki context | Agent panel + Read wiki                      | `wiki.retrieve_for_agent` |
 
 ---
@@ -1010,7 +1010,7 @@ Use this when extending Storybook → Permissions. Every action’s **Gate** sho
 3. Per-table / per-field Hidden·Read·Create·Edit·Delete (+ conditions)
 4. Hard platform rule (document here; not a tick box)
 
-**Already in Permissions pitch today:** company nav baselines, project configure/manage pages/fields/roles/approve/share-by-link, per-field CRUD matrix, conditional row rules, Permission (API) JSON, assign users.
+**Already in Permissions pitch today:** company nav baselines, project configure/manage pages/wiki pages/fields/roles/approve/share-by-link, per-field CRUD matrix, conditional row rules, Permission (API) JSON, assign users.
 
 **Still to add as explicit matrix rows (or field-level only):** lock/unlock, follow, export, import, webhooks, automations, render dispatch, Finance module, Template Builder, Migration Assistant, Footage charts, AMI manage, theme designer, billing, client review site, desktop pipeline admin, query-field manage (subset of Manage fields), page-level vs project-wide conditional formatting scope, timecard approve vs payroll process.
 

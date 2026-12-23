@@ -134,6 +134,7 @@ export interface CompanyAssignment {
 export const PROJECT_CONFIG_ITEMS: ConfigItem[] = [
   { id: 'configure', label: 'Configure pages', hint: 'Open Configure and save changes to a shared page' },
   { id: 'manageSharedPages', label: 'Manage shared pages', hint: 'Edit or delete any page in Shared pages' },
+  { id: 'wikiPages', label: 'Wiki pages', hint: 'Create, edit, and delete wiki pages on this project' },
   { id: 'manageRoles', label: 'Manage permissions and members', hint: 'Change who is on the project and which permission they have' },
   { id: 'manageFields', label: 'Manage fields', hint: 'Field changes need Company permission. A project admin configures pages and views.' },
   {
@@ -687,7 +688,13 @@ function companyRole(
   return { id, name, scope: 'company', starter, config, tables };
 }
 
-const projectFull = allFields('project', FULL_WRITE);
+const projectFull = {
+  ...allFields('project', FULL_WRITE),
+  Event: fillAccess(
+    fieldsOf('Event', 'project').map((field) => field.api_name),
+    READ,
+  ),
+};
 /** Company admin writes everywhere except Event records and the platform-written Event fields. */
 const companyFull = {
   ...allFields('company', FULL_WRITE),

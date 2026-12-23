@@ -7,21 +7,18 @@ import {
   MEMBERSHIPS,
   PROJECT_ROLES,
   READ,
+  eventSystemFieldLocked,
   type CompanyAssignment,
   type Membership,
   type RoleDraft,
 } from './roles';
-
-const EVENT_SYSTEM_FIELDS = new Set(
-  ['id', 'at', 'who', 'kind', 'table', 'record', 'project', 'field', 'old_value', 'new_value', 'description'],
-);
 
 function readOnlyEvents(role: RoleDraft): RoleDraft {
   const event = role.tables.Event;
   if (!event) return role;
   const next = Object.fromEntries(
     Object.entries(event).map(([code, access]) => {
-      if (!EVENT_SYSTEM_FIELDS.has(code)) return [code, access];
+      if (!eventSystemFieldLocked('Event', code)) return [code, access];
       return [code, access.kind === 'hidden' ? access : READ];
     }),
   );
