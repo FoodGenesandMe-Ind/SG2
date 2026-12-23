@@ -603,8 +603,8 @@ export function FormulaEditor({
   canManage: boolean;
   onSave?: (formula: Expr) => void;
   /**
-   * Part of a field form: reports the formula as typed (null until it is complete) and why it is not, and the form's
-   * own button saves it. Save formula does not show.
+   * Reports the formula as typed (null until it is complete) and why it is not.
+   * Create field uses this alone and hides Save formula. With onSave, Save formula still shows.
    */
   onDraft?: (draft: { formula: Expr | null; note: string | null }) => void;
   /**
@@ -972,7 +972,7 @@ export function FormulaEditor({
           </span>
         )}
       </div>
-      {onDraft ? (
+      {onDraft && !onSave ? (
         <div className="flex items-center gap-2">
           {hasError && <span className="text-xs text-danger">Fix the highlighted piece before saving.</span>}
           {!hasError && draftNote && preview.length > 0 && <span className="text-xs text-fg-subtle">{draftNote}</span>}
