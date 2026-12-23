@@ -10,6 +10,11 @@ import { StatusPill } from './StatusPill';
 const IconPicker = lazy(() => import('./IconPicker').then((module) => ({ default: module.IconPicker })));
 
 const height = { height: 'var(--sgp-row-compact)' };
+
+function SaveFlash({ n }: { n: number }) {
+  if (n <= 0) return null;
+  return <span key={n} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />;
+}
 const control = 'min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent';
 
 /** What the editor calls one value: a Status field's values are statuses; a List field's are values. */
@@ -91,12 +96,26 @@ export function StatusOptions({
   const [editing, setEditing] = useState<string | null>(null);
   // An edit to a value records hold, waiting for "are you sure".
   const [confirmEdit, setConfirmEdit] = useState<ListValue | null>(null);
+  const [flashKey, setFlashKey] = useState<string | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const mark = (key: string) => {
+    setFlashKey(key);
+    setFlashN((n) => n + 1);
+  };
   const finishEdit = (value: ListValue) => {
     onEditValue?.(value);
+    mark(value.code);
     setEditing(null);
     setConfirmEdit(null);
   };
-  const reorder = useReorder({ ids: values, onReorder: (next) => onChange(next, replacements) });
+  const reorder = useReorder({
+    ids: values,
+    onReorder: (next) => {
+      onChange(next, replacements);
+      const moved = next.find((code, index) => values[index] !== code);
+      if (moved) mark(moved);
+    },
+  });
   const plural = (n: number) => `${n} ${n === 1 ? noun : `${noun}s`}`;
   const usedBy = (code: string) => {
     const moving = Object.entries(replacements)
@@ -128,6 +147,7 @@ export function StatusOptions({
     if (values.includes(code)) return;
     const { [code]: _restored, ...rest } = replacements;
     onChange([...values, code], rest);
+    mark(code);
   };
 
   const pending = Object.entries(replacements).filter(([from]) => !values.includes(from));
@@ -144,7 +164,8 @@ export function StatusOptions({
           const count = usedBy(code);
           const status = pool.find((item) => item.code === code);
           return (
-            <div key={code} data-status-row className={`flex flex-col rounded-sm transition-opacity ${reorder.dimClass(code)}`}>
+            <div key={code} data-status-row className={`relative flex flex-col rounded-sm transition-opacity ${reorder.dimClass(code)}`}>
+              <SaveFlash n={flashKey === code ? flashN : 0} />
               <div {...reorder.itemProps(code)} data-status-head className="flex items-center gap-2 px-1" style={height}>
                 <button
                   type="button"
@@ -311,6 +332,7 @@ export function StatusOptions({
               if (!pool.some((item) => item.code === status.code)) pool.push(status);
               onChange([...values, status.code], replacements);
             }
+            mark(status.code);
             setCreating(false);
           }}
           onCancel={() => setCreating(false)}
@@ -376,12 +398,26 @@ export function StatusShowList({
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [confirmEdit, setConfirmEdit] = useState<ListValue | null>(null);
+  const [flashKey, setFlashKey] = useState<string | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const mark = (key: string) => {
+    setFlashKey(key);
+    setFlashN((n) => n + 1);
+  };
   const finishEdit = (value: ListValue) => {
     onEditValue?.(value);
+    mark(value.code);
     setEditing(null);
     setConfirmEdit(null);
   };
-  const reorder = useReorder({ ids: canManage ? shown : [], onReorder: (next) => onChange(next, hidden) });
+  const reorder = useReorder({
+    ids: canManage ? shown : [],
+    onReorder: (next) => {
+      onChange(next, hidden);
+      const moved = next.find((code, index) => shown[index] !== code);
+      if (moved) mark(moved);
+    },
+  });
   const plural = (n: number) => `${n} ${n === 1 ? noun : `${noun}s`}`;
   const toggle = (code: string) => {
     if (shown.includes(code)) {
@@ -396,6 +432,7 @@ export function StatusShowList({
         hidden.filter((item) => item !== code),
       );
     }
+    mark(code);
   };
 
   const row = (code: string, inShown: boolean) => {
@@ -412,7 +449,8 @@ export function StatusShowList({
           ? `${labelOf(code)} is shown: it is in the pick list, kanban columns, and sorts. Untick to move it to Not shown; ${count ? `the ${plural(count)} that hold it keep it` : 'nothing holds it now'}.`
           : `${labelOf(code)} is not shown. Tick to show it at the end of the list.`;
     return (
-      <div key={code} data-flip={code} data-status-row className={`flex flex-col rounded-sm transition-opacity ${inShown ? reorder.dimClass(code) : ''}`}>
+      <div key={code} data-flip={code} data-status-row className={`relative flex flex-col rounded-sm transition-opacity ${inShown ? reorder.dimClass(code) : ''}`}>
+        <SaveFlash n={flashKey === code ? flashN : 0} />
         <div {...(inShown ? reorder.itemProps(code) : {})} data-status-head className="group flex items-center gap-1.5 rounded-sm pl-0.5 hover:bg-row-hover" style={height}>
           <span className="flex w-5 shrink-0 justify-center">
             {inShown && (
@@ -574,6 +612,7 @@ export function StatusShowList({
           }}
           onCreate={(status) => {
             onCreateValue(status);
+            mark(status.code);
             setCreating(false);
           }}
           onCancel={() => setCreating(false)}

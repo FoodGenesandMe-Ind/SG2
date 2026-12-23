@@ -18,6 +18,8 @@ export function AccessRow({
   disabledReason,
   lockedColumns,
   conditionAction,
+  flashColumn,
+  flashN = 0,
 }: {
   access: FieldAccess;
   onToggle: (column: AccessColumn) => void;
@@ -29,7 +31,14 @@ export function AccessRow({
   lockedColumns?: Partial<Record<AccessColumn, string>>;
   /** Optional control left of Hidden (Add condition). Widens the grid so checkboxes stay under their headers. */
   conditionAction?: ReactNode;
+  /** Column whose control just saved, for the green flash. */
+  flashColumn?: AccessColumn;
+  flashN?: number;
 }) {
+  const flash = (column: AccessColumn) =>
+    flashColumn === column && flashN > 0 ? (
+      <span key={flashN} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />
+    ) : null;
   const cell = (column: AccessColumn, title: string) => {
     const on = accessHas(access, column);
     const conditional = condition && condition.column === column && on;
@@ -38,6 +47,7 @@ export function AccessRow({
     if (conditional) {
       const tip = locked ?? `${condition.summary}. Changing this clears the condition.`;
       return (
+        <span className="relative inline-flex">
         <button
           type="button"
           className={`flex size-3.5 items-center justify-center ${locked ? 'cursor-default opacity-60' : ''}`}
@@ -54,11 +64,13 @@ export function AccessRow({
             <Icon name="check" size={10} />
           </span>
         </button>
+        {flash(column)}
+        </span>
       );
     }
     return (
       <label
-        className={`flex size-3.5 items-center justify-center ${locked ? 'cursor-default opacity-60' : 'cursor-pointer'}`}
+        className={`relative flex size-3.5 items-center justify-center ${locked ? 'cursor-default opacity-60' : 'cursor-pointer'}`}
         title={locked ?? stateTitle}
       >
         <input
@@ -69,6 +81,7 @@ export function AccessRow({
           disabled={!!locked}
           onChange={() => onToggle(column)}
         />
+        {flash(column)}
       </label>
     );
   };

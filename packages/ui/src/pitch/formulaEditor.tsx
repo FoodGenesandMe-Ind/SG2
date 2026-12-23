@@ -614,6 +614,7 @@ export function FormulaEditor({
   onPickMode?: (pick: ((field: EffectiveField) => void) | null) => void;
 }) {
   const [linked, setLinked] = useState<EffectiveField[]>([]);
+  const [saveFlash, setSaveFlash] = useState(0);
   const names = new Map<string, Named>();
   const linkedKnown = [
     ...linked,
@@ -877,6 +878,7 @@ export function FormulaEditor({
     caretRef.current = moved;
     setCaret(moved);
     onSave?.(compiled);
+    setSaveFlash((n) => n + 1);
   };
   const draftNote = hasError
     ? 'Fix the highlighted piece of the formula.'
@@ -979,6 +981,7 @@ export function FormulaEditor({
         </div>
       ) : (
       <div className="flex items-center gap-2">
+        <span className="relative inline-flex">
         <button
           type="button"
           className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${canSave ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
@@ -990,6 +993,8 @@ export function FormulaEditor({
         >
           Save formula
         </button>
+        {saveFlash > 0 && <span key={saveFlash} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />}
+        </span>
         {hasError && <span className="text-xs text-danger">Fix the highlighted piece before saving.</span>}
         {!hasError && unfinishedNote && <span className="text-xs text-fg-subtle">{unfinishedNote}</span>}
         {changed && !hasError && !unfinishedNote && !compiled && <span className="text-xs text-fg-subtle">{formulaProblem(preview)}</span>}

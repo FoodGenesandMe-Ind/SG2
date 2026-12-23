@@ -2288,20 +2288,54 @@ function UniqueOptions({
 }) {
   const project = unique === 'project' || unique === 'table';
   const global = unique === 'table';
+  const [flash, setFlash] = useState<'project' | 'global' | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const mark = (which: 'project' | 'global') => {
+    setFlash(which);
+    setFlashN((n) => n + 1);
+  };
   return (
     <fieldset disabled={disabled} className="flex flex-col gap-2 text-sm">
       <legend className="mb-1 text-fg-muted">Uniqueness</legend>
       <label className="flex items-center gap-2">
-        <input type="checkbox" checked={project} onChange={(event) => onChange(event.target.checked, global && event.target.checked)} className="accent-[var(--sgp-color-accent)]" />
+        <span className="relative inline-flex shrink-0">
+          <input
+            type="checkbox"
+            checked={project}
+            onChange={(event) => {
+              onChange(event.target.checked, global && event.target.checked);
+              mark('project');
+            }}
+            className="accent-[var(--sgp-color-accent)]"
+          />
+          <SaveFlash n={flash === 'project' ? flashN : 0} />
+        </span>
         Require unique within each project
       </label>
       <label className="flex items-center gap-2">
-        <input type="checkbox" checked={global} onChange={(event) => onChange(true, event.target.checked)} className="accent-[var(--sgp-color-accent)]" />
+        <span className="relative inline-flex shrink-0">
+          <input
+            type="checkbox"
+            checked={global}
+            onChange={(event) => {
+              onChange(true, event.target.checked);
+              mark('global');
+            }}
+            className="accent-[var(--sgp-color-accent)]"
+          />
+          <SaveFlash n={flash === 'global' ? flashN : 0} />
+        </span>
         Require unique globally
       </label>
       {disabled && <p className="text-xs text-fg-subtle">Changing uniqueness needs permission to manage the schema.</p>}
     </fieldset>
   );
+}
+
+/** Green save flash on the control that just saved. */
+function SaveFlash({ n }: { n: number }) {
+  if (n <= 0) return null;
+  return <span key={n} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />;
 }
 
 function RequiredOption({
@@ -2313,23 +2347,30 @@ function RequiredOption({
   disabled: boolean;
   onChange: (required: boolean) => void;
 }) {
+  const [flash, setFlash] = useState(0);
   return (
     <fieldset disabled={disabled} className="flex flex-col gap-2 text-sm">
       <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={!!required}
-          onChange={(event) => onChange(event.target.checked)}
-          className="accent-[var(--sgp-color-accent)]"
-          aria-label="Required"
-          title={
-            disabled
-              ? 'Changing Required needs permission to manage the schema.'
-              : required
-                ? 'Required is on: a new record needs a value in this field. Click to turn it off.'
-                : 'Required is off: a new record can leave this field empty. Click to turn it on.'
-          }
-        />
+        <span className="relative inline-flex shrink-0">
+          <input
+            type="checkbox"
+            checked={!!required}
+            onChange={(event) => {
+              onChange(event.target.checked);
+              setFlash((n) => n + 1);
+            }}
+            className="accent-[var(--sgp-color-accent)]"
+            aria-label="Required"
+            title={
+              disabled
+                ? 'Changing Required needs permission to manage the schema.'
+                : required
+                  ? 'Required is on: a new record needs a value in this field. Click to turn it off.'
+                  : 'Required is off: a new record can leave this field empty. Click to turn it on.'
+            }
+          />
+          <SaveFlash n={flash} />
+        </span>
         Required
       </label>
       {disabled && <p className="text-xs text-fg-subtle">Changing Required needs permission to manage the schema.</p>}
@@ -2504,6 +2545,12 @@ function ListIconsChoice({
   onChange: (icons: boolean) => void;
 }) {
   const yesBlocked = hasValues && value !== true;
+  const [flash, setFlash] = useState<'yes' | 'no' | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const mark = (which: 'yes' | 'no') => {
+    setFlash(which);
+    setFlashN((n) => n + 1);
+  };
   return (
     <fieldset className="flex flex-col gap-1 text-sm">
       <legend className="mb-1 text-fg-muted">Do its values have icons?</legend>
@@ -2517,7 +2564,19 @@ function ListIconsChoice({
               : `Every value of ${fieldName} gets an icon and an icon color, both required.`
         }
       >
-        <input type="radio" className="accent-accent" checked={value === true} disabled={yesBlocked} onChange={() => onChange(true)} />
+        <span className="relative inline-flex shrink-0">
+          <input
+            type="radio"
+            className="accent-accent"
+            checked={value === true}
+            disabled={yesBlocked}
+            onChange={() => {
+              onChange(true);
+              mark('yes');
+            }}
+          />
+          <SaveFlash n={flash === 'yes' ? flashN : 0} />
+        </span>
         Yes: each value has an icon and an icon color
       </label>
       <label
@@ -2530,7 +2589,18 @@ function ListIconsChoice({
               : `The values of ${fieldName} are names only, with no icon or color.`
         }
       >
-        <input type="radio" className="accent-accent" checked={value === false} onChange={() => onChange(false)} />
+        <span className="relative inline-flex shrink-0">
+          <input
+            type="radio"
+            className="accent-accent"
+            checked={value === false}
+            onChange={() => {
+              onChange(false);
+              mark('no');
+            }}
+          />
+          <SaveFlash n={flash === 'no' ? flashN : 0} />
+        </span>
         No: names only
       </label>
     </fieldset>
@@ -2557,6 +2627,7 @@ function LinkTablePickers({
 }) {
   if (!isLinkType(type)) return null;
   const left = LINK_TARGETS.filter((table) => !picked.includes(table.api_name));
+  const [flash, setFlash] = useState(0);
   return (
     <div className="flex flex-col gap-1 text-sm">
       <span className="text-fg-muted">Tables it can link to</span>
@@ -2587,7 +2658,10 @@ function LinkTablePickers({
                 className="flex size-5 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
                 aria-label={`Remove ${tableName(code)}`}
                 title={picked.length === 1 ? `Remove ${tableName(code)}. A link field needs at least one table, so pick another after.` : `${fieldName} stops linking to ${tableName(code)}`}
-                onClick={() => onTables(picked.filter((item) => item !== code))}
+                onClick={() => {
+                  onTables(picked.filter((item) => item !== code));
+                  setFlash((n) => n + 1);
+                }}
               >
                 <Icon name="x" size={12} />
               </button>
@@ -2597,8 +2671,9 @@ function LinkTablePickers({
           })}
         </ul>
       )}
+      <span className="relative block">
       <select
-        className={control}
+        className={`${control} w-full`}
         style={height}
         value=""
         aria-label={picked.length ? 'Add a table the field links to' : 'Table the field links to'}
@@ -2609,7 +2684,10 @@ function LinkTablePickers({
         }
         onChange={(event) => {
           const code = event.target.value;
-          if (code) onTables([...picked, code]);
+          if (code) {
+            onTables([...picked, code]);
+            setFlash((n) => n + 1);
+          }
         }}
       >
         <option value="">{picked.length ? 'Add a table…' : 'Pick a table…'}</option>
@@ -2619,6 +2697,8 @@ function LinkTablePickers({
           </option>
         ))}
       </select>
+      <SaveFlash n={flash} />
+      </span>
       {type === 'link' && picked.length > 1 && (
         <p className="text-xs text-fg-subtle">Each record links to one record, from {tableOr(picked)}.</p>
       )}
@@ -2646,7 +2726,7 @@ function accessKey(roles: RoleDraft[], table: string, code: string): string {
 /**
  * The one form for a custom field, to create it or change it: name, type, what the type needs (linked tables, list
  * values, unique values, formula, query), then Permissions. Creating, Create field lights up once the field has what
- * it needs. After that, each finished change saves at once and the field name flashes green. Delete field stays on
+ * it needs. After that, each finished change saves at once and the control that changed flashes green. Delete field stays on
  * the form. A formula saves with Save formula, and a query saves with Update query, each only when the draft is
  * complete. Leaving with an unfinished formula or query reports it through onPending so the dialog can ask.
  */
@@ -2738,7 +2818,8 @@ function CustomFieldEditor({
     setFormulaDraft(draft);
   };
   const [roles, setRoles] = useState<RoleDraft[]>(startAccess);
-  const [flash, setFlash] = useState(0);
+  const [nameFlash, setNameFlash] = useState(0);
+  const [queryFlash, setQueryFlash] = useState(0);
   const [naming, setNaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(field.label);
   const reset = () => {
@@ -2849,12 +2930,10 @@ function CustomFieldEditor({
         : { options: undefined, validValues: undefined, listIcons: undefined, statusReplacements: undefined }),
     };
   };
-  const noteSaved = () => setFlash((n) => n + 1);
-  /** A finished edit saves at once. Creating still waits for Create field. */
+  /** A finished edit saves at once. Creating still waits for Create field. The control that changed flashes itself. */
   const saveNow = (change: Partial<DraftField>) => {
     if (creating) return;
     onPatch?.(change);
-    noteSaved();
   };
   const commit = () => {
     if (!ready) return;
@@ -2872,7 +2951,7 @@ function CustomFieldEditor({
     onPatch?.({ query: { ...(field.type === 'query' ? field.query : {}), ...queryFromDraft(queryDraft) } });
     onQueryBuilt?.(queryDraft);
     setQueryBase(JSON.stringify(queryDraft));
-    noteSaved();
+    setQueryFlash((n) => n + 1);
   };
   const removed = before.filter((code) => !linkTo.includes(code));
   const quoted = (codes: string[]) => {
@@ -2898,7 +2977,6 @@ function CustomFieldEditor({
               if (formulaChanged && formulaDraft.formula) {
                 onPatch?.({ formula: formulaDraft.formula });
                 formulaSeen.current = JSON.stringify(formulaDraft.formula);
-                noteSaved();
               }
               if (queryChanged) saveQuery();
               if (tablesChanged && linkTo.length) saveNow({ linkTo, linkToAll: undefined });
@@ -2939,7 +3017,7 @@ function CustomFieldEditor({
     setLabel(next);
     if (renamed) {
       onPatch?.({ label: next, api_name: field.api_name ?? fieldSystemName(field) });
-      setFlash((n) => n + 1);
+      setNameFlash((n) => n + 1);
     }
   };
   const renameAction = !creating ? (
@@ -3013,7 +3091,7 @@ function CustomFieldEditor({
             field={{ ...field, label: field.label }}
             api_name={field.api_name ?? fieldSystemName(field)}
             noun={noun}
-            flash={flash}
+            flash={nameFlash}
             describe={field.type !== 'calculated'}
             action={renameAction}
           />
@@ -3188,6 +3266,7 @@ function CustomFieldEditor({
                 <QuerySetup ownerTable={ownerTable ?? table ?? ''} projectId={projectId} ownerFields={ownerFields} draft={queryDraft} onChange={setQueryDraft} />
                 {!creating && (
                   <div className="flex flex-wrap items-center gap-2">
+                    <span className="relative inline-flex">
                     <button
                       type="button"
                       className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${queryChanged && queryDraftReady(queryDraft, projectId) ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
@@ -3204,6 +3283,8 @@ function CustomFieldEditor({
                     >
                       Update query
                     </button>
+                    <SaveFlash n={queryFlash} />
+                    </span>
                     {queryChanged && !queryDraftReady(queryDraft, projectId) && queryDraftHint(queryDraft, projectId) ? (
                       <span className="text-xs text-fg-subtle">{queryDraftHint(queryDraft, projectId)}</span>
                     ) : null}
@@ -3229,7 +3310,6 @@ function CustomFieldEditor({
             setRoles(rolesNext);
             if (!creating && permissions) {
               onAccess?.(rolesNext);
-              noteSaved();
             }
           }}
         />
@@ -3287,6 +3367,7 @@ function StatusFieldValues({
     .filter((project) => !!forks[project.id] && (project.id === projectId || (canManage && !isProjectArchived(project.id, project.archived_at))))
     .sort((a, b) => Number(a.is_template) - Number(b.is_template));
   const [tab, setTab] = useState<string>(own && projectId ? projectId : 'company');
+  const [companyFlash, setCompanyFlash] = useState(0);
   const forked = !!own;
   useEffect(() => {
     setTab(forked && projectId ? projectId : 'company');
@@ -3391,6 +3472,7 @@ function StatusFieldValues({
           onClick={() => {
             const { [target.id]: _dropped, ...rest } = forks;
             onPatch({ companyValues: company, projectValues: Object.keys(rest).length ? rest : undefined, validValues: pageValues(rest) });
+            setCompanyFlash((n) => n + 1);
             setTab('company');
           }}
         >
@@ -3420,10 +3502,11 @@ function StatusFieldValues({
             aria-selected={tab === id}
             title={`${label}${tab === id ? ' (open)' : ''}: ${about}`}
             onClick={() => setTab(id)}
-            className={`${fileTab(tab === id)} shrink-0 whitespace-nowrap`}
+            className={`relative ${fileTab(tab === id)} shrink-0 whitespace-nowrap`}
             style={{ height: 'calc(var(--sgp-row-compact) + 0.5rem)' }}
           >
             {label}
+            {id === 'company' && <SaveFlash n={companyFlash} />}
           </button>
         ))}
       </div>
@@ -3441,22 +3524,43 @@ function StatusFieldValues({
 /** "+ Per project configuration": gives the project its own statuses, starting from Company's. */
 function perProjectAction(field: DraftField, projectId: string | null, canManageProject: boolean, onPatch: (change: Partial<DraftField>) => void) {
   if (field.type !== 'status' || !projectId || field.projectValues?.[projectId]) return undefined;
+  return <PerProjectAction field={field} projectId={projectId} canManageProject={canManageProject} onPatch={onPatch} />;
+}
+
+function PerProjectAction({
+  field,
+  projectId,
+  canManageProject,
+  onPatch,
+}: {
+  field: DraftField;
+  projectId: string;
+  canManageProject: boolean;
+  onPatch: (change: Partial<DraftField>) => void;
+}) {
+  const [flash, setFlash] = useState(0);
   const projectName = projects.find((project) => project.id === projectId)?.name ?? 'this project';
   const company = field.companyValues ?? field.validValues ?? [];
   const block = projectStatusCustomizationBlock(canManageProject);
   return (
-    <button
-      type="button"
-      className="text-sm text-accent hover:underline disabled:cursor-default disabled:text-fg-subtle disabled:no-underline"
-      disabled={!!block}
-      title={
-        block ??
-        `Give ${projectName} its own statuses: which to show, and in what order. It starts as a copy of Company's.`
-      }
-      onClick={() => onPatch({ companyValues: company, projectValues: { ...(field.projectValues ?? {}), [projectId]: [...company] }, validValues: [...company] })}
-    >
-      + Per project configuration
-    </button>
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        className="text-sm text-accent hover:underline disabled:cursor-default disabled:text-fg-subtle disabled:no-underline"
+        disabled={!!block}
+        title={
+          block ??
+          `Give ${projectName} its own statuses: which to show, and in what order. It starts as a copy of Company's.`
+        }
+        onClick={() => {
+          onPatch({ companyValues: company, projectValues: { ...(field.projectValues ?? {}), [projectId]: [...company] }, validValues: [...company] });
+          setFlash((n) => n + 1);
+        }}
+      >
+        + Per project configuration
+      </button>
+      <SaveFlash n={flash} />
+    </span>
   );
 }
 
@@ -3513,6 +3617,7 @@ function FieldConfig({
   const [naming, setNaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(field.label);
   const [nameFlash, setNameFlash] = useState(0);
+  const [queryFlash, setQueryFlash] = useState(0);
   useProjectsMayCustomizeStatuses();
   useEffect(() => {
     setNaming(false);
@@ -3530,11 +3635,11 @@ function FieldConfig({
     setNameDraft(next);
     if (changed) {
       save({ label: next, api_name: field.api_name ?? fieldSystemName(field) });
+      setNameFlash((n) => n + 1);
     }
   };
   const save = (change: Partial<DraftField>) => {
     onPatch(change);
-    setNameFlash((n) => n + 1);
   };
   const canRename = canManage && !field.related && field.api_name !== 'locked';
   const shown = { ...field, label: naming ? nameDraft : field.label, api_name: field.api_name ?? fieldSystemName(field) };
@@ -3658,16 +3763,22 @@ function FieldConfig({
               const hint = queryDraftHint(queryDraft, projectId);
               return (
                 <div className="flex flex-wrap items-center gap-2">
+                  <span className="relative inline-flex">
                   <button
                     type="button"
                     className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${changed && ready ? 'bg-accent hover:bg-accent-hover' : 'cursor-default bg-accent opacity-40'}`}
                     style={height}
                     disabled={!changed || !ready}
                     title={!changed ? 'The query has no changes to save.' : ready ? 'Save this query' : (hint ?? 'Finish the query first.')}
-                    onClick={() => save({ query: { ...field.query, ...queryFromDraft(queryDraft) } })}
+                    onClick={() => {
+                      save({ query: { ...field.query, ...queryFromDraft(queryDraft) } });
+                      setQueryFlash((n) => n + 1);
+                    }}
                   >
                     Update query
                   </button>
+                  <SaveFlash n={queryFlash} />
+                  </span>
                   {changed && !ready && hint ? <span className="text-xs text-fg-subtle">{hint}</span> : null}
                 </div>
               );
@@ -3721,7 +3832,6 @@ function FieldConfig({
           {...permissions}
           onChange={(next) => {
             permissions.onChange(next);
-            setNameFlash((n) => n + 1);
           }}
         />
       ) : (
@@ -3752,6 +3862,12 @@ function LinkTables({
   const on = field.linkTo ?? [];
   const locked = canManage ? undefined : 'Changing the tables this field links to needs permission to manage the schema';
   const left = canAdd ? LINK_TARGETS.filter((table) => !all.includes(table.api_name)) : [];
+  const [flash, setFlash] = useState<string | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const mark = (key: string) => {
+    setFlash(key);
+    setFlashN((n) => n + 1);
+  };
   return (
     <fieldset className="flex flex-col gap-1 text-sm" disabled={!!locked}>
       <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Tables this field links to</legend>
@@ -3774,39 +3890,49 @@ function LinkTables({
                   : `${tableName(code)} is off: ${field.label} cannot link to it. Click to turn it on.`)
             }
           >
-            <input
-              type="checkbox"
-              className="accent-accent"
-              checked={checked}
-              disabled={last}
-              onChange={() => onChange(all.filter((item) => (item === code ? !checked : on.includes(item))), all)}
-            />
+            <span className="relative inline-flex shrink-0">
+              <input
+                type="checkbox"
+                className="accent-accent"
+                checked={checked}
+                disabled={last}
+                onChange={() => {
+                  onChange(all.filter((item) => (item === code ? !checked : on.includes(item))), all);
+                  mark(code);
+                }}
+              />
+              <SaveFlash n={flash === code ? flashN : 0} />
+            </span>
             <Icon name={tableIcon(code)} size={12} className="text-fg-subtle" />
             {tableName(code)}
           </label>
         );
       })}
       {canAdd && left.length > 0 ? (
-        <select
-          className={`${control} mt-1`}
-          style={height}
-          value=""
-          disabled={!!locked}
-          aria-label="Add a table the field links to"
-          title={locked ?? `Let ${field.label} also link to another table. It still holds one record.`}
-          onChange={(event) => {
-            const code = event.target.value;
-            if (!code || all.includes(code)) return;
-            onChange([...on, code], [...all, code]);
-          }}
-        >
-          <option value="">Add a table…</option>
-          {left.map((table) => (
-            <option key={table.api_name} value={table.api_name}>
-              {table.label}
-            </option>
-          ))}
-        </select>
+        <span className="relative mt-1 block">
+          <select
+            className={`${control} w-full`}
+            style={height}
+            value=""
+            disabled={!!locked}
+            aria-label="Add a table the field links to"
+            title={locked ?? `Let ${field.label} also link to another table. It still holds one record.`}
+            onChange={(event) => {
+              const code = event.target.value;
+              if (!code || all.includes(code)) return;
+              onChange([...on, code], [...all, code]);
+              mark('add');
+            }}
+          >
+            <option value="">Add a table…</option>
+            {left.map((table) => (
+              <option key={table.api_name} value={table.api_name}>
+                {table.label}
+              </option>
+            ))}
+          </select>
+          <SaveFlash n={flash === 'add' ? flashN : 0} />
+        </span>
       ) : null}
     </fieldset>
   );
@@ -3973,6 +4099,8 @@ function FieldPermissions({
   savedWhen?: string;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [flash, setFlash] = useState<{ roleId: string; column: AccessColumn } | null>(null);
+  const [flashN, setFlashN] = useState(0);
   const fieldName = field.label || 'this field';
   const ownerTable = field.reverseOf?.split('.')[0];
   const ownerField = field.reverseOf?.split('.')[1];
@@ -4024,9 +4152,13 @@ function FieldPermissions({
                 condition={condition}
                 disabledReason={locked}
                 lockedColumns={!locked ? eventFieldLock : undefined}
+                flashColumn={flash?.roleId === role.id ? flash.column : undefined}
+                flashN={flash?.roleId === role.id ? flashN : 0}
                 onToggle={(column) => {
                   if (field.reverseOf) return;
                   onChange(setFieldAccess(role, table, field.api_name, column));
+                  setFlash({ roleId: role.id, column });
+                  setFlashN((n) => n + 1);
                 }}
                 conditionAction={
                   <button
@@ -4053,12 +4185,16 @@ function FieldPermissions({
                   condition={condition}
                   onKeep={(next) => {
                     onChange(setFieldCondition(role, table, field.api_name, next));
+                    setFlash({ roleId: role.id, column: next.column });
+                    setFlashN((n) => n + 1);
                     setEditing(null);
                   }}
                   onClear={
                     condition
                       ? () => {
                           onChange(setFieldCondition(role, table, field.api_name, null));
+                          setFlash({ roleId: role.id, column: condition.column });
+                          setFlashN((n) => n + 1);
                           setEditing(null);
                         }
                       : undefined
