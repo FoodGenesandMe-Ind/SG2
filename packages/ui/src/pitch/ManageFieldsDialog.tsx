@@ -2297,35 +2297,31 @@ function UniqueOptions({
   return (
     <fieldset disabled={disabled} className="flex flex-col gap-2 text-sm">
       <legend className="mb-1 text-fg-muted">Uniqueness</legend>
-      <label className="flex items-center gap-2">
-        <span className="relative inline-flex shrink-0">
-          <input
-            type="checkbox"
-            checked={project}
-            onChange={(event) => {
-              onChange(event.target.checked, global && event.target.checked);
-              mark('project');
-            }}
-            className="accent-[var(--sgp-color-accent)]"
-          />
-          <SaveFlash n={flash === 'project' ? flashN : 0} />
-        </span>
+      <label className="relative flex w-fit items-center gap-2">
+        <input
+          type="checkbox"
+          checked={project}
+          onChange={(event) => {
+            onChange(event.target.checked, global && event.target.checked);
+            mark('project');
+          }}
+          className="accent-[var(--sgp-color-accent)]"
+        />
         Require unique within each project
+        <SaveFlash n={flash === 'project' ? flashN : 0} />
       </label>
-      <label className="flex items-center gap-2">
-        <span className="relative inline-flex shrink-0">
-          <input
-            type="checkbox"
-            checked={global}
-            onChange={(event) => {
-              onChange(true, event.target.checked);
-              mark('global');
-            }}
-            className="accent-[var(--sgp-color-accent)]"
-          />
-          <SaveFlash n={flash === 'global' ? flashN : 0} />
-        </span>
+      <label className="relative flex w-fit items-center gap-2">
+        <input
+          type="checkbox"
+          checked={global}
+          onChange={(event) => {
+            onChange(true, event.target.checked);
+            mark('global');
+          }}
+          className="accent-[var(--sgp-color-accent)]"
+        />
         Require unique globally
+        <SaveFlash n={flash === 'global' ? flashN : 0} />
       </label>
       {disabled && <p className="text-xs text-fg-subtle">Changing uniqueness needs permission to manage the schema.</p>}
     </fieldset>
@@ -2350,28 +2346,26 @@ function RequiredOption({
   const [flash, setFlash] = useState(0);
   return (
     <fieldset disabled={disabled} className="flex flex-col gap-2 text-sm">
-      <label className="flex items-center gap-2">
-        <span className="relative inline-flex shrink-0">
-          <input
-            type="checkbox"
-            checked={!!required}
-            onChange={(event) => {
-              onChange(event.target.checked);
-              setFlash((n) => n + 1);
-            }}
-            className="accent-[var(--sgp-color-accent)]"
-            aria-label="Required"
-            title={
-              disabled
-                ? 'Changing Required needs permission to manage the schema.'
-                : required
-                  ? 'Required is on: a new record needs a value in this field. Click to turn it off.'
-                  : 'Required is off: a new record can leave this field empty. Click to turn it on.'
-            }
-          />
-          <SaveFlash n={flash} />
-        </span>
+      <label className="relative flex w-fit items-center gap-2">
+        <input
+          type="checkbox"
+          checked={!!required}
+          onChange={(event) => {
+            onChange(event.target.checked);
+            setFlash((n) => n + 1);
+          }}
+          className="accent-[var(--sgp-color-accent)]"
+          aria-label="Required"
+          title={
+            disabled
+              ? 'Changing Required needs permission to manage the schema.'
+              : required
+                ? 'Required is on: a new record needs a value in this field. Click to turn it off.'
+                : 'Required is off: a new record can leave this field empty. Click to turn it on.'
+          }
+        />
         Required
+        <SaveFlash n={flash} />
       </label>
       {disabled && <p className="text-xs text-fg-subtle">Changing Required needs permission to manage the schema.</p>}
     </fieldset>
@@ -2555,7 +2549,7 @@ function ListIconsChoice({
     <fieldset className="flex flex-col gap-1 text-sm">
       <legend className="mb-1 text-fg-muted">Do its values have icons?</legend>
       <label
-        className={`flex items-center gap-2 ${yesBlocked ? 'text-fg-subtle' : ''}`}
+        className={`relative flex w-fit items-center gap-2 ${yesBlocked ? 'text-fg-subtle' : ''}`}
         title={
           yesBlocked
             ? `${fieldName} already has values without icons. With icons, every value needs an icon and an icon color, so remove the values first.`
@@ -2564,23 +2558,21 @@ function ListIconsChoice({
               : `Every value of ${fieldName} gets an icon and an icon color, both required.`
         }
       >
-        <span className="relative inline-flex shrink-0">
-          <input
-            type="radio"
-            className="accent-accent"
-            checked={value === true}
-            disabled={yesBlocked}
-            onChange={() => {
-              onChange(true);
-              mark('yes');
-            }}
-          />
-          <SaveFlash n={flash === 'yes' ? flashN : 0} />
-        </span>
+        <input
+          type="radio"
+          className="accent-accent"
+          checked={value === true}
+          disabled={yesBlocked}
+          onChange={() => {
+            onChange(true);
+            mark('yes');
+          }}
+        />
         Yes: each value has an icon and an icon color
+        <SaveFlash n={flash === 'yes' ? flashN : 0} />
       </label>
       <label
-        className="flex items-center gap-2"
+        className="relative flex w-fit items-center gap-2"
         title={
           value === false
             ? `On: the values of ${fieldName} are names only.`
@@ -2589,19 +2581,17 @@ function ListIconsChoice({
               : `The values of ${fieldName} are names only, with no icon or color.`
         }
       >
-        <span className="relative inline-flex shrink-0">
-          <input
-            type="radio"
-            className="accent-accent"
-            checked={value === false}
-            onChange={() => {
-              onChange(false);
-              mark('no');
-            }}
-          />
-          <SaveFlash n={flash === 'no' ? flashN : 0} />
-        </span>
+        <input
+          type="radio"
+          className="accent-accent"
+          checked={value === false}
+          onChange={() => {
+            onChange(false);
+            mark('no');
+          }}
+        />
         No: names only
+        <SaveFlash n={flash === 'no' ? flashN : 0} />
       </label>
     </fieldset>
   );
