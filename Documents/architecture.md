@@ -208,6 +208,8 @@ Traits live on the Company table definition. Shots and Assets have `has_tasks`. 
 
 **Every table has system fields**, maintained by the platform: ID, Date created, Created by, Date updated, Updated by. A record's info tab shows all fields, including system fields and, on request, hidden fields.
 
+Date created (`created_at`) and Date updated (`updated_at`) are `TIMESTAMPTZ`. When Postgres is used, each of those columns defaults to `DEFAULT now()`. The prototype field type for both is Date and time (`datetime`).
+
 ### 4.3 Real tables, not a key-value blob
 
 Decided: when a client adds a table or field, the platform generates real Postgres tables and columns (with foreign keys and join tables for many-to-many links) through controlled, transactional DDL. One JSONB column per table holds integration metadata. Clients get normalized data, real indexes, and fast queries.
@@ -762,3 +764,4 @@ Record decisions here as they are made: date, decision, reasoning, and who decid
 | 2026-12-16 | The Event table is a system table and is strictly read-only to everyone, including admins. Nobody can create, update, or delete an event. | History stays trustworthy for people, integrations, and agents | Nephi |
 | 2026-12-16 | Company admins can add custom fields on Events. Only those custom fields can be updated. Nobody can create or delete an event, and system Event fields stay read-only. | Integrations can mark an event handled or record which API user processed it, without rewriting history | Nephi |
 | 2026-12-20 | Every input is validated in the client and again on the server. The server is the authority. | A bad value must be refused even when the request skips the UI. | Nephi |
+| 2026-12-23 | System fields `created_at` and `updated_at` are `TIMESTAMPTZ`. When Postgres is used, each defaults to `DEFAULT now()`. | A created or updated time needs a time zone, and the database can stamp it. | Nephi |

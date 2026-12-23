@@ -43,9 +43,9 @@ const codesOf = (options: ListValue[]) => options.map((option) => option.code);
 /** Fields every table has, maintained by the platform. */
 const systemFields: FieldDef[] = [
   { api_name: 'id', label: 'ID', type: 'text', system: true },
-  { api_name: 'created_at', label: 'Date created', type: 'date', system: true },
+  { api_name: 'created_at', label: 'Date created', type: 'datetime', system: true },
   { api_name: 'created_by', label: 'Created by', type: 'person', system: true },
-  { api_name: 'updated_at', label: 'Date updated', type: 'date', system: true },
+  { api_name: 'updated_at', label: 'Date updated', type: 'datetime', system: true },
   { api_name: 'updated_by', label: 'Updated by', type: 'person', system: true },
 ];
 
@@ -192,7 +192,7 @@ const catalog: TableDef[] = [
       { api_name: 'status', label: 'Status', type: 'status', validValues: ['open', 'ip', 'closed'] },
       { api_name: 'reported_by', label: 'Reported by', type: 'person' },
       { api_name: 'project', label: 'Project', type: 'link', linkTo: ['Project'], system: true },
-      { api_name: 'created_at', label: 'Created', type: 'date' },
+      { api_name: 'created_at', label: 'Created', type: 'datetime' },
     ],
   },
   // Project-based tables: Company-owned, with the system project field
@@ -423,7 +423,7 @@ const catalog: TableDef[] = [
       { api_name: 'to', label: 'To', type: 'multi_link', linkTo: ['Person', 'Team'], system: true },
       { api_name: 'name', label: 'Note name', type: 'text', system: true },
       { api_name: 'frame', label: 'Frame', type: 'number', system: true },
-      { api_name: 'created_at', label: 'Created', type: 'date', system: true },
+      { api_name: 'created_at', label: 'Created', type: 'datetime', system: true },
     ],
   },
   // Project-based custom tables
