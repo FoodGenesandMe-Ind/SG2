@@ -252,7 +252,7 @@ Rules:
 - **Status values are field configuration,** so adding or changing them is a Company permission. A project view may show the values it needs. "Nemo" and "Pirates" both use the same Status field on the Shots table.
 - **Colors and icons are client data,** not design tokens. The design system supplies a default palette and guarantees that any client-chosen color stays legible (automatic text contrast on colored backgrounds).
 - **Order is the only meaning (decided 2026-11-30).** Status and List values carry no platform meaning tags. Their order is the order of work. Anything that needs to know more says so in configuration: a summary picks the exact value it counts (for example % Approved), and a conditional field permission says who may change it (for example Artist: Edit Task Status only when 'Assigned to' is the current person).
-- **List fields** work like Status: each option has a name, short name, icon, and color. Changing those options is field configuration, and a Company permission. Status itself is system-only; clients change its values, not the field.
+- **List fields** work like Status: each option has a name and an optional short name, icon, and color. A view can show those icons with Display with icon. Changing those options is field configuration, and a Company permission. Status itself is system-only; clients change its values, not the field.
 
 ### 4.6 Calculated fields, summaries, and conditional formatting
 

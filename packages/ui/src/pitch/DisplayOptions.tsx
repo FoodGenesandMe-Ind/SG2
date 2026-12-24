@@ -56,7 +56,7 @@ const WRAP_PLACES_OF: Record<ShotView, WrapPlace[]> = {
  * The display options a field has, by the kind of value it holds, the same for a table's own fields and related ones:
  * text and links to many records wrap; every number (and formula that gives one) has number display; every date (and
  * formula that gives one) has date display; every status has status display; multi_link links can show icons and
- * hyperlinks.
+ * hyperlinks; a List can show each value's icon.
  */
 export function displayOptionsOf(field: EffectiveField, fields: EffectiveField[]) {
   const kind = kindOf(field, fields);
@@ -66,7 +66,34 @@ export function displayOptionsOf(field: EffectiveField, fields: EffectiveField[]
     date: kind === 'date',
     status: field.type === 'status',
     multiLink: field.type === 'multi_link' || field.type === 'link',
+    list: field.type === 'list',
   };
+}
+
+/** The Display with icon checkbox Link, Multiple links, and List already share. */
+function DisplayWithIcon({
+  checked,
+  disabled,
+  title,
+  onChange,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  title: string;
+  onChange: () => void;
+}) {
+  return (
+    <label className={`flex items-center gap-2 ${disabled ? 'opacity-60' : 'cursor-pointer'}`} title={title}>
+      <input
+        type="checkbox"
+        className="size-3.5 accent-[var(--sgp-color-accent)]"
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+      />
+      Display with icon
+    </label>
+  );
 }
 
 /** One view's tick box in a row of the grid; null leaves the cell blank. */
@@ -180,15 +207,17 @@ export function FieldViewDisplayOptions({
   const setLink = (change: Partial<LinkDisplay>) => {
     const next = { ...linkOf(), ...change };
     const clean: LinkDisplay = {
-      ...(next.icon ? { icon: true } : {}),
+      // A List keeps its icons on until this view turns them off, so off is stored as false. A link stores on only.
+      ...(next.icon === true ? { icon: true } : next.icon === false ? { icon: false } : {}),
       ...(next.hyperlink ? { hyperlink: true } : {}),
       ...(next.countOnly ? { countOnly: true } : {}),
     };
     setDisplay((current) => ({
       ...current,
-      linkDisplay: withFieldEntry(current.linkDisplay, code, next.icon || next.hyperlink || next.countOnly ? clean : undefined),
+      linkDisplay: withFieldEntry(current.linkDisplay, code, next.icon === true || next.icon === false || next.hyperlink || next.countOnly ? clean : undefined),
     }));
   };
+  const listIconsOn = linkOf().icon !== false;
   const countOnly = !!linkOf().countOnly;
   const countLocked = countOnly ? `Display count only as hyperlink is on, so ${field.label} shows a count, not names. Untick it to use this.` : undefined;
 
@@ -383,11 +412,26 @@ export function FieldViewDisplayOptions({
           </div>
         )}
 
+        {has.list && (
+          <DisplayWithIcon
+            checked={listIconsOn}
+            disabled={!!locked}
+            title={
+              locked ??
+              (listIconsOn
+                ? `${field.label} shows each value's icon in ${viewLabel}. A value with no icon shows its name. Untick to hide icons.`
+                : `${field.label} shows names only in ${viewLabel}. Tick to show each value's icon. A value with no icon still shows its name.`)
+            }
+            onChange={() => setLink({ icon: !listIconsOn })}
+          />
+        )}
+
         {has.multiLink && (
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Link display</span>
-            <label
-              className={`flex items-center gap-2 ${locked || countLocked ? 'opacity-60' : 'cursor-pointer'}`}
+            <DisplayWithIcon
+              checked={!!linkOf().icon}
+              disabled={countOnly}
               title={
                 locked ??
                 countLocked ??
@@ -395,16 +439,8 @@ export function FieldViewDisplayOptions({
                   ? `${field.label} shows each linked record's table icon in ${viewLabel}. Untick to hide icons.`
                   : `${field.label} shows names only in ${viewLabel}. Tick to show each linked record's table icon.`)
               }
-            >
-              <input
-                type="checkbox"
-                className="size-3.5 accent-[var(--sgp-color-accent)]"
-                checked={!!linkOf().icon}
-                disabled={countOnly}
-                onChange={() => setLink({ icon: !linkOf().icon })}
-              />
-              Display with icon
-            </label>
+              onChange={() => setLink({ icon: !linkOf().icon })}
+            />
             <label
               className={`flex items-center gap-2 ${locked || countLocked ? 'opacity-60' : 'cursor-pointer'}`}
               title={

@@ -330,7 +330,7 @@ export function QueryCell({ field, record, table, direction, statusDisplay, wrap
 }
 
 /**
- * The header of one split column: the value it counts. Plain text by default; a Status or an icon List can show it as
+ * The header of one split column: the value it counts. Plain text by default; a Status or a List with an icon can show it as
  * a pill (full or short name) or only its icon, set on the query field.
  */
 export function SplitHeaderLabel({ splitOf, direction }: { splitOf: NonNullable<SplitField['splitOf']>; direction: Direction }) {

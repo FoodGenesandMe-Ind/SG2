@@ -17,7 +17,7 @@ import { personName } from './people';
 import { EditableCell, lockText, RecordCell, SummaryValue, useInlineEdit } from './TableGrid';
 import { AddFieldsButton } from './columns';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
-import { ChoicePill, isChoiceField } from './StatusPill';
+import { ChoicePill, isChoiceField, listIconShown } from './StatusPill';
 import { allGroupIds, groupingResetKey, idsAtDepth, useOpenSet } from './grouping';
 import { cellText, linkedName, type RecordGroup, type TablePageModel } from './tablePage';
 import { summariesFor } from './summaries';
@@ -382,10 +382,10 @@ function HeaderValue({
         {isChoiceField(field) ? (
           <>
             <span className="hidden @[15rem]:inline-flex">
-              <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />
+              <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} showIcon={listIconShown(field, linkDisplay)} />
             </span>
             <span className="inline-flex @[15rem]:hidden">
-              <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display="icon" />
+              <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display="icon" showIcon={listIconShown(field, linkDisplay)} />
             </span>
           </>
         ) : undefined}
@@ -958,7 +958,7 @@ export function KanbanView({
             >
               <header className="flex items-center gap-2 px-1 text-sm">
                 {column.status && isChoiceField(field) ? (
-                  <ChoicePill field={field} code={column.status} pillStyle={direction.pillStyle} display={statusDisplay} />
+                  <ChoicePill field={field} code={column.status} pillStyle={direction.pillStyle} display={statusDisplay} showIcon={listIconShown(field, linkDisplay?.[field.api_name])} />
                 ) : (
                   <span className="min-w-0 truncate font-semibold">{column.label}</span>
                 )}
@@ -1467,7 +1467,7 @@ function thumbField(
           lock={lockOf?.(shot.id)}
           {...cellProps(shot, field, 'below')}
         >
-          {isChoiceField(field) ? <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} /> : undefined}
+          {isChoiceField(field) ? <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} showIcon={listIconShown(field, linkDisplay)} /> : undefined}
         </EditableCell>
       </span>
     );

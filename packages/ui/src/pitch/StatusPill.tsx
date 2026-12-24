@@ -1,4 +1,4 @@
-import { choiceOf, statusValues, type FieldDef, type ListValue, type StatusDisplay } from '@sgp/mock-data';
+import { choiceOf, statusValues, type FieldDef, type LinkDisplay, type ListValue, type StatusDisplay } from '@sgp/mock-data';
 import type { CSSProperties } from 'react';
 import { readableTextOn } from './color';
 import type { PillStyle } from './directions';
@@ -9,20 +9,33 @@ export function isChoiceField(field: Pick<FieldDef, 'type'> | undefined) {
   return field?.type === 'status' || field?.type === 'list';
 }
 
+/**
+ * Whether a view draws a List value's icon. A List shows a stored icon unless this view turned Display with icon off.
+ * A value with no icon still shows its name. Status always draws its own icon.
+ */
+export function listIconShown(field: Pick<FieldDef, 'type'>, linkDisplay?: LinkDisplay) {
+  return field.type !== 'list' || linkDisplay?.icon !== false;
+}
+
 /** A Status or List value as a pill, in the value's own icon and color. */
 export function ChoicePill({
   field,
   code,
   pillStyle,
   display = 'long',
+  showIcon = true,
 }: {
   field: Pick<FieldDef, 'type' | 'options' | 'validValues'>;
   code: string;
   pillStyle: PillStyle;
   display?: StatusDisplay;
+  /** False hides a List value's icon and shows its name. Status ignores this. */
+  showIcon?: boolean;
 }) {
   if (!code) return null;
-  return <StatusPill code={code} value={choiceOf(field, code)} pillStyle={pillStyle} display={display} />;
+  const value = choiceOf(field, code);
+  const drawn = !showIcon && value ? { ...value, icon: undefined } : value;
+  return <StatusPill code={code} value={drawn} pillStyle={pillStyle} display={display} />;
 }
 
 export function StatusPill({

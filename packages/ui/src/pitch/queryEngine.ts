@@ -239,9 +239,9 @@ export type SplitField = EffectiveField & {
   };
 };
 
-/** Whether a split's header can show its value other than as plain text: a Status field, or a List field with icons. */
+/** Whether a split's header can show its value other than as plain text: a Status field, or a List field where a value has an icon. */
 export function splitHeaderChoices(splitField: EffectiveField | undefined): boolean {
-  return !!splitField && (splitField.type === 'status' || (splitField.type === 'list' && !!splitField.listIcons));
+  return !!splitField && (splitField.type === 'status' || (splitField.type === 'list' && (splitField.options ?? []).some((value) => !!value.icon)));
 }
 
 /** The columns a split query field shows: one per value of the list, each an extra filter. */
@@ -269,7 +269,7 @@ export function splitColumns(field: EffectiveField, source: Partial<QueryRead> &
         color: look?.color || 'currentColor',
         valueCode: value,
         look,
-        // A plain List (no icons) has no other way to read, so it is always its name.
+        // A List with no icon on any value has no other way to read, so it is always its name.
         header: splitHeaderChoices(splitField) ? (query.splitHeader ?? 'name') : 'name',
       },
     };

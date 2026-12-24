@@ -43,8 +43,8 @@ export function resolveReplacement(code: string, replacements: Record<string, st
  * the only workflow meaning a value has. Hiding a value that records use asks for the value those records move to.
  */
 /**
- * How a value looks. status: icon, color, and short name, always. icons: a List whose values each have an icon and an
- * icon color, both required. names: a List whose values are names only.
+ * How a value looks. status: icon, color, and short name, always. icons: a List value, which may have an icon and an
+ * icon color. names: names only, with no icon picker.
  */
 export type ValueLook = 'status' | 'icons' | 'names';
 
@@ -80,7 +80,7 @@ export function StatusOptions({
   onCreateValue?: (value: ListValue, values: string[]) => void;
   /** When pending moves happen: "right away", "when you update the field". */
   appliedWhen?: string;
-  /** Absent: status for Status, names for a List. */
+  /** Absent: status for Status, icons for a List. A List icon is optional on each value. */
   look?: ValueLook;
   /** Fewest values the field can be left with: 1 once it exists, 0 while it is being made. */
   minValues?: number;
@@ -89,7 +89,7 @@ export function StatusOptions({
   /** A removed value nothing uses is deleted, so its name can be used again. */
   onDeleteValue?: (code: string) => void;
 }) {
-  const look: ValueLook = lookProp ?? (term === STATUS_TERM ? 'status' : 'names');
+  const look: ValueLook = lookProp ?? (term === STATUS_TERM ? 'status' : 'icons');
   const labelOf = (code: string) => pool.find((value) => value.code === code)?.label ?? code;
   const [hiding, setHiding] = useState<{ code: string; to: string } | null>(null);
   const [creating, setCreating] = useState(false);
@@ -656,7 +656,7 @@ function CreateStatus({
   onCreate: (status: StatusValue) => void;
   onCancel: () => void;
 }) {
-  // A status starts with an icon and a color to change; a List value with icons needs both picked; names only, neither.
+  // A status starts with an icon and a color to change. A List value may leave both blank. Names only shows neither.
   const optionalLook = look !== 'status';
   const swatches = [...new Set([...pool, ...statusValues].map((status) => status.color).filter((swatch): swatch is string => !!swatch))];
   const [label, setLabel] = useState(initial?.label ?? '');
@@ -677,11 +677,7 @@ function CreateStatus({
       ? `A ${term.one} with that name already exists`
       : shortTaken
         ? `Another ${term.one} already has the short name ${shortLabel}`
-      : look === 'icons' && !icon
-        ? `Pick an icon for the ${term.one} first`
-        : look === 'icons' && !color
-          ? 'Pick a color for its icon first'
-          : null;
+      : null;
   const shape = {
     ...(shortLabel ? { shortLabel } : optionalLook ? {} : { shortLabel: 'NEW' }),
     ...(look !== 'names' && color ? { color } : {}),
@@ -753,13 +749,13 @@ function CreateStatus({
       {look !== 'names' && (
         <>
           <div className="flex flex-col gap-1">
-            <span className="text-fg-muted">Icon</span>
+            <span className="text-fg-muted">{look === 'icons' ? 'Icon (optional)' : 'Icon'}</span>
             <Suspense fallback={<p className="text-xs text-fg-subtle">Loading icons…</p>}>
               <IconPicker value={icon} color={color || 'currentColor'} onChange={setIcon} />
             </Suspense>
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-fg-muted">Icon color</span>
+            <span className="text-fg-muted">{look === 'icons' ? 'Icon color (optional)' : 'Icon color'}</span>
             <StatusColorPicker
               label="Icon color"
               color={color}
@@ -772,7 +768,7 @@ function CreateStatus({
       )}
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-xs text-fg-subtle">Preview</span>
-        <PreviewValue status={preview} icons={look !== 'names'} />
+        <PreviewValue status={preview} icons={look !== 'names'} required={look === 'status'} />
         <span className="ml-auto flex shrink-0 gap-2">
           <button type="button" className="shrink-0 whitespace-nowrap rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} onClick={onCancel}>
             Cancel
@@ -793,21 +789,21 @@ function CreateStatus({
   );
 }
 
-/** A List value not saved yet, as it shows in a view: its colored icon (when it has icons) beside its name in plain text. */
-function PreviewValue({ status, icons }: { status: StatusValue; icons: boolean }) {
+/** A value not saved yet, as it shows in a view: its colored icon beside its name in plain text, when it has one. */
+function PreviewValue({ status, icons, required }: { status: StatusValue; icons: boolean; required: boolean }) {
   return (
     <span className="flex items-center gap-3">
       <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-fg">
         {icons &&
           (status.icon ? (
             <Icon name={status.icon} size={14} strokeWidth={2} className="shrink-0" style={{ color: status.color || 'var(--sgp-color-text-subtle)' }} />
-          ) : (
+          ) : required ? (
             <span className="size-3.5 shrink-0 rounded-sm border border-dashed border-line-strong" title="No icon picked yet" />
-          ))}
+          ) : null)}
         {status.label}
         {status.shortLabel && <span className="font-mono text-xs text-fg-subtle">{status.shortLabel}</span>}
       </span>
-      {icons && <span className="text-xs text-fg-subtle">The color applies to the icon only; the name stays in the plain text color.</span>}
+      {icons && status.icon && <span className="text-xs text-fg-subtle">The color applies to the icon only; the name stays in the plain text color.</span>}
     </span>
   );
 }

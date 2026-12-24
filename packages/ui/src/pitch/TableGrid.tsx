@@ -21,7 +21,7 @@ import { allGroupIds, groupingResetKey, idsAtDepth, useOpenSet } from './groupin
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
-import { ChoicePill, isChoiceField } from './StatusPill';
+import { ChoicePill, isChoiceField, listIconShown } from './StatusPill';
 import { useToast } from './Toast';
 import { FitList } from './FitList';
 import { applyReverseEdit } from './reverseLinks';
@@ -263,12 +263,12 @@ export function RecordCell({
     return (
       <span className="flex min-w-0 flex-wrap items-center gap-1">
         {raw.map((code, index) => (
-          <ChoicePill key={`${String(code)}-${index}`} field={field} code={String(code ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />
+          <ChoicePill key={`${String(code)}-${index}`} field={field} code={String(code ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} showIcon={listIconShown(field, linkDisplay)} />
         ))}
       </span>
     );
   }
-  if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
+  if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} showIcon={listIconShown(field, linkDisplay)} />;
   if (field.type === 'todos') return <TodoCell raw={raw} />;
   if (field.type === 'multi_link') {
     if (field.api_name === 'project_permissions') {
@@ -728,7 +728,7 @@ export function EditableCell({
     isLock
       ? LOCK_CHOICES
       : choiceOptions(field, shot).map((option) =>
-          isChoiceField(field) ? { ...option, node: <ChoicePill field={field} code={option.id} pillStyle={direction.pillStyle} display="long" /> } : option,
+          isChoiceField(field) ? { ...option, node: <ChoicePill field={field} code={option.id} pillStyle={direction.pillStyle} display="long" showIcon={listIconShown(field, linkDisplay)} /> } : option,
         );
   const value =
     field.api_name === 'locked' ? (

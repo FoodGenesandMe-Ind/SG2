@@ -86,7 +86,10 @@ export interface FieldDef {
    * listed uses Company's. Statuses a project does not show stay in the Company list.
    */
   projectValues?: Record<string, string[]>;
-  /** List fields: true when every value has an icon and an icon color; false when values are names only. */
+  /**
+   * List fields: older fields set this when every value had an icon. Icons are now optional on each value, and a view
+   * chooses whether to show them. Existing values keep the icons they already have.
+   */
   listIcons?: boolean;
   /**
    * List fields only: every option the field offers across the company, with its look. Each project picks and
@@ -111,9 +114,9 @@ export interface FieldDef {
 /** Ways a date can read. DD-Mon-YYYY (12-Dec-2026) is the default everywhere. */
 export type DateFormat = 'DD-Mon-YYYY' | 'YYYY-MM-DD' | 'MM/DD/YYYY' | 'DD/MM/YYYY' | 'Mon D, YYYY';
 
-/** How a multi_link field shows each linked record in a view. */
+/** How a link, multiple links, or List field shows icons in a view. */
 export interface LinkDisplay {
-  /** Show the linked table's icon before each name. */
+  /** Show the linked table's icon, or a List value's icon, before each name. A List shows icons unless this is false. */
   icon?: boolean;
   /** Show each name as a hyperlink to the linked record. */
   hyperlink?: boolean;
@@ -128,7 +131,7 @@ export interface ViewDisplay {
   numberDisplay?: Record<string, NumberDisplay>;
   /** Date format per field code. */
   dateFormat?: Record<string, DateFormat>;
-  /** Icon / hyperlink options per multi_link field code. */
+  /** Icon / hyperlink options per link or List field code. */
   linkDisplay?: Record<string, LinkDisplay>;
   sort?: GroupLevel[];
   grouping?: GroupLevel[];
@@ -230,7 +233,7 @@ export interface QueryDef {
   splitValue?: string;
   /**
    * With `splitBy`: how each split column's header names its value. `name` (the default) is plain text. A Status field,
-   * or a List field whose values have icons, can also show the value as a pill (`long`, `short`) or only its icon (`icon`).
+   * or a List field where a value has an icon, can also show the value as a pill (`long`, `short`) or only its icon (`icon`).
    */
   splitHeader?: 'name' | StatusDisplay;
   /** Linked-table fields the expanded list shows for each record, after its name. */

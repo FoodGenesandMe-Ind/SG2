@@ -2520,83 +2520,6 @@ function FieldHeading({
   );
 }
 
-/** Strips the icon and color from List values: names only. */
-const namesOnly = (values: ListValue[]) => values.map(({ icon: _icon, color: _color, ...value }) => value);
-
-/**
- * Whether a List field's values have icons: all or nothing. With icons, every value needs an icon and an icon color.
- * Turning icons on once values exist is not offered, since those values have none.
- */
-function ListIconsChoice({
-  fieldName,
-  value,
-  hasValues,
-  onChange,
-}: {
-  fieldName: string;
-  value: boolean | undefined;
-  hasValues: boolean;
-  onChange: (icons: boolean) => void;
-}) {
-  const yesBlocked = hasValues && value !== true;
-  const [flash, setFlash] = useState<'yes' | 'no' | null>(null);
-  const [flashN, setFlashN] = useState(0);
-  const mark = (which: 'yes' | 'no') => {
-    setFlash(which);
-    setFlashN((n) => n + 1);
-  };
-  return (
-    <fieldset className="flex flex-col gap-1 text-sm">
-      <legend className="mb-1 text-fg-muted">Do its values have icons?</legend>
-      <label
-        className={`relative flex w-fit items-center gap-2 ${yesBlocked ? 'text-fg-subtle' : ''}`}
-        title={
-          yesBlocked
-            ? `${fieldName} already has values without icons. With icons, every value needs an icon and an icon color, so remove the values first.`
-            : value === true
-              ? `On: every value of ${fieldName} has an icon and an icon color.`
-              : `Every value of ${fieldName} gets an icon and an icon color, both required.`
-        }
-      >
-        <input
-          type="radio"
-          className="accent-accent"
-          checked={value === true}
-          disabled={yesBlocked}
-          onChange={() => {
-            onChange(true);
-            mark('yes');
-          }}
-        />
-        Yes: each value has an icon and an icon color
-        <SaveFlash n={flash === 'yes' ? flashN : 0} />
-      </label>
-      <label
-        className="relative flex w-fit items-center gap-2"
-        title={
-          value === false
-            ? `On: the values of ${fieldName} are names only.`
-            : hasValues
-              ? `Values become names only; their icons and colors are removed.`
-              : `The values of ${fieldName} are names only, with no icon or color.`
-        }
-      >
-        <input
-          type="radio"
-          className="accent-accent"
-          checked={value === false}
-          onChange={() => {
-            onChange(false);
-            mark('no');
-          }}
-        />
-        No: names only
-        <SaveFlash n={flash === 'no' ? flashN : 0} />
-      </label>
-    </fieldset>
-  );
-}
-
 /**
  * The tables a link field can point to: one or any number. A Link holds one record from any of them; Multiple links
  * hold any number.
@@ -2789,7 +2712,6 @@ function CustomFieldEditor({
   const [listOptions, setListOptions] = useState<ListValue[]>(field.options ?? []);
   const [listValues, setListValues] = useState<string[]>(field.type === 'list' ? (field.validValues ?? []) : []);
   const [listMoves, setListMoves] = useState<Record<string, string>>(field.statusReplacements ?? {});
-  const [listIcons, setListIcons] = useState<boolean | undefined>(field.listIcons);
   const [unique, setUnique] = useState(field.unique);
   const [required, setRequired] = useState(!!field.required);
   const [queryDraft, setQueryDraft] = useState<QueryDraft>(startQuery);
@@ -2821,7 +2743,6 @@ function CustomFieldEditor({
     setListOptions(field.options ?? []);
     setListValues(field.type === 'list' ? (field.validValues ?? []) : []);
     setListMoves(field.statusReplacements ?? {});
-    setListIcons(field.listIcons);
     setUnique(field.unique);
     setRequired(!!field.required);
     setQueryDraft(startQuery());
@@ -2844,7 +2765,6 @@ function CustomFieldEditor({
         required: !!field.required,
         options: field.options ?? null,
         validValues: field.validValues ?? null,
-        listIcons: field.listIcons ?? null,
         replacements: field.statusReplacements ?? null,
       });
   useEffect(() => {
@@ -2857,7 +2777,6 @@ function CustomFieldEditor({
     setListOptions(field.options ?? []);
     setListValues(field.type === 'list' ? (field.validValues ?? []) : []);
     setListMoves(field.statusReplacements ?? {});
-    setListIcons(field.listIcons);
     // Follow the stored field, not a rename still being typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedFieldKey]);
@@ -2890,9 +2809,7 @@ function CustomFieldEditor({
       ? 'Pick a type for the field first'
       : isLinkType(type) && linkTo.length === 0
         ? 'Pick the table this field links to first'
-        : type === 'list' && listIcons === undefined
-          ? 'Choose whether its values have icons first'
-          : type === 'list' && listValues.length === 0
+        : type === 'list' && listValues.length === 0
             ? 'Add at least one value first'
             : queryNeedsDraft
               ? queryDraftHint(queryDraft, projectId)
@@ -2916,7 +2833,7 @@ function CustomFieldEditor({
       formula: kind === 'calculated' ? (formulaDraft.formula ?? undefined) : undefined,
       query: kind === 'query' ? { ...(field.type === 'query' ? field.query : {}), ...queryFromDraft(queryDraft) } : undefined,
       ...(kind === 'list'
-        ? { options: listOptions, validValues: listValues, listIcons, statusReplacements: Object.keys(listMoves).length ? listMoves : undefined }
+        ? { options: listOptions, validValues: listValues, statusReplacements: Object.keys(listMoves).length ? listMoves : undefined }
         : { options: undefined, validValues: undefined, listIcons: undefined, statusReplacements: undefined }),
     };
   };
@@ -3155,23 +3072,9 @@ function CustomFieldEditor({
           />
         )}
         {type === 'list' && (
-          <ListIconsChoice
-            fieldName={fieldName}
-            value={listIcons}
-            hasValues={listValues.length > 0}
-            onChange={(icons) => {
-              const options = icons ? listOptions : namesOnly(listOptions);
-              setListIcons(icons);
-              if (!icons) setListOptions(options);
-              saveNow({ listIcons: icons, options });
-            }}
-          />
-        )}
-        {type === 'list' && listIcons !== undefined && (
           // Enter and Escape belong to the value form here, not to the field's button.
           <div onKeyDown={(event) => event.stopPropagation()}>
             <StatusOptions
-              key={String(listIcons)}
               values={listValues}
               replacements={listMoves}
               usage={usage ?? (() => 0)}
@@ -3179,7 +3082,7 @@ function CustomFieldEditor({
               noun={noun}
               pool={listOptions}
               term={LIST_TERM}
-              look={listIcons ? 'icons' : 'names'}
+              look="icons"
               minValues={field.type === 'list' ? 1 : 0}
               onDeleteValue={(code) => {
                 const options = listOptions.filter((item) => item.code !== code);
@@ -3729,7 +3632,7 @@ function FieldConfig({
           {...(field.type === 'list'
             ? {
                 term: LIST_TERM,
-                look: field.listIcons ? ('icons' as const) : ('names' as const),
+                look: 'icons' as const,
               }
             : {})}
         />

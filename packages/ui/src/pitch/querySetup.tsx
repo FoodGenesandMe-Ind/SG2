@@ -47,7 +47,7 @@ export interface QueryDraft {
   splitBy?: string;
   /** With splitBy: only these values, in this order. Absent: every value the linked records use, in the project's order. */
   splitValues?: string[];
-  /** With splitBy on a Status or icon List: how each column header names its value. Absent: plain name. */
+  /** With splitBy on a Status or a List where a value has an icon: how each column header names its value. Absent: plain name. */
   splitHeader?: StatusDisplay;
 }
 
