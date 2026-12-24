@@ -12,7 +12,7 @@ import type {
   TableView,
 } from '@sgp/mock-data';
 import { DEFAULT_SUMMARY_PLACES, defaultPercentageValue, percentageValues, summaryOption, summaryOptions, summaryPlaces } from './summaries';
-import { Fragment, useEffect, useId, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { kindOf } from './conditionalFormat';
 import { DATE_FORMATS } from './dates';
 import { fieldSystemName } from './formulaEditor';
@@ -127,6 +127,12 @@ export function FieldViewDisplayOptions({
   shown?: boolean;
 }) {
   const summaryRef = useRef<HTMLSelectElement>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const mark = (key: string) => {
+    setFlash(key);
+    setFlashN((n) => n + 1);
+  };
   useEffect(() => {
     if (!focusSummary || !summaryRef.current) return;
     summaryRef.current.scrollIntoView({ block: 'nearest' });
@@ -276,12 +282,16 @@ export function FieldViewDisplayOptions({
             <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Number display</span>
             <label className="flex flex-col gap-1" title={locked ?? `How ${field.label} shows in ${viewLabel}. It shows as ${sample(numberOf())}.`}>
               <span className="text-fg-muted">Style</span>
+              <span className="relative block">
               <select
-                className={control}
+                className={`${control} w-full`}
                 style={height}
                 value={numberOf().style}
                 aria-label={`Number style in ${viewLabel}`}
-                onChange={(event) => setNumber({ style: event.target.value as NumberDisplay['style'] })}
+                onChange={(event) => {
+                  setNumber({ style: event.target.value as NumberDisplay['style'] });
+                  mark('style');
+                }}
               >
                 {DISPLAY_STYLES.map((item) => (
                   <option key={item.value} value={item.value}>
@@ -289,15 +299,21 @@ export function FieldViewDisplayOptions({
                   </option>
                 ))}
               </select>
+              <SaveFlash n={flash === 'style' ? flashN : 0} />
+              </span>
             </label>
             <label className="flex flex-col gap-1" title={locked ?? `Digits after the decimal point in ${viewLabel}: ${numberOf().decimals}.`}>
               <span className="text-fg-muted">Decimals</span>
+              <span className="relative inline-flex w-16">
               <select
                 className={`${control} w-16`}
                 style={height}
                 value={numberOf().decimals}
                 aria-label={`Decimals in ${viewLabel}`}
-                onChange={(event) => setNumber({ decimals: Number(event.target.value) })}
+                onChange={(event) => {
+                  setNumber({ decimals: Number(event.target.value) });
+                  mark('decimals');
+                }}
               >
                 {Array.from({ length: 11 }, (_, n) => (
                   <option key={n} value={n}>
@@ -305,16 +321,22 @@ export function FieldViewDisplayOptions({
                   </option>
                 ))}
               </select>
+              <SaveFlash n={flash === 'decimals' ? flashN : 0} />
+              </span>
             </label>
             {money(numberOf()) && (
               <label className="flex flex-col gap-1" title={locked ?? `The currency ${viewLabel} shows: ${numberOf().currency ?? 'USD'}.`}>
                 <span className="text-fg-muted">Currency</span>
+                <span className="relative inline-flex w-20">
                 <select
                   className={`${control} w-20`}
                   style={height}
                   value={numberOf().currency ?? 'USD'}
                   aria-label={`Currency in ${viewLabel}`}
-                  onChange={(event) => setNumber({ currency: event.target.value })}
+                  onChange={(event) => {
+                    setNumber({ currency: event.target.value });
+                    mark('currency');
+                  }}
                 >
                   {CURRENCIES.map((currency) => (
                     <option key={currency} value={currency}>
@@ -322,6 +344,8 @@ export function FieldViewDisplayOptions({
                     </option>
                   ))}
                 </select>
+                <SaveFlash n={flash === 'currency' ? flashN : 0} />
+                </span>
               </label>
             )}
           </div>
@@ -332,8 +356,9 @@ export function FieldViewDisplayOptions({
             <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Date display</span>
             <label className="flex flex-col gap-1" title={locked ?? `How ${field.label} shows dates in ${viewLabel}.`}>
               <span className="text-fg-muted">Format</span>
+              <span className="relative block">
               <select
-                className={control}
+                className={`${control} w-full`}
                 style={height}
                 value={dateFormat}
                 aria-label={`Date format in ${viewLabel}`}
@@ -343,6 +368,7 @@ export function FieldViewDisplayOptions({
                     ...current,
                     dateFormat: withFieldEntry(current.dateFormat, code, format === 'DD-Mon-YYYY' ? undefined : format),
                   }));
+                  mark('date');
                 }}
               >
                 {DATE_FORMATS.map((item) => (
@@ -351,6 +377,8 @@ export function FieldViewDisplayOptions({
                   </option>
                 ))}
               </select>
+              <SaveFlash n={flash === 'date' ? flashN : 0} />
+              </span>
             </label>
           </div>
         )}
@@ -430,9 +458,10 @@ export function FieldViewDisplayOptions({
             }
           >
             <span className="text-fg-muted">Summarize as</span>
+            <span className="relative block">
             <select
               ref={summaryRef}
-              className={control}
+              className={`${control} w-full`}
               style={height}
               value={summary.kind}
               aria-label={`Summary of ${field.label} in ${viewLabel}`}
@@ -440,6 +469,7 @@ export function FieldViewDisplayOptions({
                 const kind = event.target.value as SummaryKind;
                 const kept = summary.places ? { places: summary.places } : {};
                 setSummary(kind === 'percentage' && field.type !== 'checkbox' ? { kind, value: summaryValue, ...kept } : { kind, ...kept });
+                mark('summary');
               }}
             >
               {summaryGroups.map((group) =>
@@ -460,16 +490,22 @@ export function FieldViewDisplayOptions({
                 ),
               )}
             </select>
+            <SaveFlash n={flash === 'summary' ? flashN : 0} />
+            </span>
           </label>
           {valueChoices.length > 0 && (
             <label className="flex flex-col gap-1" title={locked ?? `The ${field.type === 'status' ? 'status' : 'value'} the percentage counts.`}>
               <span className="text-fg-muted">{field.type === 'status' ? 'Status counted' : 'Value counted'}</span>
+              <span className="relative block">
               <select
-                className={control}
+                className={`${control} w-full`}
                 style={height}
                 value={summaryValue}
                 aria-label={`${field.type === 'status' ? 'Status' : 'Value'} the percentage counts`}
-                onChange={(event) => setSummary({ ...summary, kind: 'percentage', value: event.target.value })}
+                onChange={(event) => {
+                  setSummary({ ...summary, kind: 'percentage', value: event.target.value });
+                  mark('counted');
+                }}
               >
                 {valueChoices.map((item) => (
                   <option key={item.value} value={item.value}>
@@ -477,6 +513,8 @@ export function FieldViewDisplayOptions({
                   </option>
                 ))}
               </select>
+              <SaveFlash n={flash === 'counted' ? flashN : 0} />
+              </span>
             </label>
           )}
           {summary.kind !== 'none' && <p className="text-xs text-fg-subtle">{picked.title} Hover a summary to see how it was worked out.</p>}
@@ -555,6 +593,12 @@ export function FieldDisplayOptions({
   };
 }) {
   const on = (view: TableView) => !enabled || enabled.includes(view);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const mark = (key: string) => {
+    setFlash(key);
+    setFlashN((n) => n + 1);
+  };
   const code = field.api_name;
   const name = <span className="font-mono text-fg">{fieldSystemName(field)}</span>;
   const displayOf = (view: TableView) => (isShotView(view) ? draft.viewDisplay[view] : undefined);
@@ -729,6 +773,7 @@ export function FieldDisplayOptions({
       label: 'Decimals',
       cell: (view, disabled) =>
         shows(view) || !shown ? (
+          <span className="relative inline-flex w-16">
           <select
             aria-label={`Decimals in ${viewName(view)}`}
             disabled={disabled}
@@ -736,12 +781,17 @@ export function FieldDisplayOptions({
             className={`${control} w-16`}
             style={height}
             value={numberOf(view).decimals}
-            onChange={(event) => setNumber(view, { decimals: Number(event.target.value) })}
+            onChange={(event) => {
+              setNumber(view, { decimals: Number(event.target.value) });
+              mark(`decimals:${view}`);
+            }}
           >
             {Array.from({ length: 11 }, (_, n) => (
               <option key={n} value={n}>{n}</option>
             ))}
           </select>
+          <SaveFlash n={flash === `decimals:${view}` ? flashN : 0} />
+          </span>
         ) : null,
     });
     if (viewColumns.some((view) => shows(view) && money(numberOf(view)))) {
@@ -751,6 +801,7 @@ export function FieldDisplayOptions({
         label: 'Currency',
         cell: (view, disabled) =>
           shows(view) && money(numberOf(view)) ? (
+            <span className="relative inline-flex w-20">
             <select
               aria-label={`Currency in ${viewName(view)}`}
               disabled={disabled}
@@ -758,12 +809,17 @@ export function FieldDisplayOptions({
               className={`${control} w-20`}
               style={height}
               value={numberOf(view).currency ?? 'USD'}
-              onChange={(event) => setNumber(view, { currency: event.target.value })}
+              onChange={(event) => {
+                setNumber(view, { currency: event.target.value });
+                mark(`currency:${view}`);
+              }}
             >
               {CURRENCIES.map((currency) => (
                 <option key={currency} value={currency}>{currency}</option>
               ))}
             </select>
+            <SaveFlash n={flash === `currency:${view}` ? flashN : 0} />
+            </span>
           ) : null,
       });
     }
@@ -910,6 +966,12 @@ function DisplayGrid({
       </div>
     </div>
   );
+}
+
+/** Green save flash on the control that just saved. */
+function SaveFlash({ n }: { n: number }) {
+  if (n <= 0) return null;
+  return <span key={n} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />;
 }
 
 function DisplaySection({ children }: { children: ReactNode }) {

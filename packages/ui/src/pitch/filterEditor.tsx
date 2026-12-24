@@ -14,7 +14,7 @@ import { Icon } from './Icon';
 import { relatedField } from './relatedFields';
 import { recordsOf } from './records';
 import { recycledProjectIds } from './recycleStore';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 function liveProjects() {
   const deleted = new Set(recycledProjectIds());
@@ -23,6 +23,21 @@ function liveProjects() {
 
 const height = { height: 'var(--sgp-row-compact)' };
 export const filterControl = 'min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent disabled:cursor-default disabled:opacity-60';
+
+/** Green save flash on the control that just saved. */
+function SaveFlash({ n }: { n: number }) {
+  if (n <= 0) return null;
+  return <span key={n} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />;
+}
+
+function FlashBox({ n, className, children }: { n: number; className?: string; children: ReactNode }) {
+  return (
+    <span className={`relative ${className ?? 'inline-flex min-w-0'}`}>
+      {children}
+      <SaveFlash n={n} />
+    </span>
+  );
+}
 
 const OPS: Array<{ value: FilterOp; label: string }> = [
   { value: 'is', label: 'is' },
@@ -79,6 +94,7 @@ export function FilterGroupsEditor({
   thisRecord,
   locked,
   guided,
+  flashOnSave,
 }: {
   fields: EffectiveField[];
   projectId: string | null;
@@ -88,6 +104,8 @@ export function FilterGroupsEditor({
   /** Set on a query field: filters can point at the record the field is read for. */
   thisRecord?: { label: string; fields: EffectiveField[] };
   locked?: boolean;
+  /** Page query filters save as they change. Flash the control that saved. */
+  flashOnSave?: boolean;
   /**
    * Creating a query: nothing is chosen ahead of time. The operator appears after the field, and the value after the
    * operator. A filter counts only once each of those is chosen.
@@ -96,6 +114,14 @@ export function FilterGroupsEditor({
 }) {
   const match = groupMatch === 'any' ? 'any' : 'all';
   const [opChosen, setOpChosen] = useState<Record<string, true>>({});
+  const [flash, setFlash] = useState<string | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const mark = (key: string) => {
+    if (!flashOnSave) return;
+    setFlash(key);
+    setFlashN((n) => n + 1);
+  };
+  const flashOf = (key: string) => (flashOnSave && flash === key ? flashN : 0);
   const opKey = (groupId: string, index: number) => `${groupId}:${index}`;
   const blankFilter = (): Filter => ({ field: '', op: 'is' });
   const roots = [
@@ -113,6 +139,7 @@ export function FilterGroupsEditor({
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 text-sm text-fg">
           <span className="text-fg-muted">Match</span>
+          <FlashBox n={flashOf('groups')} className="inline-flex w-[5.5rem]">
           <select
             className={`${filterControl} w-[5.5rem]`}
             style={height}
@@ -120,11 +147,15 @@ export function FilterGroupsEditor({
             disabled={locked}
             aria-label="Match groups"
             title={match === 'all' ? 'A record must match every filter group. Switch to any to match one group.' : 'A record must match any filter group. Switch to all to require every group.'}
-            onChange={(event) => onChange({ groupMatch: event.target.value as FilterMatch, groups })}
+            onChange={(event) => {
+              onChange({ groupMatch: event.target.value as FilterMatch, groups });
+              mark('groups');
+            }}
           >
             <option value="all">all</option>
             <option value="any">any</option>
           </select>
+          </FlashBox>
           <span className="text-fg-muted">of these groups</span>
         </label>
         <button
@@ -154,6 +185,7 @@ export function FilterGroupsEditor({
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1.5 text-sm text-fg">
                 <span className="text-fg-muted">Match</span>
+                <FlashBox n={flashOf(`match:${group.id}`)} className="inline-flex w-[5.5rem]">
                 <select
                   className={`${filterControl} w-[5.5rem]`}
                   style={height}
@@ -161,11 +193,15 @@ export function FilterGroupsEditor({
                   disabled={locked}
                   aria-label={`Group ${groupIndex + 1} match`}
                   title={group.match === 'all' ? `Group ${groupIndex + 1} matches all of its filters. Click to switch to any.` : `Group ${groupIndex + 1} matches any of its filters. Click to switch to all.`}
-                  onChange={(event) => patchGroup(groupIndex, { match: event.target.value as FilterMatch })}
+                  onChange={(event) => {
+                    patchGroup(groupIndex, { match: event.target.value as FilterMatch });
+                    mark(`match:${group.id}`);
+                  }}
                 >
                   <option value="all">all</option>
                   <option value="any">any</option>
                 </select>
+                </FlashBox>
                 <span className="text-fg-muted">of these filters</span>
               </label>
               <button
@@ -207,6 +243,7 @@ export function FilterGroupsEditor({
                 const operatorReady = !guided || !!opChosen[key] || seeded;
                 return (
                   <div key={`${group.id}-${filterIndex}`} className="flex flex-wrap items-center gap-2">
+                    <FlashBox n={flashOf(`field:${key}`)} className="inline-flex w-[12rem]">
                     <HopSelect
                       fields={roots}
                       projectId={projectId}
@@ -223,9 +260,12 @@ export function FilterGroupsEditor({
                           return next;
                         });
                         setFilter(groupIndex, filterIndex, { field: code, op: 'is', value: guided ? undefined : defaultFilterValue(resolveField(roots, code, projectId), projectId) });
+                        mark(`field:${key}`);
                       }}
                     />
+                    </FlashBox>
                     {!!filter.field && (
+                      <FlashBox n={flashOf(`op:${key}`)} className="inline-flex w-[9rem]">
                       <select
                         className={`${filterControl} w-[9rem]`}
                         style={height}
@@ -237,6 +277,7 @@ export function FilterGroupsEditor({
                           const op = event.target.value as FilterOp;
                           if (!op) return;
                           setOpChosen((current) => ({ ...current, [key]: true }));
+                          mark(`op:${key}`);
                           // Guided blank filters clear the value until the user picks one. Do not wipe a seeded value
                           // (saved query or This-record link-back) when the operator changes — that blocked Update field.
                           const keepValue = !guided || filter.value !== undefined;
@@ -262,6 +303,7 @@ export function FilterGroupsEditor({
                           </option>
                         ))}
                       </select>
+                      </FlashBox>
                     )}
                     {!!filter.field && operatorReady && filter.op !== 'is_null' && (
                       <FilterValue
@@ -272,10 +314,12 @@ export function FilterGroupsEditor({
                         label={`Group ${groupIndex + 1} filter ${filterIndex + 1}`}
                         thisRecord={thisRecord}
                         pending={guided && filter.value === undefined}
+                        flash={flashOf(`value:${key}`)}
                         onChange={(value) => {
                           if (isQueryToken(value) && value.field) setFilter(groupIndex, filterIndex, { value, op: 'in' });
                           else if (isQueryToken(value)) setFilter(groupIndex, filterIndex, { value, op: field?.type === 'multi_link' ? 'in' : 'is' });
                           else setFilter(groupIndex, filterIndex, { value });
+                          mark(`value:${key}`);
                         }}
                       />
                     )}
@@ -313,6 +357,7 @@ function FilterValue({
   label,
   thisRecord,
   pending,
+  flash = 0,
   onChange,
 }: {
   field: EffectiveField | undefined;
@@ -323,6 +368,8 @@ function FilterValue({
   thisRecord?: { label: string; fields: EffectiveField[] };
   /** Nothing chosen yet: the control asks for a value instead of showing a default. */
   pending?: boolean;
+  /** Save flash on the value control, when this filter saves as it changes. */
+  flash?: number;
   onChange: (value: Filter['value']) => void;
 }) {
   const title = `Value for ${label}`;
@@ -334,6 +381,7 @@ function FilterValue({
     const links = field?.api_name === 'id' ? thisRecord.fields.filter((item) => (item.type === 'link' || item.type === 'multi_link' || item.type === 'person') && !item.related) : [];
     return (
       <span className="flex min-w-0 flex-wrap items-center gap-1">
+        <FlashBox n={flash} className="inline-flex w-[11rem]">
         <select
           className={`${filterControl} w-[11rem]`}
           style={height}
@@ -358,11 +406,12 @@ function FilterValue({
             </option>
           ))}
         </select>
-        {tokenKey ? null : <ScalarValue field={field} filter={{ ...filter, value: isQueryToken(filter.value) ? '' : filter.value }} projectId={projectId} locked={locked} label={label} title={title} multi={multi} onChange={onChange} />}
+        </FlashBox>
+        {tokenKey ? null : <ScalarValue field={field} filter={{ ...filter, value: isQueryToken(filter.value) ? '' : filter.value }} projectId={projectId} locked={locked} label={label} title={title} multi={multi} flash={flash} onChange={onChange} />}
       </span>
     );
   }
-  return <ScalarValue field={field} filter={filter} projectId={projectId} locked={locked} label={label} title={title} multi={multi} pending={pending} onChange={onChange} />;
+  return <ScalarValue field={field} filter={filter} projectId={projectId} locked={locked} label={label} title={title} multi={multi} pending={pending} flash={flash} onChange={onChange} />;
 }
 
 function ScalarValue({
@@ -374,6 +423,7 @@ function ScalarValue({
   title,
   multi,
   pending,
+  flash = 0,
   onChange,
 }: {
   field: EffectiveField | undefined;
@@ -384,12 +434,14 @@ function ScalarValue({
   title: string;
   multi: boolean;
   pending?: boolean;
+  flash?: number;
   onChange: (value: Filter['value']) => void;
 }) {
   const leafCode = field?.related?.field || field?.api_name;
   if (leafCode === 'project') {
     const list = liveProjects();
     return (
+      <FlashBox n={flash} className="inline-flex w-[14rem]">
       <select className={`${filterControl} w-[14rem]`} style={height} value={typeof filter.value === 'string' ? filter.value : ''} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(multi ? [event.target.value] : event.target.value)}>
         {list.map((item) => (
           <option key={item.id} value={item.id}>
@@ -397,11 +449,13 @@ function ScalarValue({
           </option>
         ))}
       </select>
+      </FlashBox>
     );
   }
   if (leafCode === 'sequence') {
     const list = sequences.filter((item) => !projectId || item.project === projectId);
     return (
+      <FlashBox n={flash} className="inline-flex w-[14rem]">
       <select className={`${filterControl} w-[14rem]`} style={height} value={typeof filter.value === 'string' ? filter.value : ''} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(multi ? [event.target.value] : event.target.value)}>
         {list.map((item) => (
           <option key={item.id} value={item.id}>
@@ -409,6 +463,7 @@ function ScalarValue({
           </option>
         ))}
       </select>
+      </FlashBox>
     );
   }
   if (field?.type === 'status' || field?.type === 'list') {
@@ -416,6 +471,7 @@ function ScalarValue({
     if (multi) {
       const selected = new Set(Array.isArray(filter.value) ? filter.value : typeof filter.value === 'string' ? [filter.value] : []);
       return (
+        <FlashBox n={flash} className="inline-flex w-[12rem]">
         <select multiple className={`${filterControl} min-h-[4.5rem] w-[12rem]`} value={[...selected]} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange([...event.target.selectedOptions].map((option) => option.value))}>
           {codes.map((item) => (
             <option key={item.code} value={item.code}>
@@ -423,9 +479,11 @@ function ScalarValue({
             </option>
           ))}
         </select>
+        </FlashBox>
       );
     }
     return (
+      <FlashBox n={flash} className="inline-flex w-[12rem]">
       <select className={`${filterControl} w-[12rem]`} style={height} value={typeof filter.value === 'string' ? filter.value : ''} disabled={locked} aria-label={`${label} value`} title={pending ? 'Pick the value this counts.' : title} onChange={(event) => onChange(event.target.value)}>
         {(pending || filter.value === '' || filter.value === undefined) && <option value="">Pick a value…</option>}
         {codes.map((item) => (
@@ -434,12 +492,14 @@ function ScalarValue({
           </option>
         ))}
       </select>
+      </FlashBox>
     );
   }
   if (field?.type === 'number' || field?.type === 'currency' || field?.type === 'duration' || filter.op === 'lt' || filter.op === 'gt') {
     const badNumber = typeof filter.value === 'string' && filter.value.trim() !== '' && !Number.isFinite(Number(filter.value));
     return (
       <span className="flex items-center gap-1.5">
+        <FlashBox n={flash} className="inline-flex w-[8rem]">
         <input
           type="text"
           inputMode="decimal"
@@ -459,11 +519,13 @@ function ScalarValue({
             }
           }}
         />
+        </FlashBox>
         {badNumber ? <span className="text-xs text-danger">Enter a number.</span> : null}
       </span>
     );
   }
   return (
+    <FlashBox n={flash} className="inline-flex w-[12rem]">
     <input
       type="text"
       className={`${filterControl} w-[12rem]`}
@@ -474,6 +536,7 @@ function ScalarValue({
       title={title}
       onChange={(event) => onChange(multi ? event.target.value.split(',').map((item) => item.trim()).filter(Boolean) : event.target.value)}
     />
+    </FlashBox>
   );
 }
 

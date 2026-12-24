@@ -1396,6 +1396,12 @@ function RolesTab({
   );
 }
 
+/** Green save flash on the control that just saved. */
+function SaveFlash({ n }: { n: number }) {
+  if (n <= 0) return null;
+  return <span key={n} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />;
+}
+
 function UsersTab({
   projectRoles,
   companyRoles,
@@ -1423,6 +1429,16 @@ function UsersTab({
   const [query, setQuery] = useState('');
   const [selectedPersonId, setSelectedPersonId] = useState(pool[0]?.id ?? '');
   const [inspectedRoleId, setInspectedRoleId] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const mark = (key: string) => {
+    setFlash(key);
+    setFlashN((n) => n + 1);
+  };
+
+  useEffect(() => {
+    setFlash(null);
+  }, [selectedPersonId]);
 
   const openFromUsers = (personId: string) => {
     const peerIds = pool.map((person) => person.id);
@@ -1519,26 +1535,30 @@ function UsersTab({
               <section className="flex flex-col gap-2">
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Company permission</h4>
                 <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    className={control}
-                    style={height}
-                    aria-label="Company permission"
-                    title="This person’s one company permission"
-                    value={companyRoleId ?? ''}
-                    onChange={(event) => {
-                      const roleId = event.target.value;
-                      setCompanyAssignments((list) => {
-                        const rest = list.filter((item) => item.personId !== person.id);
-                        return [...rest, { personId: person.id, roleId }];
-                      });
-                    }}
-                  >
-                    {companyRoles.map((role) => (
-                      <option key={role.id} value={role.id}>
-                        {role.name}
-                      </option>
-                    ))}
-                  </select>
+                  <span className="relative inline-flex">
+                    <select
+                      className={control}
+                      style={height}
+                      aria-label="Company permission"
+                      title="This person’s one company permission"
+                      value={companyRoleId ?? ''}
+                      onChange={(event) => {
+                        const roleId = event.target.value;
+                        setCompanyAssignments((list) => {
+                          const rest = list.filter((item) => item.personId !== person.id);
+                          return [...rest, { personId: person.id, roleId }];
+                        });
+                        mark('company');
+                      }}
+                    >
+                      {companyRoles.map((role) => (
+                        <option key={role.id} value={role.id}>
+                          {role.name}
+                        </option>
+                      ))}
+                    </select>
+                    <SaveFlash n={flash === 'company' ? flashN : 0} />
+                  </span>
                   {companyRoleId && (
                     <button
                       type="button"
@@ -1564,29 +1584,33 @@ function UsersTab({
                       className="flex flex-wrap items-center gap-2 rounded-md border border-line px-2 py-2"
                     >
                       <span className="min-w-[8rem] flex-1 text-sm">{listedProjectName(item.projectId)}</span>
-                      <select
-                        className={control}
-                        style={height}
-                        aria-label={`Permission on ${listedProjectName(item.projectId)}`}
-                        title={`Permission on ${listedProjectName(item.projectId)}. One permission per project.`}
-                        value={item.roleId}
-                        onChange={(event) => {
-                          const roleId = event.target.value;
-                          setMemberships((list) =>
-                            list.map((row) =>
-                              row.personId === item.personId && row.projectId === item.projectId
-                                ? { ...row, roleId }
-                                : row,
-                            ),
-                          );
-                        }}
-                      >
-                        {projectRoles.map((role) => (
-                          <option key={role.id} value={role.id}>
-                            {role.name}
-                          </option>
-                        ))}
-                      </select>
+                      <span className="relative inline-flex">
+                        <select
+                          className={control}
+                          style={height}
+                          aria-label={`Permission on ${listedProjectName(item.projectId)}`}
+                          title={`Permission on ${listedProjectName(item.projectId)}. One permission per project.`}
+                          value={item.roleId}
+                          onChange={(event) => {
+                            const roleId = event.target.value;
+                            setMemberships((list) =>
+                              list.map((row) =>
+                                row.personId === item.personId && row.projectId === item.projectId
+                                  ? { ...row, roleId }
+                                  : row,
+                              ),
+                            );
+                            mark(`project:${item.projectId}`);
+                          }}
+                        >
+                          {projectRoles.map((role) => (
+                            <option key={role.id} value={role.id}>
+                              {role.name}
+                            </option>
+                          ))}
+                        </select>
+                        <SaveFlash n={flash === `project:${item.projectId}` ? flashN : 0} />
+                      </span>
                       <button
                         type="button"
                         className="rounded-md border border-line-strong px-2 text-sm hover:bg-row-hover"

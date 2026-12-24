@@ -244,6 +244,7 @@ export function QueryBuilder({
         groupMatch={match}
         groups={userGroups}
         onChange={(next) => emit({ groupMatch: next.groupMatch, userGroups: next.groups })}
+        flashOnSave
       />
       <ApiJson
         className="border-t border-line pt-3"

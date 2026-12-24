@@ -20,6 +20,12 @@ function keyed(level: GroupLevel): DraftLevel {
   return { ...level, key: `level-${levelKey}` };
 }
 
+/** Green save flash on the control that just saved. */
+function SaveFlash({ n }: { n: number }) {
+  if (n <= 0) return null;
+  return <span key={n} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />;
+}
+
 const plain = (rows: GroupLevel[]) => rows.map(({ field, direction }) => ({ field, direction }));
 const orderOf = (rows: GroupLevel[]) => JSON.stringify(plain(rows));
 
@@ -170,12 +176,13 @@ export function CompactGroupSort({
   const levelsKey = orderOf(levels);
   const sortKey = orderOf(sort);
   useEffect(() => {
-    setGroupDraft(levels.map(keyed));
+    // Keep the row keys when this editor's own save comes back, so the save flash stays on the control that changed.
+    setGroupDraft((current) => (orderOf(current) === levelsKey ? current : levels.map(keyed)));
     // Reload when the open view's saved grouping changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [levelsKey]);
   useEffect(() => {
-    setSortDraft(sort.map(keyed));
+    setSortDraft((current) => (orderOf(current) === sortKey ? current : sort.map(keyed)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sortKey]);
 
@@ -247,6 +254,12 @@ function CompactLevelColumn({
     if (next) onRows([...rows, keyed({ field: next.api_name, direction: 'asc' })]);
   };
   const addTitle = full ? 'Ten levels is the most' : unused.length === 0 ? 'Every field is already used' : `Add another ${name === 'group' ? 'grouping' : 'sort'} level`;
+  const [flash, setFlash] = useState<string | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const mark = (key: string) => {
+    setFlash(key);
+    setFlashN((n) => n + 1);
+  };
 
   if (rows.length === 0) {
     return (
@@ -276,41 +289,56 @@ function CompactLevelColumn({
         return (
           <div key={level.key} className="flex min-w-0 items-center gap-1.5">
             <span className="w-16 shrink-0 text-sm text-fg-muted">{index === 0 ? label : nextLabel}</span>
-            {hopFields ? (
-              <HopSelect
-                fields={hopFields}
-                projectId={projectId}
-                value={level.field}
-                ariaLabel={index === 0 ? label : `${nextLabel} ${index}`}
-                className={`${control} min-w-0 flex-1`}
-                title={`${fieldLabel}. Open a link to group or sort by one of its fields.`}
-                onChange={(code) => update(level.key, { field: code })}
-              />
-            ) : (
+            <span className="relative min-w-0 flex-1">
+              {hopFields ? (
+                <HopSelect
+                  fields={hopFields}
+                  projectId={projectId}
+                  value={level.field}
+                  ariaLabel={index === 0 ? label : `${nextLabel} ${index}`}
+                  className={`${control} w-full min-w-0`}
+                  title={`${fieldLabel}. Open a link to group or sort by one of its fields.`}
+                  onChange={(code) => {
+                    update(level.key, { field: code });
+                    mark(`${level.key}:field`);
+                  }}
+                />
+              ) : (
+                <select
+                  aria-label={index === 0 ? label : `${nextLabel} ${index}`}
+                  className={`${control} w-full min-w-0`}
+                  style={height}
+                  value={level.field}
+                  onChange={(event) => {
+                    update(level.key, { field: event.target.value });
+                    mark(`${level.key}:field`);
+                  }}
+                >
+                  {options.map((field) => (
+                    <option key={field.api_name} value={field.api_name}>
+                      {field.label}{field.type ? ` ${fieldTypeLabel(field)}` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <SaveFlash n={flash === `${level.key}:field` ? flashN : 0} />
+            </span>
+            <span className="relative w-28 shrink-0">
               <select
-                aria-label={index === 0 ? label : `${nextLabel} ${index}`}
-                className={`${control} min-w-0 flex-1`}
+                aria-label={`${fieldLabel} direction`}
+                className={`${control} w-full`}
                 style={height}
-                value={level.field}
-                onChange={(event) => update(level.key, { field: event.target.value })}
+                value={level.direction}
+                onChange={(event) => {
+                  update(level.key, { direction: event.target.value as GroupLevel['direction'] });
+                  mark(`${level.key}:direction`);
+                }}
               >
-                {options.map((field) => (
-                  <option key={field.api_name} value={field.api_name}>
-                    {field.label}{field.type ? ` ${fieldTypeLabel(field)}` : ''}
-                  </option>
-                ))}
+                <option value="asc">Ascending</option>
+                <option value="desc">Descending</option>
               </select>
-            )}
-            <select
-              aria-label={`${fieldLabel} direction`}
-              className={`${control} w-28 shrink-0`}
-              style={height}
-              value={level.direction}
-              onChange={(event) => update(level.key, { direction: event.target.value as GroupLevel['direction'] })}
-            >
-              <option value="asc">Ascending</option>
-              <option value="desc">Descending</option>
-            </select>
+              <SaveFlash n={flash === `${level.key}:direction` ? flashN : 0} />
+            </span>
             <button
               type="button"
               className="flex size-7 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-danger"
