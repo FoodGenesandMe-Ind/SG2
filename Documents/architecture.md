@@ -208,6 +208,8 @@ Traits live on the Company table definition. Shots and Assets have `has_tasks`. 
 
 **Every table has system fields**, maintained by the platform: ID, Date created, Created by, Date updated, Updated by. A record's info tab shows all fields, including system fields and, on request, hidden fields.
 
+**Public ids (line in the sand, open for debate).** Public record ids are UUIDs, stored as Postgres `uuid`, preferably UUIDv7. The event cursor id is an integer, so a consumer can resume. Event `uuid`, session, correlation, and webhook delivery ids are UUIDs. `api_name` and `ListValue.code` stay readable names. Flow integer ids stay in a migration map only. A UUID is not a permission. The other coherent alternative is Flow-style integer public ids. This is not a settled decision.
+
 Date created (`created_at`) and Date updated (`updated_at`) are `TIMESTAMPTZ`. When Postgres is used, each of those columns defaults to `DEFAULT now()`. The prototype field type for both is Date and time (`datetime`).
 
 ### 4.3 Real tables, not a key-value blob
@@ -730,6 +732,7 @@ The platform comes first, because every tool (script room, world bible, review, 
 20. **Two upstreams:** when a project was created from another project, should its Incoming changes queue show changes from both that project and the root template, labeled by source (recommended)?
 21. **Personal multi-project pages:** confirm they live in the Company level's Personal folder (current assumption), rather than inside Multi-project pages.
 22. **Event downloads:** after a client downloads a range of events and removes it from hosted storage, should the API still answer "this range was exported on date X" so integrations can tell a gap from missing data (recommended)?
+23. **Public ids:** line in the sand, open for debate. Public record ids as UUIDs (Postgres `uuid`, preferably UUIDv7); event cursor id as an integer; event `uuid`, session, correlation, and webhook delivery ids as UUIDs; `api_name` and `ListValue.code` as readable names; Flow integer ids in a migration map only; a UUID is not a permission. The other coherent alternative is Flow-style integer public ids.
 
 ## 15. Decision log
 
@@ -765,3 +768,4 @@ Record decisions here as they are made: date, decision, reasoning, and who decid
 | 2026-12-16 | Company admins can add custom fields on Events. Only those custom fields can be updated. Nobody can create or delete an event, and system Event fields stay read-only. | Integrations can mark an event handled or record which API user processed it, without rewriting history | Nephi |
 | 2026-12-20 | Every input is validated in the client and again on the server. The server is the authority. | A bad value must be refused even when the request skips the UI. | Nephi |
 | 2026-12-23 | System fields `created_at` and `updated_at` are `TIMESTAMPTZ`. When Postgres is used, each defaults to `DEFAULT now()`. | A created or updated time needs a time zone, and the database can stamp it. | Nephi |
+| 2026-12-24 | Line in the sand, open for debate: public record ids are UUIDs, stored as Postgres `uuid`, preferably UUIDv7. The event cursor id is an integer, so a consumer can resume. Event `uuid`, session, correlation, and webhook delivery ids are UUIDs. `api_name` and `ListValue.code` stay readable names. Flow integer ids stay in a migration map only. A UUID is not a permission. The other coherent alternative is Flow-style integer public ids. | A UUID is hard to guess and can stay stable when an import would otherwise renumber records. An integer cursor lets a consumer resume the event stream. Readable catalog names and short list codes stay cheap to store. Permissions still decide access. | Open for debate |
