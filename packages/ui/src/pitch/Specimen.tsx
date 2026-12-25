@@ -65,6 +65,7 @@ import { reverseFieldsFor, setLinkContext, setReverseWriter } from './reverseLin
 import { RecordNavContext, type RecordNav } from './recordNav';
 import { setProjectIcon } from './projectIconStore';
 import { setTableIcon, useTableIcons } from './tableIconStore';
+import { useSchemaChange } from './schemaStore';
 import { findRecord, idsOfValue, isTemplateProject, recordById, recordName, recordsOf, tableIcon, tableLabel, type AnyRecord } from './records';
 import { GlobalSearch, type SearchHit } from './GlobalSearch';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
@@ -424,6 +425,7 @@ export function Specimen({
   const [memberships] = useMemberships();
   const [companyAssignments] = useCompanyAssignments();
   const sessionProjects = useSessionProjects();
+  useSchemaChange();
   const generatedPages = defaultTablePages(sessionProjects);
   const openFields = (_mode: 'fields' | 'view', field?: string, section: 'fields' | 'formats' | 'group' | 'data' | 'summary' = 'fields') => {
     setFieldsMode('view');

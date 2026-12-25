@@ -88,6 +88,11 @@ export function withProjectValues<T extends FieldDef & { companyValues?: string[
 
 const tableConfigCache = new Map<string, EffectiveTable>();
 
+/** Drop cached table config after a table is created or removed. */
+export function clearTableConfigCache() {
+  tableConfigCache.clear();
+}
+
 /**
  * Field and table configuration is Company-owned. `projectId` changes only what a project shows: the statuses a Status
  * field shows, and their order, when the project set its own.

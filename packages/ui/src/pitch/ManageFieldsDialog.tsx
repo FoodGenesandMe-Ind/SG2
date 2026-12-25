@@ -1,6 +1,9 @@
 import {
   apiNameFromLabel,
   choiceOptions,
+  clearTableConfigCache,
+  connectionTableApiName,
+  enableConnectionTable,
   projects,
   statusValues,
   tables,
@@ -56,7 +59,8 @@ import {
   type FieldCondition,
   type RoleDraft,
 } from './roles';
-import { useProjectRoles } from './roleStore';
+import { grantNewTableAccess, useProjectRoles } from './roleStore';
+import { notifySchemaChange } from './schemaStore';
 
 const height = { height: 'var(--sgp-row-compact)' };
 const control = 'min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent';
@@ -88,13 +92,20 @@ function fieldRenameProblem(name: string, fields: EffectiveField[], self: { api_
 /** Types a field can have but nobody picks for a new one: Status is a system field on the tables that have one. */
 const SYSTEM_TYPE_LABELS: Partial<Record<FieldType, string>> = { status: 'Status' };
 
-/** Tables a new link field can point to, by display name. */
-const LINK_TARGETS = tables
-  .filter((table) => table.linkable !== false)
-  .map((table) => ({ api_name: table.api_name, label: table.label }))
-  .sort((a, b) => a.label.localeCompare(b.label));
+/** Tables a link field can point to, by display name. Read live, so a table created in this session is included. */
+function linkTargets() {
+  return tables
+    .filter((table) => table.linkable !== false)
+    .map((table) => ({ api_name: table.api_name, label: table.label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
 
 const tableName = (code: string) => tables.find((table) => table.api_name === code)?.label ?? code;
+
+/** A Link or Multiple links field that is not a reverse or a field read through a link. */
+function showsConnectionTables(field: { type: string; reverseOf?: string; related?: unknown }, ownerTable?: string) {
+  return !!ownerTable && !field.reverseOf && !field.related && isLinkType(field.type as FieldType);
+}
 
 /** A field being edited. Status replacements ride along until the change is saved; they are not part of the schema. */
 export type DraftField = EffectiveField & {
@@ -2372,6 +2383,63 @@ function RequiredOption({
   );
 }
 
+/** One checkbox per enabled link target. Checking it creates that connection table. */
+function ConnectionTables({
+  ownerTable,
+  field,
+  canManage,
+}: {
+  ownerTable?: string;
+  field: { type: string; linkTo?: string[]; reverseOf?: string; related?: unknown };
+  canManage: boolean;
+}) {
+  const [flash, setFlash] = useState<string | null>(null);
+  const [flashN, setFlashN] = useState(0);
+  const [, setTick] = useState(0);
+  if (!showsConnectionTables(field, ownerTable) || !ownerTable) return null;
+  const targets = field.linkTo ?? [];
+  if (!targets.length) return null;
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      {targets.map((target) => {
+        const name = connectionTableApiName(ownerTable, target);
+        const enabled = tables.some((table) => table.api_name === name);
+        const title = !canManage
+          ? 'Enabling a connection table needs permission to manage the schema.'
+          : enabled
+            ? 'Once enabled, cannot be disabled. It must be deleted.'
+            : `Enable ${name} Table is off. Click to create the ${name} table.`;
+        return (
+          <span key={target} className="relative inline-flex w-fit" title={title}>
+            <label className={`flex items-center gap-2 ${enabled || !canManage ? 'text-fg-muted' : ''}`}>
+              <input
+                type="checkbox"
+                checked={enabled}
+                disabled={enabled || !canManage}
+                aria-label={`Enable ${name} Table`}
+                className="accent-[var(--sgp-color-accent)]"
+                onChange={() => {
+                  if (enabled || !canManage) return;
+                  const created = enableConnectionTable(ownerTable, target);
+                  if (!created) return;
+                  clearTableConfigCache();
+                  grantNewTableAccess(created.api_name, ownerTable);
+                  notifySchemaChange();
+                  setFlash(target);
+                  setFlashN((n) => n + 1);
+                  setTick((n) => n + 1);
+                }}
+              />
+              Enable {name} Table
+              <SaveFlash n={flash === target ? flashN : 0} />
+            </label>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Fields the platform writes. A person does not fill them, so Required and uniqueness stay off. */
 const PLATFORM_WRITTEN = new Set([
   'id',
@@ -2539,7 +2607,7 @@ function LinkTablePickers({
   onTables: (next: string[]) => void;
 }) {
   if (!isLinkType(type)) return null;
-  const left = LINK_TARGETS.filter((table) => !picked.includes(table.api_name));
+  const left = linkTargets().filter((table) => !picked.includes(table.api_name));
   const [flash, setFlash] = useState(0);
   return (
     <div className="flex flex-col gap-1 text-sm">
@@ -3134,6 +3202,10 @@ function CustomFieldEditor({
               }}
             />
           )}
+          {!creating && (
+            <ConnectionTables ownerTable={ownerTable} field={{ ...field, type, linkTo }} canManage={true} />
+
+          )}
           {type === 'calculated' && (
             <FormulaEditor
               key={`${field.api_name}:${type}:${formulaRound}`}
@@ -3645,6 +3717,7 @@ function FieldConfig({
           onChange={(linkTo, linkToAll) => save({ linkTo, linkToAll })}
         />
       )}
+      <ConnectionTables ownerTable={ownerTable} field={field} canManage={canManage} />
       {field.type === 'query' && ownerTable && queryDraft && onQueryDraft && (
         canManage ? (
           <>
@@ -3693,7 +3766,8 @@ function FieldConfig({
         !canEditListValues(field) &&
         field.type !== 'query' &&
         field.api_name !== 'locked' &&
-        !canChangeLinkTables(field) && (
+        !canChangeLinkTables(field) &&
+        !showsConnectionTables(field, ownerTable) && (
         <p className="text-sm text-fg-muted">
           {field.system ? 'This system field keeps the settings the table defines. Its name and permissions can still change.' : 'Nothing else to configure for this type of field.'}
         </p>
@@ -3754,7 +3828,7 @@ function LinkTables({
   const all = field.linkToAll ?? field.linkTo ?? [];
   const on = field.linkTo ?? [];
   const locked = canManage ? undefined : 'Changing the tables this field links to needs permission to manage the schema';
-  const left = canAdd ? LINK_TARGETS.filter((table) => !all.includes(table.api_name)) : [];
+  const left = canAdd ? linkTargets().filter((table) => !all.includes(table.api_name)) : [];
   const [flash, setFlash] = useState<string | null>(null);
   const [flashN, setFlashN] = useState(0);
   const mark = (key: string) => {

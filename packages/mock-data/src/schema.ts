@@ -456,3 +456,59 @@ export const tables: TableDef[] = catalog.map((t) => {
 export function tableHasProject(table: { fields: Array<{ api_name: string }> }): boolean {
   return table.fields.some((field) => field.api_name === 'project');
 }
+
+/** Connection table name: the two table API names, then Connection. Shot and Asset make ShotAssetConnection. */
+export function connectionTableApiName(owner: string, target: string) {
+  return `${owner}${target}Connection`;
+}
+
+function fieldCodeFromTable(apiName: string) {
+  return apiName.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+}
+
+function withCatalogFields(table: TableDef): TableDef {
+  const nameField = table.nameField ?? 'name';
+  return {
+    ...table,
+    fields: [...table.fields, ...systemFields.filter((field) => !table.fields.some((own) => own.api_name === field.api_name))].map((field) =>
+      field.api_name === nameField || field.type === 'status' ? { ...field, required: true } : field,
+    ),
+  };
+}
+
+/**
+ * Create the connection table for one enabled link target, if it is not already there.
+ * The table is Company-owned, not system, and gets the usual system fields plus a link to each side.
+ */
+export function enableConnectionTable(owner: string, target: string): TableDef | undefined {
+  const api_name = connectionTableApiName(owner, target);
+  const existing = tables.find((table) => table.api_name === api_name);
+  if (existing) return existing;
+  const ownerTable = tables.find((table) => table.api_name === owner);
+  const targetTable = tables.find((table) => table.api_name === target);
+  if (!ownerTable || !targetTable) return undefined;
+  const taken = new Set<string>();
+  const linkField = (table: TableDef) => {
+    let code = fieldCodeFromTable(table.api_name);
+    if (taken.has(code) || code === 'name' || code === 'project') code = `${code}_link`;
+    taken.add(code);
+    return { api_name: code, label: table.label, type: 'link' as const, linkTo: [table.api_name] };
+  };
+  const projectBased = tableHasProject(ownerTable) && tableHasProject(targetTable);
+  const created = withCatalogFields({
+    api_name,
+    label: api_name,
+    scope: 'company',
+    system: false,
+    icon: 'link',
+    nameField: 'name',
+    fields: [
+      ...(projectBased ? [projectLink] : []),
+      { api_name: 'name', label: `${api_name} name`, type: 'text' },
+      linkField(ownerTable),
+      linkField(targetTable),
+    ],
+  });
+  tables.push(created);
+  return created;
+}

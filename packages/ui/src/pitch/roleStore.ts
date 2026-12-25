@@ -1,14 +1,17 @@
 import { useSyncExternalStore } from 'react';
-import type { Project } from '@sgp/mock-data';
+import { tables, type Project } from '@sgp/mock-data';
 import { setPersonPermissions, setSessionProjects } from './records';
 import {
   COMPANY_ASSIGNMENTS,
   COMPANY_ROLES,
+  FULL_WRITE,
+  HIDDEN,
   MEMBERSHIPS,
   PROJECT_ROLES,
   READ,
   eventSystemFieldLocked,
   type CompanyAssignment,
+  type FieldAccess,
   type Membership,
   type RoleDraft,
 } from './roles';
@@ -121,6 +124,35 @@ export function restoreRoleStores(snapshot: RoleStoresSnapshot) {
   companyAssignments = snapshot.companyAssignments;
   sessionProjects = snapshot.sessionProjects;
   emit();
+}
+
+/**
+ * A table created in this session is not in the roles that loaded with the schema.
+ * Give each role the same reach it already has on the owning table, so an admin can use the new table.
+ */
+export function grantNewTableAccess(table: string, owner: string) {
+  const fields = tables.find((item) => item.api_name === table)?.fields.map((field) => field.api_name) ?? [];
+  if (!fields.length) return;
+  const grant = (roles: RoleDraft[]) =>
+    roles.map((role) => {
+      if (role.tables[table]) return role;
+      const ownerAccess = role.tables[owner];
+      const values = ownerAccess ? Object.values(ownerAccess) : [];
+      const access: FieldAccess = values.some((item) => item.kind === 'write')
+        ? FULL_WRITE
+        : values.some((item) => item.kind === 'read')
+          ? READ
+          : HIDDEN;
+      return {
+        ...role,
+        tables: {
+          ...role.tables,
+          [table]: Object.fromEntries(fields.map((code) => [code, structuredClone(access)])),
+        },
+      };
+    });
+  setProjectRoles(grant(getProjectRoles()));
+  setCompanyRoles(grant(getCompanyRoles()));
 }
 
 function useStoreValue<T>(read: () => T): T {

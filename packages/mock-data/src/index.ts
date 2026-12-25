@@ -17,7 +17,7 @@ export { projects, sequences } from './project';
 export { assets, shots, tasks, versions } from './generate';
 export { notes, teams, teamsAvailable, noteAddressesPerson } from './notes';
 export { issues, issueComments, reels } from './customTables';
-export { tables, tableHasProject } from './schema';
+export { tables, tableHasProject, connectionTableApiName, enableConnectionTable } from './schema';
 export {
   exampleConditionalFormats,
   exampleProjectFormats,
@@ -39,6 +39,7 @@ export {
   resolvePageScope,
   resolveQueryScope,
   resolveTableConfig,
+  clearTableConfigCache,
   withProjectValues,
   apiNameFromLabel,
   sameScope,

@@ -42,6 +42,7 @@ Rules already in force:
 16. **A table is project-based when it has the** `project` **field.** There is no `has_project` trait. The table-creation wizard can add that field; the field itself is the rule.
 17. **Page** is the destination. **Save** is a verb: you save the page into the left nav; you can save the Page into My Pages; you can save the altered page as a new page and give it a new name.
 18. **A field's type cannot be changed after it is created.** The Type picker exists only while creating; every other setting (name, values, formula, query, permissions) can change.
+19. **Connection table** `api_name` **and label** are the owning table's `api_name`, the linked table's `api_name`, then `Connection`: `ShotAssetConnection`, `ShotVersionConnection`.
 
 ---
 
@@ -188,5 +189,6 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2026-12-21        | Event `When` is a date and time. Field type id is `datetime`; UI label is Date and time.                                                                                                                                                                                                                                                                   | Nephi |
 | 2026-12-23        | A **Wiki page** is a saved page whose written content lives on the page.                                                                                                                                                                                                                                                                                   | Nephi |
 | 2026-12-24        | Shot Thumbnail field `api_name` is `thumb`. The label stays Thumbnail. Retire `image` as that field's `api_name`.                                                                                                                                                                                                                                          | Nephi |
+| 2026-12-25        | A connection table is named from the two table API names plus Connection: Shot and Asset make `ShotAssetConnection`. The label is that same name.                                                                                                                                                                                                          | Nephi |
 
 When a new naming decision is made, add it here.
