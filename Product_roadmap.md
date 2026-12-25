@@ -350,6 +350,8 @@ Competitive core of Flow + RV: track work is incomplete without reviewing it.
 ### 3.1 Versions, playlists, and media ingest
 
 - [ ] Version create from upload or pipeline publish
+- [ ] **Must-have: local media storage.** Clients can store their media locally.
+- [ ] SG2 also lets clients store media in the cloud, in many sizes and formats.
 - [ ] Proxy generation (FFmpeg workers), thumbnails, color management hooks (OCIO)
 - [ ] Playlists for dailies
 - [ ] Cuts and reviewing in context of a cut (Flow Review workflows)

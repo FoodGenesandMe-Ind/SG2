@@ -396,6 +396,7 @@ flowchart LR
 - **Free and small teams (cloud):** shared database cluster, schema-per-company.
 - **Studios (cloud dedicated):** their own database, optionally their own cluster.
 - **On-prem and air-gapped:** a single-company install of the same software.
+- **Plans (placeholder).** SG2 offers a free-to-start multi-tenant shared plan, with strategic levels of use before charging starts. SG2 also offers a low-cost single-tenant option, also with strategic levels of use before charging. The charge thresholds are not set.
 
 ### 4.11 Archived projects
 
