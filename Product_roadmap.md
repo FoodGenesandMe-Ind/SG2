@@ -19,7 +19,7 @@ Full guide: **[Documents/storybook_work_guide.md](Documents/storybook_work_guide
 Suggested order (see guide for week-bands):
 
 - [x] Refine new record creation from project and from company page
-- [ ] Create table form - include [thumbnail-and-image-fields.plan.md](http://thumbnail-and-image-fields.plan.md)
+- [ ] Create table form - include [thumbnail-and-image-fields.plan.md](Documents/thumbnail-and-image-fields.plan.md)
 - [ ] Deep dive into Table creation: is_gantt, has_system_thumb, has_replies (aka 'threaded'),
 - [ ] Articulate what happens for Table display / view options when Table is_gantt _and_ has tasks linked to it -- do I have two gantt views??; or I create a Table with multiple is_gantt links -- do I have to pick one for the Gantt view? Can I have multipole gantt views??
 - [ ] Query Builder

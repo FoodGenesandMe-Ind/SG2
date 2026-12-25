@@ -43,6 +43,7 @@ Rules already in force:
 17. **Page** is the destination. **Save** is a verb: you save the page into the left nav; you can save the Page into My Pages; you can save the altered page as a new page and give it a new name.
 18. **A field's type cannot be changed after it is created.** The Type picker exists only while creating; every other setting (name, values, formula, query, permissions) can change.
 19. **Connection table** `api_name` **and label** are the owning table's `api_name`, the linked table's `api_name`, then `Connection`: `ShotAssetConnection`, `ShotVersionConnection`.
+20. **The** `api_name` `thumb` **is reserved** for the system Media field that Thumbnail view requires. A custom field that would take it gets `thumb2`, then `thumb3`, and so on. Its label is not changed.
 
 ---
 
@@ -85,6 +86,8 @@ Rules already in force:
 | **Configure > Database**                        | Configure > Data                                   | Schema configuration tab.                                                                                                                                                                                |
 | **name**                                        | `body` / `description` as the record name field    | The field that holds the record’s name is `name` (including Note and Event). Project code and Asset code stay as ordinary fields whose `api_name` is `code`. Both are user-created examples, not system. |
 | **thumb**                                       | `image` as the Thumbnail field `api_name`          | The Shot Thumbnail field `api_name` is `thumb`. The label stays Thumbnail.                                                                                                                              |
+| **Media**                                       | image, as a field type                             | Field type for images, system or custom. Type id `media`.                                                                                                                                                |
+| **+ Create custom field**                       | + Custom field, Add field                          | The link or button that starts a new field. The button that finishes the form stays Create field.                                                                                                        |
 | **api_name**                                    | field `code`, table `table_name`                   | Shared schema key on `TableDef` and `FieldDef`.                                                                                                                                                          |
 | **ListValue.code** on records                   | storing the long name on records                   | Private short id for Status and List values (`ip`, `wtg`, …). UI shows names; API accepts long and short.                                                                                                |
 
@@ -190,5 +193,6 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2026-12-23        | A **Wiki page** is a saved page whose written content lives on the page.                                                                                                                                                                                                                                                                                   | Nephi |
 | 2026-12-24        | Shot Thumbnail field `api_name` is `thumb`. The label stays Thumbnail. Retire `image` as that field's `api_name`.                                                                                                                                                                                                                                          | Nephi |
 | 2026-12-25        | A connection table is named from the two table API names plus Connection: Shot and Asset make `ShotAssetConnection`. The label is that same name.                                                                                                                                                                                                          | Nephi |
+| 2026-12-25        | The image field type is **Media**. `thumb` is reserved for the system Media field that Thumbnail view requires; a custom field that would take it gets `thumb2`, `thumb3`, and so on. The label that starts a new field is **+ Create custom field**. | Nephi |
 
 When a new naming decision is made, add it here.
