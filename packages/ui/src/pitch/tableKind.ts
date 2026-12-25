@@ -13,7 +13,7 @@ export interface TableKind {
   icon: string;
   /** Names each record: the first column (never hidden), card titles, links, breadcrumbs. */
   nameField: string;
-  /** The image field thumbnails, cards, and kanban cards show, when the table has one. */
+  /** The thumb field thumbnails, cards, and kanban cards show, when the table has one. */
   mediaField?: string;
   /** The status field Kanban columns default to, when the table has one. */
   statusField?: string;
@@ -87,7 +87,7 @@ export function recordLabel(kind: Pick<TableKind, 'noun' | 'nameField'>, record:
 const BOOKKEEPING = new Set(['id', 'project', 'created_at', 'created_by', 'updated_at', 'updated_by']);
 
 /**
- * The columns a page shows before anyone picks them: the image, the name, then the table's other fields in order,
+ * The columns a page shows before anyone picks them: the thumb, the name, then the table's other fields in order,
  * up to eight in all.
  */
 export function defaultColumns(table: EffectiveTable): string[] {

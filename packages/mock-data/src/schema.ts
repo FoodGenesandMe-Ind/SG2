@@ -227,7 +227,7 @@ const catalog: TableDef[] = [
     ],
     fields: [
       { ...projectLink },
-      { api_name: 'image', label: 'Thumbnail', type: 'media', system: true },
+      { api_name: 'thumb', label: 'Thumbnail', type: 'media', system: true },
       { api_name: 'name', label: 'Shot name', type: 'text', system: true, unique: 'project' },
       { api_name: 'sequence', label: 'Sequence', type: 'link', linkTo: ['Sequence'], system: true },
       {

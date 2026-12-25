@@ -206,7 +206,7 @@ export const pages: Page[] = [
       filters: [{ field: 'project', op: 'is', value: LMP }],
       groupBy: 'sequence',
       sort: [{ field: 'name', direction: 'asc' }],
-      columns: ['image', 'name', 'status', 'description', 'frame_in', 'frame_out', 'total_frames', 'due_date', 'animation_due', 'animation_dept', 'latest_approved', 'stage_approved', 'assets', 'asset_status'],
+      columns: ['thumb', 'name', 'status', 'description', 'frame_in', 'frame_out', 'total_frames', 'due_date', 'animation_due', 'animation_dept', 'latest_approved', 'stage_approved', 'assets', 'asset_status'],
     },
     columnSettings: {
       status: { statusDisplay: 'long' },
