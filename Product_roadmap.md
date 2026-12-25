@@ -19,6 +19,9 @@ Full guide: **[Documents/storybook_work_guide.md](Documents/storybook_work_guide
 Suggested order (see guide for week-bands):
 
 - [x] Refine new record creation from project and from company page
+- [ ] Create table form - include [thumbnail-and-image-fields.plan.md](http://thumbnail-and-image-fields.plan.md)
+- [ ] Deep dive into Table creation: is_gantt, has_system_thumb, has_replies (aka 'threaded'),
+- [ ] Articulate what happens for Table display / view options when Table is_gantt _and_ has tasks linked to it -- do I have two gantt views??; or I create a Table with multiple is_gantt links -- do I have to pick one for the Gantt view? Can I have multipole gantt views??
 - [ ] Query Builder
 - [ ] Refine import to create / update
 
@@ -31,10 +34,11 @@ Suggested order (see guide for week-bands):
 - [ ] Refine the add-new-project workflow and dialog
 - [ ] Notes, follow, notifications
 - [ ] Articulate how to-dos work
-- [ ] Refine the wiki
+- [ ] Refine the wiki, add to Permission configurations 'Manage Company Wiki' in Company, and 'Manage Project Wiki' in Project.
 - [ ] Ask for an inventory of plans that have not been built yet
 - [ ] Design the agent chat panel and Agent config for 'bring your own agent' and explore in-app agent that is a resident (free to use, but maybe not as good -- knows how to use the app but may not be as able to 'create a template project for building a theme park')
-- [ ] 
+- [ ]
+- [ ] Define workweeks -- per person? Per project? Gantt should reflect and have system fields: calendar_days and work_days
 
 ---
 
@@ -630,19 +634,19 @@ Commercial packaging, SLAs, and payouts: [Business_roadmap.md](Business_roadmap.
 
 Keep these true continuously; they are not a separate phase.
 
-| Concern                     | Requirement                                                                                                                                |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Platform over hard-coding   | New workflow = tables, fields, pages, permissions, events—not a one-off screen                                                             |
-| One public API              | UI, desktop, DCC, AI, and client scripts share endpoints and permissions                                                                   |
+| Concern                     | Requirement                                                                                                                                                                                                                                                                                    |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platform over hard-coding   | New workflow = tables, fields, pages, permissions, events—not a one-off screen                                                                                                                                                                                                                 |
+| One public API              | UI, desktop, DCC, AI, and client scripts share endpoints and permissions                                                                                                                                                                                                                       |
 | Input validation            | Every input is checked in the client and again on the server. The server is the authority. A bad value is refused with the field and the reason. The client check shows that reason and does not replace the server check. The same rule applies to the UI, the API, desktop, DCC, and agents. |
-| Design library              | Only Approved components; propose missing ones in registry + Storybook                                                                     |
-| Tooltips                    | Every icon states purpose and current state; disabled controls say why                                                                     |
-| i18n plumbing               | New chrome copy goes through the string catalog (§0.4.1); no glued sentences; UTF-8 and locale-aware dates/numbers. Ship English until L16 |
-| Metering                    | Billable resources emit usage events before the feature leaves preview                                                                     |
-| Events                      | If the change happened, the event exists (same transaction)                                                                                |
-| Permissions                 | Field-level secrecy for money and HR; Finance firewall when that module exists                                                             |
-| Accessibility & performance | Dense tables and media review must stay fast on modest hardware                                                                            |
-| Docs                        | Ship admin + artist + TD docs with each user-visible capability                                                                            |
+| Design library              | Only Approved components; propose missing ones in registry + Storybook                                                                                                                                                                                                                         |
+| Tooltips                    | Every icon states purpose and current state; disabled controls say why                                                                                                                                                                                                                         |
+| i18n plumbing               | New chrome copy goes through the string catalog (§0.4.1); no glued sentences; UTF-8 and locale-aware dates/numbers. Ship English until L16                                                                                                                                                     |
+| Metering                    | Billable resources emit usage events before the feature leaves preview                                                                                                                                                                                                                         |
+| Events                      | If the change happened, the event exists (same transaction)                                                                                                                                                                                                                                    |
+| Permissions                 | Field-level secrecy for money and HR; Finance firewall when that module exists                                                                                                                                                                                                                 |
+| Accessibility & performance | Dense tables and media review must stay fast on modest hardware                                                                                                                                                                                                                                |
+| Docs                        | Ship admin + artist + TD docs with each user-visible capability                                                                                                                                                                                                                                |
 
 ---
 

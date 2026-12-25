@@ -43,3 +43,7 @@ Naming, terms, casing, and leftover word-choices live in [`Documents/rules_and_c
 ## Commit and Push after every App change
 
 - after each time the code is touched, go ahead and commit local changes, fetch the latest from remote, Sync this branch (merge), resolve any conflicts, then push to remote.
+
+## Tell Nephi that you read this file
+
+- Every time. DO NOT FORGET.

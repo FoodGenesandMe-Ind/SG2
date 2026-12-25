@@ -1,32 +1,35 @@
 ---
+
 name: Thumbnail and image fields
 overview: Plan the Thumbnail view question at table create, the system thumb field with a locked aspect ratio, framed upload and filmstrips, and custom image fields. Do not build this yet. The Shot.image to Shot.thumb rename is a separate change already requested.
 todos:
-  - id: rename-done
-    content: Shot.image is renamed to Shot.thumb, label Thumbnail. This plan does not redo that rename.
-    status: completed
-  - id: ask-nephi-open
-    content: Confirm the open points before building, including system thumb, aspect ratio, size limits, formats, and the custom field type name.
-    status: pending
-  - id: table-create-thumb
-    content: When a table is created, ask whether it wants a Thumbnail view. If yes, add that table's own thumb system field and enable Thumbnail view.
-    status: pending
-  - id: lock-aspect
-    content: Lock the system thumb field to the table's aspect ratio, and keep Shot on one uniform ratio.
-    status: pending
-  - id: thumb-upload-frame
-    content: Add the thumb upload form, with positioning inside the frame, popular image formats, and a transcoder that right-sizes photos and screenshots.
-    status: pending
-  - id: thumb-filmstrip
-    content: Let the system thumb field hold a filmstrip as well as a still.
-    status: pending
-  - id: custom-image-fields
-    content: Let users create custom image fields with their own aspect-ratio and file-size limits, shown beside the system thumb and separate from Versions and note attachments.
-    status: pending
-  - id: permissions-metering
-    content: Enforce field Read and Edit on every thumb and image byte, and meter stored copies. Do not invent charge thresholds.
-    status: pending
+
+- id: rename-done
+content: Shot.image is renamed to Shot.thumb, label Thumbnail. This plan does not redo that rename.
+status: completed
+- id: ask-nephi-open  
+content: Confirm the open points before building, including system thumb, aspect ratio, size limits, formats, and the custom field type name. *[Nephi: 1) users, upon creating a table have the option in the new table form to 'Enable thumbnail view' (adds a system thumbnail field); if enabled, they pick the aspect ratio, which has a default of 16:9, but we have a 'custom' option that has the user enter 'width' and then 'height'.   2) users have the option to add this field later. Example: I did not put that field on my Assets table, so when I go to Configure>Database>Asset, and hit "+ Custom field" I will see 'system media (enables thumb view)' as a field type; but on Task I don't see that option because I already have it:  a Table can only have one of them, after that a Table can only have additional custom fields of type media.  TBD: file types size limits, my line in the sand is that we accept all standard image formats and transcode them down to the right aspect ratio and a standard format using the minimum number of pixels needed so that we have fast page loads, and use as little storage as possible.]*  
+status: pending
+- id: table-create-thumb
+content: When a table is created, ask whether it wants a Thumbnail view. If yes, add that table's own thumb system field and enable Thumbnail view.
+status: pending
+- id: lock-aspect
+content: Lock the system thumb field to the table's aspect ratio, and keep Shot on one uniform ratio.
+status: pending
+- id: thumb-upload-frame
+content: Add the thumb upload form, with positioning inside the frame, popular image formats, and a transcoder that right-sizes photos and screenshots.
+status: pending
+- id: thumb-filmstrip
+content: Let the system thumb field hold a filmstrip as well as a still.
+status: pending
+- id: custom-image-fields
+content: Let users create custom image fields with their own aspect-ratio and file-size limits, shown beside the system thumb and separate from Versions and note attachments.
+status: pending
+- id: permissions-metering
+content: Enforce field Read and Edit on every thumb and image byte, and meter stored copies. Do not invent charge thresholds.
+status: pending
 isProject: false
+
 ---
 
 # Thumbnail and image fields
