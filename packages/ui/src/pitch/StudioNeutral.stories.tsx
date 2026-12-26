@@ -113,7 +113,7 @@ export const ShotDetailPage: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: shot detail page"
-      intro="What opens when you click a shot. Modeled on Flow's detail page: a large thumbnail beside the key fields and the pipeline at a glance, then tabs. Every tab except Shot info is a page in its own right, with the same view options as any page (Table, Cards, Thumbnails, and Gantt when it has dates). Events is the Event table for this shot and opens in table view, with When wide enough for the full date and time. Each tab has a Tab menu like the Page menu, including Save as new page and Save into My Pages. Add notes from the Notes tab with + Note; open any note for its detail page."
+      intro="What opens when you click a shot. Modeled on Flow's detail page: a large thumbnail beside the key fields and the pipeline at a glance, then tabs. Drag the line under the tabs to resize the card. Every tab except Shot info is a page in its own right: Tab > Configure > Database holds the query that decides what it lists. Right-click a tab to create or delete one. Events is the Event table for this shot and opens in table view, with When wide enough for the full date and time. Each tab has a Tab menu like the Page menu, including Save as new page and Save into My Pages. Add notes from the Notes tab with + Note; open any note for its detail page."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}
@@ -134,7 +134,7 @@ export const RecordDetailPage: StoryObj<Args> = {
   render: (args) => (
     <StoryFrame
       title="Studio neutral: record detail page (any table)"
-      intro="What opens when you click a linked record (an asset, a task, a reel) anywhere a link shows as a hyperlink. Laid out like the Shot detail page: media, name, status, key fields, and the pipeline when the record has tasks, then Events, Info, and one tab per link to or from the record (Pip's Shots and Tasks). Events opens in table view. Each tab has a Tab menu like the Page menu. Tasks open in the gantt. Links in Info are hyperlinks too. Back returns to the page the link was on."
+      intro="What opens when you click a linked record (an asset, a task, a reel) anywhere a link shows as a hyperlink. Laid out like the Shot detail page: media, name, status, key fields, and the pipeline when the record has tasks, then the tabs people made for that table. Events opens in table view. Each tab has a Tab menu like the Page menu, and a right-click menu to create or delete tabs. Links in Info are hyperlinks too. Back returns to the page the link was on."
     >
       <DarkAndLight
         key={`${args.pillStyle}-${args.statusDisplay}`}

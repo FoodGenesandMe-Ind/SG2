@@ -13,6 +13,8 @@ export interface MatchContext {
   projectId?: string | null;
   /** The record a query field is being read for. Page filters leave this out. */
   thisRecord?: AnyRecord;
+  /** Ids of the records the open record's other tabs show, for a filter on "this record and the records on its tabs". */
+  linkedIds?: string[];
   overrides?: Partial<Record<string, AnyRecord[]>>;
 }
 
@@ -27,6 +29,7 @@ function rawOf(record: AnyRecord, filter: Filter, ctx?: MatchContext): unknown {
 function tokenIds(token: QueryToken, ctx?: MatchContext): string[] {
   const record = ctx?.thisRecord;
   if (!record) return [];
+  if (token.linked) return [record.id, ...(ctx?.linkedIds ?? [])];
   if (!token.field) return [record.id];
   return idsOfValue(record[token.field]);
 }

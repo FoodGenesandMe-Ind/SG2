@@ -31,6 +31,7 @@ export {
   branchStatus,
   projectLineage,
   buildNavTree,
+  defaultPageFolder,
   permissionsFor,
   proposalsForTemplate,
   flattenFilters,

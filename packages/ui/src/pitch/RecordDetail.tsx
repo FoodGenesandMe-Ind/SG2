@@ -1,8 +1,5 @@
 import {
-  events,
   resolveTableConfig,
-  tables,
-  tasks as allTasks,
   type Asset,
   type EffectiveField,
   type GroupLevel,
@@ -23,21 +20,22 @@ import type { Direction } from './directions';
 import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { Icon } from './Icon';
 import { PersonLink, personName } from './people';
-import { RecordPage, type DetailTabMenu, type RecordSpec } from './RecordPage';
-import { activitySpec, assetSpec, noteSpec, taskSpec, versionSpec } from './recordSpecs';
+import { RecordPage, type RecordSpec } from './RecordPage';
+import { assetSpec, noteSpec, taskSpec, versionSpec } from './recordSpecs';
 import { useRecordNav, type RecordNav } from './recordNav';
 import { findRecord, idsOfValue, nameKey, recordById, recordName, recordNameLabel, recordsOf, tableIcon, tableLabel, type AnyRecord } from './records';
-import { DetailTabs, HeaderButton } from './detailParts';
+import { DetailFrame } from './DetailFrame';
+import { HeaderButton } from './detailParts';
+import type { TabMenuProps } from './TabPage';
 import { EditableCell, MultiLinkCell, useInlineEdit } from './TableGrid';
 import { fieldEditable } from './cellEdit';
-import { connectionRecordFor, connectionsThrough, isPairField } from './connections';
 import { EditBlockContext, type EditBlock } from './editRules';
 import { linkedNameList, linkIdsOf, projectPermissionLinks, viewsFor } from './tablePage';
 import { reverseFieldsFor } from './reverseLinks';
 import { ChoicePill, isChoiceField } from './StatusPill';
-import { QueryCell, walkVia } from './queryFields';
+import { QueryCell } from './queryFields';
 import type { LockState } from './recordLocks';
-import { labelInText, singular, singularLabel, tableKind } from './tableKind';
+import { labelInText, singular, tableKind } from './tableKind';
 
 const PROJECT_ID = 'prj01';
 /** Platform bookkeeping every table has; the Info tab lists it, the header and list columns skip it. */
@@ -258,64 +256,6 @@ export function linkedSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: R
   return genericSpec(table, rows, ctx, source, open);
 }
 
-/**
- * Custom fields of the connection between this record and each row, as columns after the row's own. Only a tab that
- * follows one link has a connection per row; a longer path joins no single pair.
- */
-function withConnectionColumns(spec: RecordSpec<AnyRecord>, link: LinkTab, table: string, record: AnyRecord, ctx: Ctx, source: RecordSource): RecordSpec<AnyRecord> {
-  if (link.via.length !== 1) return spec;
-  const added = connectionsThrough(table, link.via[0]!).flatMap((through) => {
-    const { api_name } = through.def;
-    const fields = fieldsOf(api_name, source);
-    const custom = fields.filter((field) => !field.hidden && !field.system && !field.reverseOf && !META.has(field.api_name) && !isPairField(api_name, field.api_name) && field.api_name !== 'project');
-    if (!custom.length) return [];
-    const connections = recordsOf(api_name, source.overrides);
-    const byRow = new Map(link.rows.map((row) => [row.id, connectionRecordFor(through, connections, record.id, row.id)]));
-    return custom.map((field) => ({
-      key: `${api_name}.${field.api_name}`,
-      label: field.label,
-      width: field.type === 'multi_link' || field.type === 'link' || field.type === 'text' ? 'minmax(10rem, 1fr)' : '8.5rem',
-      render: (row: AnyRecord) => {
-        const connection = byRow.get(row.id);
-        return connection ? <RecordValue field={field} record={connection} fields={fields} ctx={ctx} table={api_name} owner={recordName(api_name, connection)} /> : null;
-      },
-      sortValue: (row: AnyRecord) => {
-        const connection = byRow.get(row.id);
-        return connection ? sortValue(field, connection) : null;
-      },
-    }));
-  });
-  return added.length ? { ...spec, columns: [...spec.columns, ...added] } : spec;
-}
-
-interface LinkTab {
-  id: string;
-  label: string;
-  table: string;
-  rows: AnyRecord[];
-  /** The path the tab follows, from its configuration. */
-  via: string[];
-  note: string;
-}
-
-/**
- * The table's configured detail tabs. Each walks its links out from this record (see `DetailTabDef`); a tab whose
- * path leads nowhere still shows, empty, so the page keeps the same tabs on every record of the table.
- */
-function configuredTabs(table: string, record: AnyRecord, name: string, source: RecordSource): LinkTab[] {
-  const config = resolveTableConfig(table, record.project ?? PROJECT_ID);
-  return (config?.detailTabs ?? []).flatMap((def) => {
-    const current = walkVia(table, [record], def.via, {
-      projectId: record.project ?? PROJECT_ID,
-      records: (code) => recordsOf(code, source.overrides),
-      fieldsOf: (code) => fieldsOf(code, source),
-    });
-    if (!current.table || !tables.some((item) => item.api_name === current.table)) return [];
-    const rows = def.topLevelOnly ? current.rows.filter((row) => !row[def.topLevelOnly!]) : current.rows;
-    return [{ id: def.label.toLowerCase(), label: def.label, table: current.table, rows, via: def.via, note: `These are the ${def.label.toLowerCase()} of ${name}.` }];
-  });
-}
-
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
@@ -325,14 +265,16 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function RecordInfo({
+export function RecordInfo({
   table,
   record,
   fields,
   ctx,
   name,
   edit,
-  tabMenu,
+  menu,
+  savedHidden,
+  onSaveHidden,
 }: {
   table: string;
   record: AnyRecord;
@@ -340,10 +282,13 @@ function RecordInfo({
   ctx: Ctx;
   name: string;
   edit: DetailEdit | null;
-  tabMenu?: DetailTabMenu;
+  menu: TabMenuProps;
+  /** Whether the tab was saved with hidden fields showing. */
+  savedHidden: boolean;
+  onSaveHidden: (showHidden: boolean) => void;
 }) {
-  const [showHidden, setShowHidden] = useState(false);
-  const [savedHidden, setSavedHidden] = useState(false);
+  const { onSavePage, ...menuProps } = menu;
+  const [showHidden, setShowHidden] = useState(savedHidden);
   const hiddenCount = fields.filter((f) => f.hidden).length;
   const shown = fields.filter((f) => showHidden || !f.hidden);
   const infoPage = (pageName: string, shared: boolean, folderId: string | undefined): TablePage => ({
@@ -351,13 +296,13 @@ function RecordInfo({
     name: pageName,
     type: 'table',
     view: 'table',
-    ownerId: tabMenu?.viewerId ?? 'p01',
+    ownerId: menu.viewerId,
     shared,
     ...(folderId ? { folderId } : {}),
     query: {
       table,
       filters: [
-        ...(tabMenu?.projectId ? [{ field: 'project', op: 'is' as const, value: tabMenu.projectId }] : []),
+        ...(typeof record.project === 'string' ? [{ field: 'project', op: 'is' as const, value: record.project }] : []),
         { field: 'id', op: 'in', value: [record.id] },
       ],
     },
@@ -374,28 +319,16 @@ function RecordInfo({
             Show {hiddenCount} {hiddenCount === 1 ? 'field' : 'fields'} that {hiddenCount === 1 ? 'is' : 'are'} hidden
           </label>
         )}
-        {tabMenu && (
-          <span className={hiddenCount > 0 ? '' : 'ml-auto'}>
-            <PageMenu
-              noun="Tab"
-              pageName={tabMenu.name}
-              shared
-              ownerId={tabMenu.ownerId}
-              viewerId={tabMenu.viewerId}
-              changes={showHidden === savedHidden ? [] : ['Show hidden fields']}
-              levelLabel={tabMenu.levelLabel}
-              folders={tabMenu.folders}
-              defaultFolderId={tabMenu.defaultFolderId}
-              takenPageNames={tabMenu.takenPageNames}
-              personalPageNames={tabMenu.personalPageNames}
-              pageSpace={tabMenu.pageSpace}
-              onRevert={() => setShowHidden(savedHidden)}
-              onSave={() => setSavedHidden(showHidden)}
-              onSaveAs={(pageName, folderId) => tabMenu.onSavePage(infoPage(pageName, true, folderId || undefined))}
-              onSaveToMyPages={(pageName) => tabMenu.onSavePage(infoPage(pageName, false, undefined))}
-            />
-          </span>
-        )}
+        <span className={hiddenCount > 0 ? '' : 'ml-auto'}>
+          <PageMenu
+            {...menuProps}
+            changes={showHidden === savedHidden ? [] : ['Show hidden fields']}
+            onRevert={() => setShowHidden(savedHidden)}
+            onSave={() => onSaveHidden(showHidden)}
+            onSaveAs={(pageName, folderId) => onSavePage(infoPage(pageName, true, folderId || undefined))}
+            onSaveToMyPages={(pageName) => onSavePage(infoPage(pageName, false, undefined))}
+          />
+        </span>
       </div>
       <dl className="grid grid-cols-[12rem_minmax(0,1fr)_14rem] items-center gap-x-4 px-4 text-md">
         {shown.map((f) => (
@@ -436,7 +369,7 @@ function PathBar({ crumbs, onBack, backLabel }: { crumbs: Breadcrumb[]; onBack: 
 
 /**
  * The detail page of any record (an asset, a task, a reel), laid out like the Shot detail page: header with media,
- * name, status and key fields, then Activity, Info, and a tab per link to or from the record.
+ * name, status and key fields, then the tabs people made for the table (see `DetailFrame`).
  */
 export function RecordDetail({
   table,
@@ -448,9 +381,8 @@ export function RecordDetail({
   backLabel,
   onNavigate,
   breadcrumbs,
-  initialTab = 'activity',
+  initialTab,
   onTab,
-  tabMenu,
 }: {
   /** The path taken to this record. */
   breadcrumbs?: Breadcrumb[];
@@ -466,10 +398,7 @@ export function RecordDetail({
   backLabel: string;
   /** Previous / next record of the same table, replacing this page rather than stacking on it. */
   onNavigate: (id: string) => void;
-  /** Page-menu actions for each tab, labeled Tab. */
-  tabMenu?: Omit<DetailTabMenu, 'name' | 'projectId'>;
 }) {
-  const nav = useRecordNav();
   const ctx = { direction, statusDisplay, fieldsOf: useContext(ProjectFieldsContext) };
   const record = recordById(table, id, source.overrides);
   const [tab, setTabState] = useState(initialTab);
@@ -477,7 +406,6 @@ export function RecordDetail({
     setTabState(next);
     onTab?.(next);
   };
-  const [groupings, setGroupings] = useState<Record<string, GroupLevel[]>>({});
   const rootRef = useRef<HTMLDivElement>(null);
   const kindForEdit = tableKind(table, record?.project ?? PROJECT_ID);
   const editBlock: EditBlock | null = source.editBlock ? (row, field) => source.editBlock!(table, row, field) : null;
@@ -506,7 +434,6 @@ export function RecordDetail({
   const kind = tableKind(table, record.project ?? PROJECT_ID);
   const name = recordName(table, record);
   const label = tableLabel(table);
-  const noun = singularLabel(label);
   const siblings = recordsOf(table, source.overrides).filter((row) => row.project == null || row.project === record.project);
   const index = siblings.findIndex((row) => row.id === record.id);
   const status = fields.find((f) => f.type === 'status' && record[f.api_name]);
@@ -519,17 +446,6 @@ export function RecordDetail({
         .filter((f) => !f.hidden && !META.has(f.api_name) && ['date', 'number', 'currency', 'percent', 'duration', 'summary', 'calculated', 'person', 'list'].includes(f.type) && record[f.api_name] != null)
         .slice(0, 6);
   const statusNote = status ? derivedNote(record, status) : null;
-  const links = configuredTabs(table, record, name, source);
-  // The record's own events, plus those of every record its tabs show (a shot's tasks, versions, and notes).
-  const recordIds = new Set([record.id, ...allTasks.filter((task) => task.link === record.id).map((task) => task.id), ...links.flatMap((link) => link.rows.map((row) => row.id))]);
-  const activity = events.filter((event) => recordIds.has(event.record)).sort((a, b) => b.id - a.id);
-  const tabs = [
-    { id: 'activity', label: 'Events', count: activity.length },
-    { id: 'info', label: `${noun} info` },
-    ...links.map((link) => ({ id: link.id, label: link.label, count: link.rows.length })),
-  ];
-  const activeTab = tabs.some((item) => item.id === tab) ? tab : 'activity';
-  const current = links.find((link) => link.id === activeTab);
   const description = typeof record.description === 'string' ? record.description : '';
 
   const nameField = fields.find((f) => f.api_name === (kind?.nameField ?? nameKey(table)));
@@ -539,7 +455,29 @@ export function RecordDetail({
     <div ref={rootRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
       {edit?.toast}
       {edit?.lockedNotice(record.id, true)}
-      <div className="flex shrink-0 flex-col gap-3 border-b border-line px-4 pt-3">
+      <DetailFrame
+        table={table}
+        record={record}
+        projectId={typeof record.project === 'string' ? record.project : null}
+        direction={direction}
+        tab={tab}
+        onTab={setTab}
+        info={(item, menu, onSaveHidden) => (
+          <RecordInfo
+            key={item.id}
+            table={table}
+            record={record}
+            fields={fields}
+            ctx={ctx}
+            name={name}
+            edit={edit}
+            menu={menu}
+            savedHidden={!!item.showHidden}
+            onSaveHidden={onSaveHidden}
+          />
+        )}
+        card={
+          <>
         <PathBar crumbs={breadcrumbs ?? [{ label: 'The Last Lamplighter' }, { label }, { label: name }]} onBack={onBack} backLabel={backLabel} />
         <div className="flex gap-4">
           <div className="relative flex aspect-video w-64 shrink-0 items-center justify-center rounded-md" style={{ background: placeholderThumb(name) }}>
@@ -613,33 +551,9 @@ export function RecordDetail({
             )}
           </div>
         </div>
-        <DetailTabs tabs={tabs} tab={activeTab} onTab={setTab} />
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
-        {activeTab === 'activity' && (
-          <RecordPage
-            spec={activitySpec(activity)}
-            direction={direction}
-            grouping={groupings.activity ?? []}
-            onGrouping={(levels) => setGroupings((all) => ({ ...all, activity: levels }))}
-            groupNote={`These are the events for ${name}. Their grouping is separate from any other page.`}
-            tabMenu={tabMenu ? { ...tabMenu, name: 'Events', projectId: typeof record.project === 'string' ? record.project : null } : undefined}
-          />
-        )}
-        {activeTab === 'info' && <RecordInfo table={table} record={record} fields={fields} ctx={ctx} name={name} edit={edit} tabMenu={tabMenu ? { ...tabMenu, name: `${noun} info`, projectId: typeof record.project === 'string' ? record.project : null } : undefined} />}
-        {current && (
-          <RecordPage
-            key={current.id}
-            spec={withConnectionColumns(linkedSpec(current.table, current.rows, ctx, source, nav), current, table, record, ctx, source)}
-            direction={direction}
-            grouping={groupings[current.id] ?? []}
-            onGrouping={(levels) => setGroupings((all) => ({ ...all, [current.id]: levels }))}
-            groupNote={`${current.note} Their grouping is separate from any other page.`}
-            tabMenu={tabMenu ? { ...tabMenu, name: current.label, projectId: typeof record.project === 'string' ? record.project : null } : undefined}
-          />
-        )}
-      </div>
+          </>
+        }
+      />
     </div>
     </EditBlockContext.Provider>
   );

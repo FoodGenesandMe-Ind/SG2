@@ -1,7 +1,8 @@
-import { choiceOf, choiceOptions, company, folders, projects, resolvePageScope, resolveTableConfig, sequences, shots, tasks, versions, type DashboardPage as DashboardPageDef, type EffectiveField, type Sequence, type Shot, type Task, type Version } from '@sgp/mock-data';
+import { choiceOf, choiceOptions, company, projects, resolvePageScope, resolveTableConfig, sequences, shots, tasks, versions, type DashboardPage as DashboardPageDef, type EffectiveField, type Sequence, type Shot, type Task, type Version } from '@sgp/mock-data';
 import type { EChartsCoreOption } from 'echarts/core';
 import { baseOption, Chart, type ChartTheme } from './Chart';
 import { Icon } from './Icon';
+import { pageFolderPath } from './navStore';
 import { AddButton } from './PageControls';
 import { personName } from './people';
 import { openTodos } from './TasksPage';
@@ -311,8 +312,7 @@ function ChartDashboard({
 function dashboardCrumbs(page: DashboardPageDef): string[] {
   const scope = resolvePageScope(page);
   const projectLabel = scope.level === 'project' ? (projects.find((project) => project.id === scope.projectId)?.name ?? scope.projectId) : company.name;
-  const folder = page.folderId ? folders.find((item) => item.id === page.folderId)?.name : undefined;
-  return [projectLabel, ...(folder && folder !== projectLabel ? [folder] : []), page.name];
+  return [projectLabel, ...pageFolderPath(page), page.name];
 }
 
 export function DashboardPage({ page }: { page?: DashboardPageDef }) {
@@ -321,7 +321,7 @@ export function DashboardPage({ page }: { page?: DashboardPageDef }) {
     return <ChartDashboard title="Studio dashboard" crumbs={dashboardCrumbs(page)} projectId={null} />;
   }
   if (!page || page.id === 'pg-lmp-producer-dashboard') {
-    return <ChartDashboard title="Producer dashboard" crumbs={['The Last Lamplighter', 'Budget', 'Producer dashboard']} projectId={LAMPLIGHTER_ID} />;
+    return <ChartDashboard title="Producer dashboard" crumbs={page ? dashboardCrumbs(page) : ['The Last Lamplighter', 'Budget', 'Producer dashboard']} projectId={LAMPLIGHTER_ID} />;
   }
   const crumbs = dashboardCrumbs(page);
   return (

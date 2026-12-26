@@ -223,6 +223,8 @@ export interface TableTraits {
 export interface QueryToken {
   token: 'this_record';
   field?: string;
+  /** This record and every record its other detail tabs show, so its Events tab can follow its tasks and versions too. */
+  linked?: boolean;
 }
 
 /** What a query field shows once its filters have chosen the linked records. */

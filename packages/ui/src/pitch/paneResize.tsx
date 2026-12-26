@@ -27,6 +27,33 @@ export function PaneResizeHandle({
   );
 }
 
+/** The same handle on a pane's bottom edge: drag up or down. Double-click resets. */
+export function RowResizeHandle({
+  label,
+  title,
+  onPointerDown,
+  onDoubleClick,
+}: {
+  label: string;
+  title: string;
+  onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
+  onDoubleClick: () => void;
+}) {
+  return (
+    <span
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label={label}
+      title={title}
+      className="group/divider absolute -bottom-1 left-0 z-10 flex h-2 w-full cursor-row-resize touch-none items-center"
+      onPointerDown={onPointerDown}
+      onDoubleClick={onDoubleClick}
+    >
+      <span className="h-0.5 w-full bg-transparent group-hover/divider:bg-accent" />
+    </span>
+  );
+}
+
 export type ThreePaneSplits = { left: number; mid: number };
 
 function storedSplits(key: string | undefined, defaults: ThreePaneSplits): ThreePaneSplits {

@@ -1,11 +1,9 @@
 import {
   company,
-  folders,
   pages,
   people,
   permissionsFor,
   resolvePageScope,
-  tablePlacements,
   type EffectiveField,
   normalizeFilterGroups,
   normalizeGroupMatch,
@@ -13,11 +11,12 @@ import {
   resolveTableConfig,
   withProjectValues,
   projects,
-  sameScope,
   tables,
   type ConditionalFormat,
   type Task,
   type StatusDisplay,
+  type Page,
+  type PageScope,
   type TablePage,
   type TableView,
   type ViewDisplay,
@@ -34,7 +33,7 @@ import { ComponentStrip } from './ComponentStrip';
 import type { Direction } from './directions';
 import { GanttZoomSlider, type GanttLayout } from './Gantt';
 import { Icon } from './Icon';
-import { HOME_PAGE_ID, NAV_WIDTH_DEFAULT, NAV_WIDTH_MAX, NAV_WIDTH_MIN, NavTreeSpecimen, PERMISSIONS_PAGE_ID, RECYCLE_BIN_PAGE_ID, SETTINGS_PAGE_ID } from './NavTreeSpecimen';
+import { HOME_PAGE_ID, NAV_WIDTH_DEFAULT, NAV_WIDTH_MAX, NAV_WIDTH_MIN, NavTreeSpecimen, PERMISSIONS_PAGE_ID, RECYCLE_BIN_PAGE_ID, SETTINGS_PAGE_ID, shownFolder } from './NavTreeSpecimen';
 import { SettingsPage } from './SettingsPage';
 import { themeColorStyle, type ThemeMode } from './themeCatalog';
 import { setThemeMode, useSessionTheme } from './themeStore';
@@ -48,6 +47,11 @@ import { RoleEditor } from './RoleEditor';
 import { PersonDetail } from './PersonDetail';
 import { NoteDetail } from './NoteDetail';
 import { PageMenu } from './PageMenu';
+import { CreatePlaceDialog, DeletePlaceDialog, NavContextMenu, type NavTarget } from './pageActions';
+import { addFolder, ADMIN_FOLDER_ID, deleteFolder, deletePage, foldersOfSpace, folderPath, isPageDeleted, liveFolders, moveFolder, movePage, navSnapshot, restoreNav, spaceOfPage, useNavState } from './navStore';
+import { newTabPage, restoreTabs, tabSnapshot } from './detailTabStore';
+import { TabHostContext, type TabHost } from './tabHost';
+import { queryableTableCodes } from './queryEngine';
 import { completeLayout, layoutChanges, layoutFromPage, pageWithLayout, type PageLayout } from './pageLayout';
 import { KanbanFieldSelect } from './RecordPage';
 import { DashboardPage } from './Dashboard';
@@ -98,7 +102,7 @@ import {
   type LegacyPasteIssue,
 } from './recordActions';
 import { groupingLabel, taskGroupFields } from './grouping';
-import { defaultTablePages, getTablePage, pageProject, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, VIEW_LABEL, type TablePageModel } from './tablePage';
+import { defaultTablePages, getTablePage, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, VIEW_LABEL, type TablePageModel } from './tablePage';
 import { countLabel, labelInText, tableKind } from './tableKind';
 import {
   analyzeQuickFilters,
@@ -601,6 +605,8 @@ export function Specimen({
       pageNames,
       tableLabels,
     });
+    const tabs = tabSnapshot();
+    const nav = navSnapshot();
     run();
     offerUndo(describe ? `undo: ${describe} on ${context}` : `undo: save on ${context}`, () => {
       setFieldPatchesBy(before.fieldPatchesBy);
@@ -612,6 +618,8 @@ export function Specimen({
       setSaved(before.saved);
       setPageNames(before.pageNames);
       setTableLabels(before.tableLabels);
+      restoreTabs(tabs);
+      restoreNav(nav);
     });
   };
   /** Field permissions share the Permissions page's store, so they undo on their own. */
@@ -943,44 +951,33 @@ export function Specimen({
   const currentGrouping = shotView ? groupingFor(shotView) : draft.grouping;
   /** The views the page offers in its switcher: those enabled in Page > Configure, or every one the table has. */
   const enabledOf = (all: TableView[]) => (draft.enabledViews ? all.filter((item) => draft.enabledViews!.includes(item)) : all);
-  const projectScope = { level: 'project' as const, projectId: PROJECT_ID };
-  const projectFolders = folders.filter((f) => sameScope(f.scope, projectScope));
   const projectName = basePage.projectId ? String(recordById('Project', basePage.projectId)?.name ?? '') : company.name;
-  const folderLabel = (p: TablePage) => {
-    if (!p.shared) return 'My Pages';
-    const placedId =
-      p.folderId ??
-      tablePlacements.find((item) => {
-        if (item.table !== p.query.table) return false;
-        const project = pageProject(p);
-        return project ? item.scope.level === 'project' && item.scope.projectId === project : item.scope.level === 'company';
-      })?.folderId;
-    return folders.find((f) => f.id === placedId)?.name ?? projectName;
-  };
-  const startPageTrail = (): { project: string; folder?: string; name: string } => {
-    const admin = folders.find((folder) => folder.id === 'f-studio')?.name ?? 'Admin';
+  useNavState();
+  /** The folders a page is in, outermost first; none at the top level of its space. */
+  const folderOf = (page: Page) => shownFolder(page, [...pages, ...generatedPages, ...extraPages]);
+  const foldersAbove = (page: Page) => (page.shared ? folderPath(folderOf(page)) : ['My Pages']);
+  const folderLabel = (p: TablePage) => foldersAbove(p).join(' / ') || projectName;
+  const startPageTrail = (): { project: string; folders?: string[]; name: string } => {
+    const admin = folderPath(ADMIN_FOLDER_ID)[0] ?? 'Admin';
     if (pageId === HOME_PAGE_ID) return { project: company.name, name: 'Home' };
-    if (pageId === PERMISSIONS_PAGE_ID) return { project: company.name, folder: admin, name: 'Permissions' };
-    if (pageId === SETTINGS_PAGE_ID) return { project: company.name, folder: admin, name: 'Settings' };
+    if (pageId === PERMISSIONS_PAGE_ID) return { project: company.name, folders: [admin], name: 'Permissions' };
+    if (pageId === SETTINGS_PAGE_ID) return { project: company.name, folders: [admin], name: 'Settings' };
     if (pageId === RECYCLE_BIN_PAGE_ID) return { project: company.name, name: 'Recycle bin' };
     const dash = dashboardPage(pageId);
     if (dash) {
       const scope = resolvePageScope(dash);
       const project = scope.level === 'project' ? String(recordById('Project', scope.projectId)?.name ?? scope.projectId) : company.name;
-      const folder = !dash.shared ? 'My Pages' : folders.find((folder) => folder.id === dash.folderId)?.name;
-      return { project, folder: folder && folder !== project ? folder : undefined, name: pageNames[dash.id] ?? dash.name };
+      return { project, folders: foldersAbove(dash), name: pageNames[dash.id] ?? dash.name };
     }
     const wiki = wikiPage(pageId);
     if (wiki) {
       const scope = resolvePageScope(wiki);
       const project = scope.level === 'project' ? String(recordById('Project', scope.projectId)?.name ?? scope.projectId) : company.name;
-      const folder = !wiki.shared ? 'My Pages' : folders.find((folder) => folder.id === wiki.folderId)?.name;
-      return { project, folder: folder && folder !== project ? folder : undefined, name: pageNames[wiki.id] ?? wiki.name };
+      return { project, folders: foldersAbove(wiki), name: pageNames[wiki.id] ?? wiki.name };
     }
-    const folder = current ? folderLabel(current) : undefined;
     return {
       project: projectName,
-      folder: folder && folder !== projectName ? folder : undefined,
+      folders: current ? foldersAbove(current) : [],
       name: current?.name ?? kind.label,
     };
   };
@@ -989,7 +986,7 @@ export function Specimen({
     const start = startPageTrail();
     return [
       { label: start.project },
-      ...(start.folder ? [{ label: start.folder }] : []),
+      ...(start.folders ?? []).map((label) => ({ label })),
       lastClickable ? { label: start.name, onClick: closeDetail, title: `Go back to ${start.name}` } : { label: start.name },
     ];
   };
@@ -1036,17 +1033,21 @@ export function Specimen({
 
   /** Page saves write pages, saved layouts, drafts, and the open page; one undo restores the lot. */
   const undoablePageChange = (label: string, run: () => void) => {
-    const before = { extraPages, saved, drafts, pageId };
+    const before = { extraPages, saved, drafts, pageId, pageNames };
+    const nav = navSnapshot();
     run();
     offerUndo(label, () => {
       setExtraPages(before.extraPages);
       setSaved(before.saved);
       setDrafts(before.drafts);
       setPageId(before.pageId);
+      setPageNames(before.pageNames);
+      restoreNav(nav);
     });
   };
-  const saveTabPage = (page: TablePage) => {
-    undoablePageChange(`undo: save on ${page.name}`, () => {
+  /** Adds a page to the left nav and opens it. */
+  const addPage = (page: TablePage, label: string) => {
+    undoablePageChange(label, () => {
       const layout = layoutFromPage(page);
       setExtraPages((list) => [...list, page]);
       setSaved((all) => ({ ...all, [page.id]: layout }));
@@ -1055,7 +1056,7 @@ export function Specimen({
       closeDetail();
     });
   };
-  const listedPages = [...pages, ...generatedPages, ...extraPages];
+  const listedPages = [...pages, ...generatedPages, ...extraPages].filter((page) => !isPageDeleted(page.id));
   const pageSpaceOf = (page: { id: string; query?: { table: string }; type?: string }) => {
     const scope = resolvePageScope(page as (typeof pages)[number]);
     return scope.level === 'project' ? scope.projectId : 'company';
@@ -1065,16 +1066,44 @@ export function Specimen({
       .filter((page) => page.id !== exceptId && pageSpaceOf(page) === space)
       .map((page) => pageNames[page.id] ?? page.name);
   const currentSpace = current ? pageSpaceOf(current) : 'company';
-  const tabMenu = {
-    viewerId,
-    ownerId: viewerId,
-    levelLabel: projectName,
-    folders: [{ id: '', label: `${projectName} (top level)` }, ...projectFolders.map((f) => ({ id: f.id, label: f.name }))],
-    defaultFolderId: '',
-    onSavePage: saveTabPage,
-    takenPageNames: namesInSpace(currentSpace),
-    personalPageNames: namesInSpace('company'),
-    pageSpace: currentSpace === 'company' ? 'company' as const : 'project' as const,
+  const spaceName = (scope: PageScope) => (scope.level === 'project' ? String(recordById('Project', scope.projectId)?.name ?? scope.projectId) : company.name);
+  const folderChoices = (scope: PageScope) => [{ id: '', label: `${spaceName(scope)} (top level)` }, ...foldersOfSpace(scope).map((place) => ({ id: place.id, label: place.path }))];
+  const mayShare = permissionsFor(viewerId).creates_shared_pages;
+  const placesFor: TabHost['placesFor'] = (project) => {
+    const scope: PageScope = project ? { level: 'project', projectId: project } : { level: 'company' };
+    return {
+      levelLabel: spaceName(scope),
+      folders: folderChoices(scope),
+      defaultFolderId: '',
+      takenPageNames: namesInSpace(project ?? 'company'),
+      personalPageNames: namesInSpace('company'),
+      pageSpace: project ? 'project' : 'company',
+    };
+  };
+  const [navMenu, setNavMenu] = useState<{ target: NavTarget; x: number; y: number } | null>(null);
+  /** Asked before a page or folder is made or deleted, from the left nav or the Page menu. */
+  const [navAsk, setNavAsk] = useState<{ kind: 'createPage' | 'createFolder' | 'delete'; target: NavTarget } | null>(null);
+  const targetOf = (page: Page, label: string): NavTarget => ({ label, scope: spaceOfPage(page), spaceLabel: spaceName(spaceOfPage(page)), folderId: folderOf(page), page, personal: !page.shared });
+  const createPageAt = (target: NavTarget, name: string, code: string, folderId: string) => {
+    const project = target.scope.level === 'project' ? target.scope.projectId : null;
+    const def = tables.find((item) => item.api_name === code);
+    const inProject = project && def?.fields.some((field) => field.api_name === 'project');
+    const page = newTabPage(name, name, code, inProject ? [{ id: 'fg-project-scope', match: 'all', filters: [{ field: 'project', op: 'is', value: project }] }] : []);
+    addPage(
+      { ...page, id: `pg-new-${Date.now()}`, view: 'table', ownerId: viewerId, shared: !target.personal, ...(folderId ? { folderId } : {}) },
+      `undo: created the ${name} page`,
+    );
+  };
+  const deletePlace = ({ page, folder, label }: NavTarget) => {
+    if (folder) undoablePageChange(`undo: deleted the ${label} folder`, () => deleteFolder(folder.id));
+    if (page)
+      undoablePageChange(`undo: deleted the ${label} page`, () => {
+        deletePage(page.id);
+        if (page.id === pageId) {
+          setPageId(HOME_PAGE_ID);
+          closeDetail();
+        }
+      });
   };
   const saveCopy = (name: string, where: Pick<TablePage, 'shared' | 'folderId'>) => {
     if (!current) return;
@@ -1093,8 +1122,19 @@ export function Specimen({
       viewerId={viewerId}
       changes={layoutChanges(completeLayout(savedLayout, current), draft, fieldLabel)}
       levelLabel={projectName}
-      folders={[{ id: '', label: `${projectName} (top level)` }, ...projectFolders.map((f) => ({ id: f.id, label: f.name }))]}
-      defaultFolderId={current.folderId ?? ''}
+      folders={folderChoices(spaceOfPage(current))}
+      defaultFolderId={(() => {
+        const folder = folderOf(current);
+        return folderChoices(spaceOfPage(current)).some((choice) => choice.id === folder) ? folder! : '';
+      })()}
+      onDelete={() => setNavAsk({ kind: 'delete', target: targetOf(current, current.name) })}
+      deleteBlocked={
+        folderOf(current) === ADMIN_FOLDER_ID
+          ? 'This page is in Admin, which is part of the platform, so it cannot be deleted.'
+          : current.shared && !mayShare
+            ? 'Your permission does not include deleting shared pages.'
+            : undefined
+      }
       takenPageNames={namesInSpace(currentSpace)}
       personalPageNames={namesInSpace('company')}
       pageSpace={currentSpace === 'company' ? 'company' : 'project'}
@@ -1112,6 +1152,7 @@ export function Specimen({
 
   const activePageId = detail?.kind === 'issue' ? 'pg-issues' : pageId;
   const openPage = (id: string) => {
+    if (isPageDeleted(id)) return;
     if (id !== HOME_PAGE_ID && id !== PERMISSIONS_PAGE_ID && id !== RECYCLE_BIN_PAGE_ID && id !== SETTINGS_PAGE_ID && !dashboardPage(id) && !wikiPage(id) && !tablePage(id)) return;
     const go = () => {
       setPageId(id);
@@ -1127,7 +1168,8 @@ export function Specimen({
       breadcrumbs={[{ label: company.name }, { label: 'Home' }]}
       peerIds={[viewerId]}
       peerIndex={0}
-      tabMenu={tabMenu}
+      direction={direction}
+      statusDisplay={statusDisplay}
     />
   );
   const openRecord = (id: string) => goTo(openable({ kind: 'record', table, id }));
@@ -1238,6 +1280,96 @@ export function Specimen({
       ...reverseFieldsFor(code, project, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatchesBy[key]?.[field.api_name] })),
     ];
   };
+  /** Saves a table's fields for every page and tab that shows it: Settings > Database, and a tab's Configure. */
+  const saveTableFields = (code: string, fields: DraftField[]) => {
+    const own = resolveTableConfig(code, null)?.fields ?? [];
+    const custom = customFieldsBy[code] ?? [];
+    const isCustom = (field: DraftField) => !!field.createdByUser || field.api_name.startsWith('cf-');
+    const kept = new Set(fields.map((field) => field.api_name));
+    const patches = fields
+      .filter((field) => !isCustom(field) && field.api_name !== 'locked' && !field.related)
+      .map((field) => [
+        field.api_name,
+        {
+          label: field.label,
+          api_name: field.api_name,
+          unique: field.unique,
+          required: field.required,
+          formula: field.formula,
+          display: field.display,
+          validValues: field.validValues,
+          companyValues: field.companyValues,
+          hiddenValues: field.hiddenValues,
+          projectValues: field.projectValues,
+          options: field.options,
+          query: field.query,
+          ...(field.linkTo ? { linkTo: field.linkTo, linkToAll: field.linkToAll ?? field.linkTo } : {}),
+          ...(field.reverseOf ? { hidden: field.hidden } : {}),
+        },
+      ]);
+    setFieldPatchesBy((all) => ({ ...all, [code]: { ...all[code], ...Object.fromEntries(patches) } }));
+    const moved = fields.filter((field) => field.statusReplacements);
+    const resets = fields.filter((field) => field.valuesReset);
+    const cleared = custom.filter((field) => !kept.has(field.api_name)).map((field) => field.api_name);
+    if (moved.length || resets.length || cleared.length) {
+      const records = liveRecordsOf(code);
+      setRecordPatches((all) => {
+        const next = { ...all[code] };
+        for (const record of records) {
+          const values: Record<string, unknown> = { ...next[record.id] };
+          for (const field of moved) {
+            const from = String(record[field.api_name] ?? '');
+            if (field.statusReplacements![from]) values[field.api_name] = resolveReplacement(from, field.statusReplacements!);
+          }
+          for (const field of cleared) delete values[field];
+          for (const field of resets) {
+            if (field.valuesReset === 'all') delete values[field.api_name];
+            else if (field.api_name in values) values[field.api_name] = fitLinks(values[field.api_name], field);
+          }
+          if (Object.keys(values).length) next[record.id] = values as Partial<AnyRecord>;
+          else delete next[record.id];
+        }
+        return { ...all, [code]: next };
+      });
+    }
+    setCustomFieldsBy((all) => ({ ...all, [code]: fields.filter(isCustom).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field) }));
+    setRemovedFieldsBy((all) => ({ ...all, [code]: own.filter((field) => !field.system && !kept.has(field.api_name)).map((field) => field.api_name) }));
+  };
+  const hostFields = new Map<string, EffectiveField[]>();
+  const hostRecords = new Map<string, AnyRecord[]>();
+  const tabFieldsOf: TabHost['fieldsOf'] = (code, project) => {
+    const key = `${code}|${project ?? ''}`;
+    if (!hostFields.has(key)) hostFields.set(key, projectFields(code, project).filter((field) => !(removedFieldsBy[code] ?? []).includes(field.api_name)));
+    return hostFields.get(key)!;
+  };
+  const tabHost: TabHost = {
+    viewerId,
+    canManage: canManageSchema,
+    recordsOf: (code) => {
+      if (!hostRecords.has(code)) hostRecords.set(code, liveRecordsOf(code));
+      return hostRecords.get(code)!;
+    },
+    fieldsOf: tabFieldsOf,
+    canRead: (code, record) => canReadRecord(projectRoles, viewerId, code, record, tabFieldsOf(code, typeof record.project === 'string' ? record.project : null)),
+    onEditRecord: permissionsFor(viewerId).read_only ? undefined : (code, id, patch) => writeRecords([{ table: code, id, patch }]),
+    lockOf,
+    editBlockFor: (code) => (record, field) => {
+      const project = typeof record.project === 'string' ? record.project : projectId;
+      return conditionBlock(projectRoles, viewerId, project, code, record, field, tabFieldsOf(code, project));
+    },
+    canManageStatuses: (project) => (project ? projectConfigWrites(viewerId, project, 'manageStatusFields', memberships, projectRoles) : canManageSchema),
+    projectFormatsOf: (code, project) => projectFormatsBy[code] ?? projectConditionalFormats.find((item) => item.projectId === project && item.table === code)?.formats ?? [],
+    tableLabelOf: (code) => tableLabels[code] ?? tableLabel(code),
+    saveFields: (code, fields, formats, name) => {
+      saveTableFields(code, fields);
+      if (formats) setProjectFormatsBy((all) => ({ ...all, [code]: formats }));
+      if (name) setTableLabels((all) => ({ ...all, [code]: name }));
+    },
+    placesFor,
+    savePage: (page) => addPage(page, `undo: save as ${page.name}`),
+    onRolesChange: undoableRoles,
+    undoableSave,
+  };
   /** A field the viewer may edit only under a condition reads only on records that do not meet it. */
   const editBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, projectId, table, record, field, manageFields);
   const linkRead = (linkedTableCode: string, id: string) =>
@@ -1309,7 +1441,6 @@ export function Specimen({
           breadcrumbs={pathCrumbs()}
           initialTab={open.tab}
           onTab={rememberTab}
-          tabMenu={tabMenu}
         />
       );
     }
@@ -1606,6 +1737,7 @@ export function Specimen({
             restoreArchivedProject(projectId);
             offerUndo('undo: unarchive project', () => restoreArchivedProjects(before));
           }}
+          onNavMenu={(target, x, y) => setNavMenu({ target, x, y })}
           viewerId={viewerId}
           extraPages={[...generatedPages, ...extraPages]}
           pageNames={pageNames}
@@ -1631,7 +1763,7 @@ export function Specimen({
                 : pageId === HOME_PAGE_ID
                   ? homeContent
                   : pageId === PERMISSIONS_PAGE_ID
-                    ? <RoleEditor fill pageCrumbs={pageTrailCrumbs()} tabMenu={tabMenu} onAction={(label, undo) => offerUndo(label, undo)} />
+                    ? <RoleEditor fill pageCrumbs={pageTrailCrumbs()} onAction={(label, undo) => offerUndo(label, undo)} />
                     : pageId === RECYCLE_BIN_PAGE_ID
                       ? (
                         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1668,61 +1800,7 @@ export function Specimen({
                                 onSelect={setSettingsTable}
                                 onRolesChange={undoableRoles}
                                 onTableLabel={(code, label) => undoableSave(tableLabel(code), () => setTableLabels((all) => ({ ...all, [code]: label })), 'renamed the table')}
-                                onSave={(code, fields, describe) => undoableSave(tableLabel(code), () => {
-                                  const config = resolveTableConfig(code, null);
-                                  const custom = customFieldsBy[code] ?? [];
-                                  const dropped = [
-                                    ...(config?.fields ?? []).filter((field) => !field.system && !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
-                                    ...custom.filter((field) => !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
-                                  ];
-                                  setFieldPatchesBy((all) => ({
-                                    ...all,
-                                    [code]: {
-                                      ...all[code],
-                                      ...Object.fromEntries(
-                                        fields
-                                          .filter((field) => !field.createdByUser && !field.api_name.startsWith('cf-') && field.api_name !== 'locked' && !field.related)
-                                          .map((field) => [
-                                            field.api_name,
-                                            {
-                                              label: field.label,
-                                              api_name: field.api_name,
-                                              unique: field.unique,
-                                              required: field.required,
-                                              formula: field.formula,
-                                              display: field.display,
-                                              validValues: field.validValues,
-                                              companyValues: field.companyValues,
-                                              hiddenValues: field.hiddenValues,
-                                              projectValues: field.projectValues,
-                                              options: field.options,
-                                              query: field.query,
-                                              ...(field.linkTo ? { linkTo: field.linkTo, linkToAll: field.linkToAll ?? field.linkTo } : {}),
-                                              ...(field.reverseOf ? { hidden: field.hidden, label: field.label } : {}),
-                                            },
-                                          ]),
-                                      ),
-                                    },
-                                  }));
-                                  fields.forEach((field) => {
-                                    const replacements = field.statusReplacements;
-                                    if (!replacements) return;
-                                    setRecordPatches((all) => {
-                                      const next = { ...all[code] };
-                                      for (const record of settingsRecords) {
-                                        const from = String((record as Record<string, unknown>)[field.api_name] ?? '');
-                                        if (!replacements[from]) continue;
-                                        next[record.id] = { ...next[record.id], [field.api_name]: resolveReplacement(from, replacements) };
-                                      }
-                                      return { ...all, [code]: next };
-                                    });
-                                  });
-                                  setCustomFieldsBy((all) => ({
-                                    ...all,
-                                    [code]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
-                                  }));
-                                  setRemovedFieldsBy((all) => ({ ...all, [code]: dropped.filter((item) => (config?.fields ?? []).some((field) => field.api_name === item)) }));
-                                }, describe)}
+                                onSave={(code, fields, describe) => undoableSave(tableLabel(code), () => saveTableFields(code, fields), describe)}
                               />
                             }
                           />
@@ -2248,6 +2326,82 @@ export function Specimen({
           }}
         />
       )}
+      {navMenu && (
+        <NavContextMenu
+          {...navMenu}
+          canShare={mayShare}
+          onClose={() => setNavMenu(null)}
+          onCreatePage={() => setNavAsk({ kind: 'createPage', target: navMenu.target })}
+          onCreateFolder={() => setNavAsk({ kind: 'createFolder', target: navMenu.target })}
+          onDelete={() => setNavAsk({ kind: 'delete', target: navMenu.target })}
+          onMove={(folderId) => {
+            const { page: moved, folder, label, spaceLabel } = navMenu.target;
+            undoablePageChange(`undo: moved ${label} to ${folderPath(folderId).join(' / ') || spaceLabel}`, () => {
+              if (folder) moveFolder(folder.id, folderId);
+              else if (moved) movePage(moved.id, folderId);
+            });
+          }}
+        />
+      )}
+      {navAsk?.kind === 'createPage' && (
+        <CreatePlaceDialog
+          noun="page"
+          about={
+            navAsk.target.personal
+              ? 'A personal page in My Pages. Only you can see it.'
+              : `A shared page in ${navAsk.target.spaceLabel}. Change its query, fields, and views in Page > Configure.`
+          }
+          taken={namesInSpace(navAsk.target.scope.level === 'project' ? navAsk.target.scope.projectId : 'company')}
+          takenNote={navAsk.target.scope.level === 'project' ? 'Page name already taken in this project.' : 'Page name already taken in Company pages.'}
+          tables={queryableTableCodes()
+            .map((code) => ({ value: code, label: tableLabels[code] ?? tableLabel(code) }))
+            .sort((a, b) => a.label.localeCompare(b.label))}
+          places={navAsk.target.personal ? undefined : folderChoices(navAsk.target.scope).map((choice) => ({ value: choice.id, label: choice.label }))}
+          initialPlace={navAsk.target.folderId ?? ''}
+          onClose={() => setNavAsk(null)}
+          onCreate={({ name, table: code, place }) => {
+            createPageAt(navAsk.target, name, code, place);
+            setNavAsk(null);
+          }}
+        />
+      )}
+      {navAsk?.kind === 'createFolder' && (
+        <CreatePlaceDialog
+          noun="folder"
+          about={`A folder in ${navAsk.target.spaceLabel} for its pages and other folders.`}
+          taken={(place) =>
+            liveFolders()
+              .filter((folder) => (folder.parentId ?? '') === place && JSON.stringify(folder.scope) === JSON.stringify(navAsk.target.scope))
+              .map((folder) => folder.name)
+          }
+          takenNote="Folder name already taken here."
+          places={folderChoices(navAsk.target.scope).map((choice) => ({ value: choice.id, label: choice.label }))}
+          initialPlace={navAsk.target.folderId ?? ''}
+          onClose={() => setNavAsk(null)}
+          onCreate={({ name, place }) => {
+            undoablePageChange(`undo: created the ${name} folder`, () => addFolder(name, navAsk.target.scope, place || null));
+            setNavAsk(null);
+          }}
+        />
+      )}
+      {navAsk?.kind === 'delete' && (
+        <DeletePlaceDialog
+          noun={navAsk.target.folder ? 'folder' : 'page'}
+          name={navAsk.target.label}
+          detail={
+            navAsk.target.folder
+              ? `The pages and folders inside it move to ${folderPath(navAsk.target.folder.parentId).slice(-1)[0] ?? `the top level of ${navAsk.target.spaceLabel}`}. You can undo this right after.`
+              : navAsk.target.personal
+                ? 'This page leaves My Pages, with its query, fields, and views. You can undo this right after.'
+                : `This page leaves ${navAsk.target.spaceLabel} for everyone, with its query, fields, and views. You can undo this right after.`
+          }
+          onClose={() => setNavAsk(null)}
+          onConfirm={() => {
+            deletePlace(navAsk.target);
+            setNavAsk(null);
+          }}
+        />
+      )}
       {createRecordOpen && (
         <div className={`sgp-dir-${direction.id} sgp-theme-${shownMode} font-sans text-md`} style={themePaint}>
           <CreateRecordDialog
@@ -2315,6 +2469,7 @@ export function Specimen({
     </div>
   );
   return (
+    <TabHostContext.Provider value={tabHost}>
     <ProjectFieldsContext.Provider value={projectFields}>
       <QuerySourceContext.Provider value={querySource}>
         <EditBlockContext.Provider value={editBlock}>
@@ -2324,6 +2479,7 @@ export function Specimen({
         </EditBlockContext.Provider>
       </QuerySourceContext.Provider>
     </ProjectFieldsContext.Provider>
+    </TabHostContext.Provider>
   );
 
   function fieldIsStatus(code: string) {

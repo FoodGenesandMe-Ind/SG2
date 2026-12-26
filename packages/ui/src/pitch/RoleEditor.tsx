@@ -1656,12 +1656,10 @@ function UsersTab({
 export function RoleEditor({
   fill = false,
   pageCrumbs,
-  tabMenu,
   onAction,
 }: {
   fill?: boolean;
   pageCrumbs?: Breadcrumb[];
-  tabMenu?: Omit<import('./RecordPage').DetailTabMenu, 'name' | 'projectId'>;
   /** Offer undo after a permission change. */
   onAction?: (label: string, undo: () => void) => void;
 }) {
@@ -1748,7 +1746,6 @@ export function RoleEditor({
           companyAssignments={companyAssignments}
           projectRoles={projectRoles}
           companyRoles={companyRoles}
-          tabMenu={tabMenu}
         />
       </div>
     );

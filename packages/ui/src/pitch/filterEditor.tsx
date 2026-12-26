@@ -78,12 +78,21 @@ function newGroupId() {
 export function tokenText(value: Filter['value'], thisLabel?: string): string | undefined {
   if (!isQueryToken(value)) return undefined;
   const who = thisLabel ? `This ${thisLabel}` : 'This record';
+  if (value.linked) return `${who} and the records on its tabs`;
   return value.field ? `${who}'s ${value.field}` : who;
+}
+
+/** The record a filter can point at. */
+export interface ThisRecord {
+  label: string;
+  fields: EffectiveField[];
+  /** Text fields that hold a record's id, such as an Event's Record, so they can compare with this record too. */
+  idFields?: string[];
 }
 
 /**
  * Filter groups for a page query or a query field. The field menu opens links to any depth.
- * `thisRecord` adds "This Shot" (and "This Shot's Assets") as values, for a query field only.
+ * `thisRecord` adds "This Shot" (and "This Shot's Assets") as values, for a query field or a detail page's tab.
  */
 export function FilterGroupsEditor({
   fields,
@@ -102,7 +111,7 @@ export function FilterGroupsEditor({
   groups: FilterGroup[];
   onChange: (next: { groupMatch: FilterMatch; groups: FilterGroup[] }) => void;
   /** Set on a query field: filters can point at the record the field is read for. */
-  thisRecord?: { label: string; fields: EffectiveField[] };
+  thisRecord?: ThisRecord;
   locked?: boolean;
   /** Page query filters save as they change. Flash the control that saved. */
   flashOnSave?: boolean;
@@ -316,7 +325,7 @@ export function FilterGroupsEditor({
                         pending={guided && filter.value === undefined}
                         flash={flashOf(`value:${key}`)}
                         onChange={(value) => {
-                          if (isQueryToken(value) && value.field) setFilter(groupIndex, filterIndex, { value, op: 'in' });
+                          if (isQueryToken(value) && (value.field || value.linked)) setFilter(groupIndex, filterIndex, { value, op: 'in' });
                           else if (isQueryToken(value)) setFilter(groupIndex, filterIndex, { value, op: field?.type === 'multi_link' ? 'in' : 'is' });
                           else setFilter(groupIndex, filterIndex, { value });
                           mark(`value:${key}`);
@@ -365,7 +374,7 @@ function FilterValue({
   projectId: string | null;
   locked: boolean;
   label: string;
-  thisRecord?: { label: string; fields: EffectiveField[] };
+  thisRecord?: ThisRecord;
   /** Nothing chosen yet: the control asks for a value instead of showing a default. */
   pending?: boolean;
   /** Save flash on the value control, when this filter saves as it changes. */
@@ -375,9 +384,10 @@ function FilterValue({
   const title = `Value for ${label}`;
   const multi = filter.op === 'in' || filter.op === 'not_in';
   const linkish = field?.type === 'link' || field?.type === 'person' || field?.type === 'multi_link' || field?.api_name === 'id';
-  if (thisRecord && linkish) {
+  const holdsId = !!field && !!thisRecord?.idFields?.includes(field.api_name);
+  if (thisRecord && (linkish || holdsId)) {
     const token = isQueryToken(filter.value) ? filter.value : undefined;
-    const tokenKey = pending ? '__unset' : token ? (token.field ? `field:${token.field}` : 'this') : '';
+    const tokenKey = pending ? '__unset' : token ? (token.linked ? 'linked' : token.field ? `field:${token.field}` : 'this') : '';
     const links = field?.api_name === 'id' ? thisRecord.fields.filter((item) => (item.type === 'link' || item.type === 'multi_link' || item.type === 'person') && !item.related) : [];
     return (
       <span className="flex min-w-0 flex-wrap items-center gap-1">
@@ -388,10 +398,11 @@ function FilterValue({
           value={tokenKey}
           disabled={locked}
           aria-label={`${label} record`}
-          title={pending ? `Pick what this compares with, or This ${thisRecord.label}.` : tokenKey && tokenKey !== '__unset' ? `Compared with ${thisRecord.label}. Choose "A value" to type one instead.` : `Choose This ${thisRecord.label} to compare with the record this field is read for.`}
+          title={pending ? `Pick what this compares with, or This ${thisRecord.label}.` : tokenKey && tokenKey !== '__unset' ? `Compared with ${thisRecord.label}. Choose "A value" to type one instead.` : `Choose This ${thisRecord.label} to compare with the record that is open.`}
           onChange={(event) => {
             const next = event.target.value;
             if (next === 'this') onChange({ token: 'this_record' });
+            else if (next === 'linked') onChange({ token: 'this_record', linked: true });
             else if (next.startsWith('field:')) onChange({ token: 'this_record', field: next.slice('field:'.length) });
             else if (next === '__unset') onChange(undefined);
             else onChange(pending ? '' : defaultFilterValue(field, projectId));
@@ -400,6 +411,7 @@ function FilterValue({
           {pending && <option value="__unset">Pick what it compares with…</option>}
           <option value="">A value</option>
           <option value="this">This {thisRecord.label}</option>
+          {holdsId && <option value="linked">This {thisRecord.label} and the records on its tabs</option>}
           {links.map((item) => (
             <option key={item.api_name} value={`field:${item.api_name}`}>
               This {thisRecord.label}&apos;s {item.label}

@@ -1,4 +1,4 @@
-import { buildNavTree, pages as savedPages, resolvePageScope, type EffectiveTable, type NavLevel, type Page } from '@sgp/mock-data';
+import { buildNavTree, company as studio, pages as savedPages, resolvePageScope, resolveTableConfig, tablePlacements, sameScope, type EffectiveTable, type NavLevel, type Page, type PageScope } from '@sgp/mock-data';
 import {
   createContext,
   useContext,
@@ -19,6 +19,8 @@ import { useProjectIcons } from './projectIconStore';
 import { useTableIcons } from './tableIconStore';
 import { recordById, tableIcon } from './records';
 import { recycledProjectIds, useRecycled } from './recycleStore';
+import { ADMIN_FOLDER_ID, COMPANY_PAGES_FOLDER_ID, isPageDeleted, liveFolderId, liveFolders, pageFolder, pageWasMoved, useNavState } from './navStore';
+import type { NavTarget } from './pageActions';
 
 /** Default / min / max width of the open left navigation (px). */
 export const NAV_WIDTH_DEFAULT = 256;
@@ -40,10 +42,14 @@ export const RECYCLE_BIN_PAGE_ID = 'recycle-bin';
 /** One expandable row that shares a level with siblings for Cmd+click open/close all. */
 type ExpandPeer = { key: string; defaultExpanded: boolean };
 
+type NavMenuEvent = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
+
 interface NavContext {
   activePageId: string;
   onOpenPage?: (pageId: string) => void;
   onUnarchiveProject?: (projectId: string) => void;
+  /** Right-click on a page, a folder, a project, or the empty part of the nav. */
+  onNavMenu?: (target: NavTarget, x: number, y: number) => void;
   pageNames?: Record<string, string>;
   pages: Page[];
   viewerId: string;
@@ -67,6 +73,44 @@ const NavCtx = createContext<NavContext>({
   isExpanded: (_key, defaultExpanded = true) => defaultExpanded,
   toggleExpanded: () => {},
 });
+
+/** The space the rows below belong to, for their right-click menus. */
+const SpaceCtx = createContext<{ scope: PageScope; label: string; readOnly?: string }>({ scope: { level: 'company' }, label: studio.name });
+
+const ADMIN_FIXED = 'Admin is part of the platform, so nothing in it can be moved or deleted.';
+
+/** The right-click handler for one row, or nothing when this nav has no menus. */
+function useNavMenu() {
+  const { onNavMenu } = useContext(NavCtx);
+  const space = useContext(SpaceCtx);
+  return (target: Omit<NavTarget, 'scope' | 'spaceLabel' | 'readOnly'>) =>
+    onNavMenu &&
+    ((event: NavMenuEvent) => {
+      event.preventDefault();
+      event.stopPropagation?.();
+      onNavMenu({ ...target, scope: space.scope, spaceLabel: space.label, readOnly: space.readOnly }, event.clientX, event.clientY);
+    });
+}
+
+/** The folder a table's row sits in: with its page once someone moves that, else where the table is filed. */
+function tableRowFolder(table: Pick<EffectiveTable, 'api_name' | 'label'>, scope: PageScope, from: Page[]): string | null {
+  const page = table.api_name === 'Permission' ? undefined : pageForTable(table.api_name, table.label, from, scope.level === 'project' ? scope.projectId : null);
+  if (page && isPageDeleted(page.id)) return 'hidden';
+  if (page && pageWasMoved(page.id)) return pageFolder(page);
+  return liveFolderId(tablePlacements.find((item) => item.table === table.api_name && sameScope(item.scope, scope))?.folderId);
+}
+
+/** The folder a page shows in: its table's row when that row opens it, else the page's own folder. */
+export function shownFolder(page: Page, from: Page[]): string | null {
+  const scope = resolvePageScope(page);
+  const place: PageScope = scope.level === 'project' ? { level: 'project', projectId: scope.projectId } : { level: 'company' };
+  if (page.type !== 'table' || !page.shared) return pageFolder(page);
+  const code = page.query.table;
+  const label = resolveTableConfig(code, place.level === 'project' ? place.projectId : null)?.label ?? code;
+  if (pageForTable(code, label, from, place.level === 'project' ? place.projectId : null)?.id !== page.id) return pageFolder(page);
+  const folder = tableRowFolder({ api_name: code, label }, place, from);
+  return folder === 'hidden' ? pageFolder(page) : folder;
+}
 
 /** Survives open and shut, so the tree reopens exactly where it was. */
 let savedScrollTop = 0;
@@ -118,7 +162,7 @@ function Row({
   expanded?: boolean;
   count?: number;
   onClick?: (event?: { metaKey: boolean; ctrlKey: boolean }) => void;
-  onContextMenu?: (event: { clientX: number; clientY: number; preventDefault: () => void }) => void;
+  onContextMenu?: (event: NavMenuEvent) => void;
   title?: string;
   disabled?: boolean;
 }) {
@@ -244,9 +288,12 @@ function pagesNotShownAsTables(
   return pages.filter((page) => !opened.has(page.id));
 }
 
-function TableRows({ tables, depth, projectId }: { tables: EffectiveTable[]; depth: number; projectId: string | null }) {
+function TableRows({ tables, depth, projectId, folderId }: { tables: EffectiveTable[]; depth: number; projectId: string | null; folderId: string | null }) {
   const { activePageId, onOpenPage, navVisible, pages, projectIds } = useContext(NavCtx);
   useTableIcons();
+  const menu = useNavMenu();
+  const fixed = folderId === ADMIN_FOLDER_ID ? ADMIN_FIXED : undefined;
+  const holds = fixed ? null : folderId;
   return tables
     .filter((table) => {
       const navId = tableNavId(table.api_name);
@@ -262,6 +309,7 @@ function TableRows({ tables, depth, projectId }: { tables: EffectiveTable[]; dep
             label={table.label}
             active={activePageId === PERMISSIONS_PAGE_ID}
             onClick={onOpenPage ? () => onOpenPage(PERMISSIONS_PAGE_ID) : undefined}
+            onContextMenu={menu({ label: table.label, folderId: holds, fixed: fixed ?? 'Permissions is part of the platform.' })}
             title="Permissions. Open Project permissions, Company permissions, and People."
           />
         );
@@ -277,6 +325,7 @@ function TableRows({ tables, depth, projectId }: { tables: EffectiveTable[]; dep
           active={page?.id === activePageId}
           disabled={blocked}
           onClick={page && onOpenPage && !blocked ? () => onOpenPage(page.id) : undefined}
+          onContextMenu={menu({ label: table.label, folderId: holds, page, fixed })}
           title={
             blocked
               ? `${table.label}. ${NO_OPEN_PERMISSION}`
@@ -289,8 +338,10 @@ function TableRows({ tables, depth, projectId }: { tables: EffectiveTable[]; dep
     });
 }
 
-function PageRows({ pages, depth }: { pages: Page[]; depth: number }) {
+function PageRows({ pages, depth, folderId = null, personal }: { pages: Page[]; depth: number; folderId?: string | null; personal?: boolean }) {
   const { activePageId, onOpenPage, pageNames, projectIds } = useContext(NavCtx);
+  const menu = useNavMenu();
+  const fixed = folderId === ADMIN_FOLDER_ID ? ADMIN_FIXED : undefined;
   return pages.map((page) => {
     const blocked = !canOpenPage(page, projectIds);
     const label = pageNames?.[page.id] ?? page.name;
@@ -303,6 +354,7 @@ function PageRows({ pages, depth }: { pages: Page[]; depth: number }) {
         active={page.id === activePageId}
         disabled={blocked}
         onClick={onOpenPage && !blocked ? () => onOpenPage(page.id) : undefined}
+        onContextMenu={menu({ label, folderId: fixed ? null : folderId, page, personal, fixed })}
         title={blocked ? `${label}. ${NO_OPEN_PERMISSION}` : label}
       />
     );
@@ -311,6 +363,7 @@ function PageRows({ pages, depth }: { pages: Page[]; depth: number }) {
 
 function HomeRow({ depth }: { depth: number }) {
   const { activePageId, onOpenPage, navVisible } = useContext(NavCtx);
+  const menu = useNavMenu();
   if (!navVisible('home')) return null;
   return (
     <Row
@@ -319,12 +372,14 @@ function HomeRow({ depth }: { depth: number }) {
       label="Home"
       active={activePageId === HOME_PAGE_ID}
       onClick={onOpenPage ? () => onOpenPage(HOME_PAGE_ID) : undefined}
+      onContextMenu={menu({ label: 'Home', folderId: null, fixed: 'Home is part of the platform, so it cannot be moved or deleted.' })}
       title="Home: your Notes, Tasks, Timecards, and Events. Home stays first in the Company space."
     />
   );
 }
 
 function SettingsRow({ depth }: { depth: number }) {
+  const menu = useNavMenu();
   const { activePageId, onOpenPage } = useContext(NavCtx);
   return (
     <Row
@@ -333,6 +388,7 @@ function SettingsRow({ depth }: { depth: number }) {
       label="Settings"
       active={activePageId === SETTINGS_PAGE_ID}
       onClick={onOpenPage ? () => onOpenPage(SETTINGS_PAGE_ID) : undefined}
+      onContextMenu={menu({ label: 'Settings', folderId: null, fixed: ADMIN_FIXED })}
       title="Settings. Choose which tables Global Search includes, whether projects may customize their own system Status fields and Detail Pages, and the color theme."
     />
   );
@@ -341,6 +397,7 @@ function SettingsRow({ depth }: { depth: number }) {
 function RecycleBinRow({ depth }: { depth: number }) {
   const { activePageId, onOpenPage } = useContext(NavCtx);
   const recycled = useRecycled();
+  const menu = useNavMenu();
   return (
     <Row
       depth={depth}
@@ -349,6 +406,7 @@ function RecycleBinRow({ depth }: { depth: number }) {
       active={activePageId === RECYCLE_BIN_PAGE_ID}
       count={recycled.length || undefined}
       onClick={onOpenPage ? () => onOpenPage(RECYCLE_BIN_PAGE_ID) : undefined}
+      onContextMenu={menu({ label: 'Recycle bin', folderId: null, fixed: 'Recycle bin is part of the platform, so it cannot be moved or deleted.' })}
       title={
         recycled.length
           ? `Recycle bin holds ${recycled.length} deleted ${recycled.length === 1 ? 'record' : 'records'}. Open it to restore or empty. Recycle bin stays last in the Company space.`
@@ -385,7 +443,7 @@ function ExpandableBranch({
   /** Siblings at this depth; Cmd+click opens or closes all of them. */
   levelPeers?: ExpandPeer[];
   containsActive?: boolean;
-  onContextMenu?: (event: { clientX: number; clientY: number; preventDefault: () => void }) => void;
+  onContextMenu?: (event: NavMenuEvent) => void;
   children: ReactNode;
 }) {
   const { isExpanded, toggleExpanded } = useContext(NavCtx);
@@ -421,6 +479,7 @@ function LevelItems({ level, depth, company }: { level: NavLevel; depth: number;
   const { activePageId, navVisible, pages: knownPages } = useContext(NavCtx);
   const projectId = level.scope.level === 'project' ? level.scope.projectId : null;
   const showMyPages = !!company && navVisible('myPages');
+  const menu = useNavMenu();
 
   const folders = level.folders.filter(({ folder }) => {
     if (!company) return true;
@@ -450,17 +509,56 @@ function LevelItems({ level, depth, company }: { level: NavLevel; depth: number;
           return true;
         })
       : pages;
-    // Tables at this level (e.g. Shots) already open their default page; don't list that page again in a folder.
-    const visiblePages = pagesNotShownAsTables(folderPages, [...visibleTables, ...level.tables], knownPages, projectId);
+    // A table row already opens its default page, wherever the row sits; don't list that page again in a folder.
+    const visiblePages = pagesNotShownAsTables(folderPages, [...visibleTables, ...level.tables, ...level.folders.flatMap((item) => (item.folder.id === folder.id ? [] : item.tables))], knownPages, projectId);
     if (studio && visibleTables.length === 0 && visiblePages.length === 0) return [];
     return [{ folder, visibleTables, visiblePages }];
   });
 
   const myPagesKey = `my-pages:${company ? 'company' : level.label}`;
-  const levelPeers: ExpandPeer[] = [
-    ...folderEntries.map(({ folder }) => ({ key: `folder:${folder.id}`, defaultExpanded: true })),
-    ...(showMyPages ? [{ key: myPagesKey, defaultExpanded: level.personal.length > 0 }] : []),
-  ];
+  const insideOf = (parentId: string | undefined) => folderEntries.filter(({ folder }) => folder.parentId === parentId);
+  const folderPeers = (parentId: string | undefined): ExpandPeer[] => insideOf(parentId).map(({ folder }) => ({ key: `folder:${folder.id}`, defaultExpanded: true }));
+  const levelPeers: ExpandPeer[] = [...folderPeers(undefined), ...(showMyPages ? [{ key: myPagesKey, defaultExpanded: level.personal.length > 0 }] : [])];
+  /** True when the open page is in this folder, or in any folder inside it. */
+  const holdsActive = (entry: (typeof folderEntries)[number]): boolean =>
+    folderHoldsPage(entry.visibleTables, entry.visiblePages, knownPages, projectId, activePageId) ||
+    (entry.folder.id === ADMIN_FOLDER_ID && activePageId === SETTINGS_PAGE_ID) ||
+    insideOf(entry.folder.id).some(holdsActive);
+
+  const folderRows = (parentId: string | undefined, at: number): ReactNode =>
+    insideOf(parentId).map((entry) => {
+      const { folder, visibleTables, visiblePages } = entry;
+      const fixed =
+        folder.id === ADMIN_FOLDER_ID
+          ? 'Admin is part of the platform, so it cannot be moved or deleted.'
+          : folder.id === COMPANY_PAGES_FOLDER_ID
+            ? 'A Company permission shows or hides Company Pages, so it cannot be moved or deleted.'
+            : undefined;
+      return (
+        <ExpandableBranch
+          key={folder.id}
+          expandKey={`folder:${folder.id}`}
+          depth={at}
+          icon="folder-open"
+          collapsedIcon="folder"
+          label={folder.name}
+          defaultExpanded
+          levelPeers={parentId ? folderPeers(parentId) : levelPeers}
+          containsActive={holdsActive(entry)}
+          onContextMenu={menu({ label: folder.name, folderId: folder.id === ADMIN_FOLDER_ID ? null : folder.id, folder, fixed })}
+          titleOpen={folderTitle(folder.name, true)}
+          titleClosed={folderTitle(folder.name, false)}
+        >
+          <TableRows tables={visibleTables} depth={at + 1} projectId={projectId} folderId={folder.id} />
+          {folder.id === ADMIN_FOLDER_ID && <SettingsRow depth={at + 1} />}
+          {folderRows(folder.id, at + 1)}
+          <PageRows pages={visiblePages} depth={at + 1} folderId={folder.id} />
+          {!visibleTables.length && !visiblePages.length && !insideOf(folder.id).length && (
+            <Row depth={at + 1} label="Empty folder" title={`${folder.name} is empty. Right-click it to create a page or folder here, or right-click a page and choose Move to.`} disabled />
+          )}
+        </ExpandableBranch>
+      );
+    });
 
   return (
     <>
@@ -475,35 +573,15 @@ function LevelItems({ level, depth, company }: { level: NavLevel; depth: number;
           count={level.personal.length}
           levelPeers={levelPeers}
           containsActive={level.personal.some((page) => page.id === activePageId)}
+          onContextMenu={menu({ label: 'My Pages', folderId: null, personal: true, fixed: 'My Pages is part of the platform, so it cannot be moved or deleted.' })}
           titleOpen={sectionTitle('My Pages', true, 'Your personal pages. My Pages stays second in the Company space.')}
           titleClosed={sectionTitle('My Pages', false, 'Your personal pages. My Pages stays second in the Company space.')}
         >
-          <PageRows pages={level.personal} depth={depth + 1} />
+          <PageRows pages={level.personal} depth={depth + 1} personal />
         </ExpandableBranch>
       )}
-      <TableRows tables={level.tables} depth={depth} projectId={projectId} />
-      {folderEntries.map(({ folder, visibleTables, visiblePages }) => (
-        <ExpandableBranch
-          key={folder.id}
-          expandKey={`folder:${folder.id}`}
-          depth={depth}
-          icon="folder-open"
-          collapsedIcon="folder"
-          label={folder.name}
-          defaultExpanded
-          levelPeers={levelPeers}
-          containsActive={
-            folderHoldsPage(visibleTables, visiblePages, knownPages, projectId, activePageId) ||
-            (folder.id === 'f-studio' && activePageId === SETTINGS_PAGE_ID)
-          }
-          titleOpen={folderTitle(folder.name, true)}
-          titleClosed={folderTitle(folder.name, false)}
-        >
-          <TableRows tables={visibleTables} depth={depth + 1} projectId={projectId} />
-          {folder.id === 'f-studio' && <SettingsRow depth={depth + 1} />}
-          <PageRows pages={visiblePages} depth={depth + 1} />
-        </ExpandableBranch>
-      ))}
+      <TableRows tables={level.tables} depth={depth} projectId={projectId} folderId={null} />
+      {folderRows(undefined, depth)}
       <PageRows
         pages={pagesNotShownAsTables(
           company
@@ -571,14 +649,26 @@ function NavPanel({
     return typeof icon === 'string' && icon ? icon : 'clapperboard';
   };
   useRecycled();
+  useNavState();
+  const { activePageId, navVisible, onUnarchiveProject, onNavMenu, pages: knownPages } = useContext(NavCtx);
   const nav = buildNavTree(viewerId, extraPages, {
+    folders: liveFolders(),
+    deletedPageIds: knownPages.filter((page) => isPageDeleted(page.id)).map((page) => page.id),
+    pageFolder,
+    tableFolder: (table, scope) => tableRowFolder(table, scope, knownPages),
     projectIds: projectIdsFor(viewerId, memberships),
     extraProjects: sessionProjects,
     archivedProjectIds: Object.keys(archived),
     deletedProjectIds: recycledProjectIds(),
   });
   const scrollRef = useRef<HTMLDivElement>(null);
-  const { activePageId, navVisible, onUnarchiveProject, pages: knownPages } = useContext(NavCtx);
+  const spaceMenu = (scope: PageScope, spaceLabel: string) =>
+    onNavMenu &&
+    ((event: NavMenuEvent) => {
+      event.preventDefault();
+      event.stopPropagation?.();
+      onNavMenu({ label: spaceLabel, scope, spaceLabel, folderId: null }, event.clientX, event.clientY);
+    });
   const [projectMenu, setProjectMenu] = useState<{ projectId: string; name: string; x: number; y: number } | null>(null);
   const showProjects = navVisible('projects');
   useLayoutEffect(() => {
@@ -591,6 +681,7 @@ function NavPanel({
         ref={scrollRef}
         className="min-h-0 flex-1 overflow-y-auto p-2"
         onScroll={(event) => (savedScrollTop = event.currentTarget.scrollTop)}
+        onContextMenu={spaceMenu({ level: 'company' }, studio.name)}
       >
         <div className="flex flex-col gap-0.5">
           <LevelItems level={nav.company} depth={0} company />
@@ -612,10 +703,13 @@ function NavPanel({
                     defaultExpanded={i === 0}
                     levelPeers={projectPeers}
                     containsActive={levelHoldsPage(level, knownPages, activePageId)}
+                    onContextMenu={spaceMenu(level.scope, level.label)}
                     titleOpen={sectionTitle(level.label, true, 'Project pages and folders.')}
                     titleClosed={sectionTitle(level.label, false, 'Project pages and folders.')}
                   >
-                    <LevelItems level={level} depth={1} />
+                    <SpaceCtx.Provider value={{ scope: level.scope, label: level.label }}>
+                      <LevelItems level={level} depth={1} />
+                    </SpaceCtx.Provider>
                   </ExpandableBranch>
                 ));
               })()}
@@ -655,12 +749,15 @@ function NavPanel({
                           onUnarchiveProject && projectId
                             ? (event) => {
                                 event.preventDefault();
+                                event.stopPropagation?.();
                                 setProjectMenu({ projectId, name: level.label, x: event.clientX, y: event.clientY });
                               }
                             : undefined
                         }
                       >
-                        <LevelItems level={level} depth={2} />
+                        <SpaceCtx.Provider value={{ scope: level.scope, label: level.label, readOnly: `${level.label} is archived, so its pages and folders cannot change. Unarchive it first.` }}>
+                          <LevelItems level={level} depth={2} />
+                        </SpaceCtx.Provider>
                       </ExpandableBranch>
                     );
                   })
@@ -694,10 +791,13 @@ function NavPanel({
                       label={level.label}
                       defaultExpanded={false}
                       containsActive={levelHoldsPage(level, knownPages, activePageId)}
+                      onContextMenu={spaceMenu(level.scope, level.label)}
                       titleOpen={sectionTitle(level.label, true, TEMPLATE_PROJECT_ABOUT)}
                       titleClosed={sectionTitle(level.label, false, TEMPLATE_PROJECT_ABOUT)}
                     >
-                      <LevelItems level={level} depth={2} />
+                      <SpaceCtx.Provider value={{ scope: level.scope, label: level.label }}>
+                        <LevelItems level={level} depth={2} />
+                      </SpaceCtx.Provider>
                     </ExpandableBranch>
                   ))
                 )}
@@ -743,6 +843,7 @@ export function NavTreeSpecimen({
   activePageId,
   onOpenPage,
   onUnarchiveProject,
+  onNavMenu,
   pageNames,
   viewerId = 'p01',
   ...props
@@ -776,6 +877,7 @@ export function NavTreeSpecimen({
         activePageId,
         onOpenPage,
         onUnarchiveProject,
+        onNavMenu,
         pageNames,
         pages: [...savedPages, ...(props.extraPages ?? defaultTablePages(sessionProjects))],
         viewerId,

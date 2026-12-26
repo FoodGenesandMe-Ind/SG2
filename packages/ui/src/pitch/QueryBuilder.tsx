@@ -13,7 +13,7 @@ import {
   type FilterOp,
 } from '@sgp/mock-data';
 import { ApiJson } from './ApiJson';
-import { FilterGroupsEditor } from './filterEditor';
+import { FilterGroupsEditor, type ThisRecord } from './filterEditor';
 import { isQueryToken } from './filterMatch';
 import { Icon } from './Icon';
 import { relatedField } from './relatedFields';
@@ -63,8 +63,12 @@ function projectName(id: string) {
   return projects.find((item) => item.id === id)?.name ?? id;
 }
 
-function valueLabel(field: EffectiveField | undefined, value: Filter['value']): string {
-  if (isQueryToken(value)) return value.field ? `this record's ${value.field}` : 'this record';
+function valueLabel(field: EffectiveField | undefined, value: Filter['value'], owner?: ThisRecord): string {
+  if (isQueryToken(value)) {
+    const record = owner ? `this ${owner.label}` : 'this record';
+    if (value.linked) return `${record} or a record on its tabs`;
+    return value.field ? `${record}'s ${owner?.fields.find((item) => item.api_name === value.field)?.label ?? value.field}` : record;
+  }
   if (value == null || value === '') return 'empty';
   if (Array.isArray(value)) return value.map((item) => valueLabel(field, item)).join(', ');
   if (field?.api_name === 'project') return projectName(String(value));
@@ -76,23 +80,23 @@ function valueLabel(field: EffectiveField | undefined, value: Filter['value']): 
   return String(value);
 }
 
-function describeFilter(table: string, filter: Filter, projectId: string | null): string {
+function describeFilter(table: string, filter: Filter, projectId: string | null, owner?: ThisRecord): string {
   const field = fieldOf(table, filter.field, projectId);
   const label = field?.label ?? filter.field;
   const op = OPS.find((item) => item.value === filter.op)?.label ?? filter.op;
   if (filter.op === 'is_null') return `${label} ${op}`;
-  return `${label} ${op} ${valueLabel(field, filter.value)}`;
+  return `${label} ${op} ${valueLabel(field, filter.value, owner)}`;
 }
 
-function describeGroup(table: string, group: FilterGroup, projectId: string | null): string {
-  const parts = group.filters.map((filter) => describeFilter(table, filter, projectId));
+function describeGroup(table: string, group: FilterGroup, projectId: string | null, owner?: ThisRecord): string {
+  const parts = group.filters.map((filter) => describeFilter(table, filter, projectId, owner));
   if (!parts.length) return '';
   const join = group.match === 'any' ? ' or ' : ' and ';
   return parts.length === 1 ? parts[0]! : `(${parts.join(join)})`;
 }
 
 /** Plain-language line for the current table and filter groups. */
-export function querySummary(table: string, groups: FilterGroup[], groupMatch: FilterMatch = 'all'): string {
+export function querySummary(table: string, groups: FilterGroup[], groupMatch: FilterMatch = 'all', owner?: ThisRecord): string {
   const flat = flattenFilters({ filterGroups: groups });
   const project = flat.find(isProjectBindingFilter);
   const projectId =
@@ -108,7 +112,7 @@ export function querySummary(table: string, groups: FilterGroup[], groupMatch: F
       filters: group.filters.filter((filter) => !isProjectBindingFilter(filter)),
     }))
     .filter((group) => group.filters.length)
-    .map((group) => describeGroup(table, group, projectId))
+    .map((group) => describeGroup(table, group, projectId, owner))
     .filter(Boolean);
   if (!rest.length) return base;
   const join = groupMatch === 'any' ? ' or ' : ' and ';
@@ -173,6 +177,8 @@ export function QueryBuilder({
   filterGroups,
   projectLocked,
   onChange,
+  thisRecord,
+  surface = 'page',
 }: {
   table: string;
   /** How groups combine: every group or any group. Default all. */
@@ -181,6 +187,9 @@ export function QueryBuilder({
   /** Saved place is a single project: the project filter cannot change here. */
   projectLocked: boolean;
   onChange: (next: { groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => void;
+  /** On a detail page's tab, filters can point at the record that is open. */
+  thisRecord?: ThisRecord;
+  surface?: 'page' | 'tab';
 }) {
   const stored = filterGroups.length ? filterGroups : normalizeFilterGroups({ filters: [] });
   const { scope, userGroups } = splitProjectScope(stored, projectLocked);
@@ -202,7 +211,7 @@ export function QueryBuilder({
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <p className="text-sm text-fg">{projectLocked ? `${tableLabel(table)} where Project is current_project` : querySummary(table, assembleGroups(scope, userGroups), match)}</p>
+      <p className="text-sm text-fg">{projectLocked ? `${tableLabel(table)} where Project is current_project` : querySummary(table, assembleGroups(scope, userGroups), match, thisRecord)}</p>
 
       <div className="flex flex-col gap-2">
         <p className="flex flex-col gap-1 text-sm">
@@ -210,7 +219,7 @@ export function QueryBuilder({
           <span
             className="flex items-center text-sm text-fg"
             style={height}
-            title={`${tableLabel(table)}. This page always queries this table. Create a new page for a different table.`}
+            title={`${tableLabel(table)}. This ${surface} always queries this table. Create a new ${surface} for a different table.`}
           >
             {tableLabel(table)}
           </span>
@@ -244,12 +253,13 @@ export function QueryBuilder({
         groupMatch={match}
         groups={userGroups}
         onChange={(next) => emit({ groupMatch: next.groupMatch, userGroups: next.groups })}
+        thisRecord={thisRecord}
         flashOnSave
       />
       <ApiJson
         className="border-t border-line pt-3"
         value={apiQuery}
-        label="Page query JSON"
+        label={surface === 'tab' ? 'Tab query JSON' : 'Page query JSON'}
         toggleLabel="Query (API)"
         hideTitle="Hide the API query JSON"
         showTitle="Show the read-only API query JSON"

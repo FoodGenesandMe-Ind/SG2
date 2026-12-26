@@ -315,6 +315,21 @@ export interface NavTreeOptions {
   archivedProjectIds?: string[];
   /** Project ids in Recycle bin. They leave the live Projects list and Archived. */
   deletedProjectIds?: string[];
+  /** Folders as they are now, with this session's added, moved, and deleted ones applied. */
+  folders?: Folder[];
+  /** Pages deleted in this session. */
+  deletedPageIds?: string[];
+  /** The folder a page sits in now; null is the top level. */
+  pageFolder?: (page: Page) => string | null;
+  /** The folder a table's row sits in now; null is the top level, and 'hidden' leaves the row out. */
+  tableFolder?: (table: EffectiveTable, scope: PageScope) => string | null;
+}
+
+/** The folder a page is saved in. A page over several projects with no folder of its own sits in Company Pages. */
+export function defaultPageFolder(page: Page): string | null {
+  if (page.folderId) return page.folderId;
+  const scope = resolvePageScope(page);
+  return scope.level === 'company' && scope.multiProject ? 'f-company-pages' : null;
 }
 
 /** Pages saved during this session (not yet in the mock data) are passed as extraPages. */
@@ -336,17 +351,21 @@ export function buildNavTree(viewerId: string, extraPages: Page[] = [], options:
       .filter((t) => (scope.level === 'company' ? true : tableHasProject(t)))
       .map((t) => resolveTableConfig(t.api_name, projectId)!)
       .filter((t) => !t.hidden);
-    const placementFor = (code: string) =>
-      tablePlacements.find((p) => p.table === code && sameScope(p.scope, scope));
+    const folderOf = new Map(
+      levelTables.map((t) => [
+        t.api_name,
+        options.tableFolder ? options.tableFolder(t, scope) : (tablePlacements.find((p) => p.table === t.api_name && sameScope(p.scope, scope))?.folderId ?? null),
+      ]),
+    );
     return {
       scope,
       label,
-      tables: levelTables.filter((t) => !placementFor(t.api_name)),
-      folders: folders
+      tables: levelTables.filter((t) => folderOf.get(t.api_name) === null),
+      folders: (options.folders ?? folders)
         .filter((f) => sameScope(f.scope, scope))
         .map((folder) => ({
           folder,
-          tables: levelTables.filter((t) => placementFor(t.api_name)?.folderId === folder.id),
+          tables: levelTables.filter((t) => folderOf.get(t.api_name) === folder.id),
           pages: [],
         })),
       pages: [],
@@ -360,7 +379,9 @@ export function buildNavTree(viewerId: string, extraPages: Page[] = [], options:
   const templateLevels = templateProjects.map((p) => levelFor({ level: 'project', projectId: p.id }, p.name));
   const levels = [company, ...projectLevels, ...archivedLevels, ...templateLevels];
 
+  const deletedPages = new Set(options.deletedPageIds ?? []);
   for (const page of [...pages, ...extraPages]) {
+    if (deletedPages.has(page.id)) continue;
     if (!page.shared && page.ownerId !== viewerId) continue;
     const scope = resolvePageScope(page);
     const level = levels.find((l) => sameScope(l.scope, scope));
@@ -369,11 +390,9 @@ export function buildNavTree(viewerId: string, extraPages: Page[] = [], options:
     if (!page.shared) {
       // One My Pages folder lives in the Company space, even when the page queries one project.
       company.personal.push(page);
-    } else if (scope.level === 'company' && scope.multiProject && !page.folderId) {
-      const companyPages = company.folders.find((folder) => folder.folder.id === 'f-company-pages');
-      (companyPages ? companyPages.pages : company.pages).push(page);
     } else {
-      const folder = level.folders.find((f) => f.folder.id === page.folderId);
+      const folderId = options.pageFolder ? options.pageFolder(page) : defaultPageFolder(page);
+      const folder = level.folders.find((f) => f.folder.id === folderId);
       (folder ? folder.pages : level.pages).push(page);
     }
   }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 /**
@@ -16,4 +16,20 @@ export function Popover({ anchorRef, children }: { anchorRef: RefObject<HTMLElem
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return host ? createPortal(children, host) : null;
+}
+
+/**
+ * Draws a dialog or menu at the themed root. The page area sits in its own layer below the left nav, so a dialog
+ * opened from inside it would otherwise be covered by the nav.
+ */
+export function ThemedPortal({ children }: { children: ReactNode }) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setHost(anchor.current?.closest<HTMLElement>('[class*="sgp-theme-"]') ?? document.body), []);
+  return (
+    <>
+      <span ref={anchor} hidden />
+      {host && createPortal(children, host)}
+    </>
+  );
 }

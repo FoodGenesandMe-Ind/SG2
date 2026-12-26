@@ -198,5 +198,7 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2026-12-26        | Nobody, including Admins, can create or delete a connection table record directly. Linking a pair creates its record; unlinking sends it to Recycle bin. Custom fields on it stay editable by permission. | Nephi |
 | 2026-12-26        | Required is greyed out on every connection table field. Linking a pair creates its record right away, with new custom fields empty, so nobody is asked for a value. Uniqueness stays available. | Nephi |
 | 2026-12-26        | A lock applies everywhere. A locked record cannot be edited, linked, unlinked, or deleted from any page until it is unlocked, and other records cannot link to it or unlink from it. | Nephi |
+| 2026-12-26        | Every detail-page tab is made by a person (first in a template), never automatically. A tab lists what its query in Tab > Configure > Database says. Deleting a tab, page, or folder never deletes records. | Nephi |
+| 2026-12-26        | Menu wording: **Create new tab**, **Create new page**, **Create new folder**, **Move to**, **Delete tab** / **Delete page** / **Delete folder**. Folders can hold folders. System pages and folders cannot be deleted. | Nephi |
 
 When a new naming decision is made, add it here.

@@ -2,6 +2,7 @@ import { people, permissionsFor } from '@sgp/mock-data';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { blankName, nameTaken } from './nameRules';
+import { ThemedPortal } from './Popover';
 
 export interface FolderOption {
   id: string;
@@ -135,6 +136,10 @@ export function PageMenu({
   personalPageNames = [],
   pageSpace = 'company',
   noun = 'Page',
+  configureBlocked,
+  saveBlocked,
+  onDelete,
+  deleteBlocked,
 }: {
   pageName: string;
   shared: boolean;
@@ -157,6 +162,13 @@ export function PageMenu({
   /** Other page names in Company pages, including My Pages. */
   personalPageNames?: string[];
   pageSpace?: 'project' | 'company';
+  /** Why Configure is greyed out. */
+  configureBlocked?: string;
+  /** Why Save is greyed out, besides having nothing to save. */
+  saveBlocked?: string;
+  /** Asks before deleting this page or tab. The records it shows are never deleted. */
+  onDelete?: () => void;
+  deleteBlocked?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<SaveAs | null>(null);
@@ -252,13 +264,15 @@ export function PageMenu({
             )}
           </div>
           <div className="border-t border-line pt-1" />
-          {onConfigure && (
+          {(onConfigure || configureBlocked) && (
             <button
               role="menuitem"
               className={item}
+              disabled={!!configureBlocked}
+              title={configureBlocked ?? `Configure this ${noun.toLowerCase()}: its query, fields, and views`}
               onClick={() => {
                 setOpen(false);
-                onConfigure();
+                onConfigure?.();
               }}
             >
               <Icon name="sliders-horizontal" className="mt-0.5 shrink-0 text-fg-subtle" />
@@ -272,6 +286,7 @@ export function PageMenu({
             role="menuitem"
             className={item}
             disabled={!dirty}
+            title={dirty ? `Go back to the saved ${noun.toLowerCase()}` : 'There are no changes to revert.'}
             onClick={() => {
               onRevert();
               setOpen(false);
@@ -284,7 +299,7 @@ export function PageMenu({
             </span>
           </button>
           {canSave && (
-            <button role="menuitem" className={item} disabled={!dirty} onClick={() => act(onSave, 'Saved')}>
+            <button role="menuitem" className={item} disabled={!dirty || !!saveBlocked} title={saveBlocked ?? (dirty ? `Save this ${noun.toLowerCase()}` : 'There are no changes to save.')} onClick={() => act(onSave, 'Saved')}>
               <Icon name="save" className="mt-0.5 shrink-0 text-fg-subtle" />
               <span className="flex flex-col">
                 Save
@@ -322,6 +337,27 @@ export function PageMenu({
               <span className="text-xs text-fg-subtle">A personal copy only you can see</span>
             </span>
           </button>
+          {(onDelete || deleteBlocked) && (
+            <>
+              <div className="my-1 border-t border-line" />
+              <button
+                role="menuitem"
+                className={`${item} text-danger`}
+                disabled={!!deleteBlocked}
+                title={deleteBlocked ?? `Delete the ${pageName} ${noun.toLowerCase()}. You are asked first, and no records are deleted.`}
+                onClick={() => {
+                  setOpen(false);
+                  onDelete?.();
+                }}
+              >
+                <Icon name="trash" className="mt-0.5 shrink-0" />
+                <span className="flex flex-col">
+                  Delete {noun.toLowerCase()}
+                  <span className="text-xs text-fg-subtle">Only the {noun.toLowerCase()} goes. Its records stay.</span>
+                </span>
+              </button>
+            </>
+          )}
           <p className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-xs text-fg-subtle">
             Options follow your permissions ({perms.setNames.join(', ') || 'none'}). Viewing as {viewer?.name ?? viewerId}.
           </p>
@@ -329,6 +365,7 @@ export function PageMenu({
       )}
 
       {dialog && (
+        <ThemedPortal>
         <SavePageDialog
           mode={dialog}
           defaultName={dialog.kind === 'personal' ? `My ${pageName.toLowerCase()}` : `${pageName} copy`}
@@ -348,6 +385,7 @@ export function PageMenu({
             }
           }}
         />
+        </ThemedPortal>
       )}
     </div>
   );

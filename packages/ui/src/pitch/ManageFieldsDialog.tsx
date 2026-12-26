@@ -26,6 +26,7 @@ import { RulesBoard } from './FieldFormats';
 import { CompactGroupSort, type GroupField } from './GroupDialog';
 import { ConfigureViewPreview, type ConfigurePreview } from './ConfigureViewPreview';
 import { isProjectScopedPage, QueryBuilder } from './QueryBuilder';
+import type { ThisRecord } from './filterEditor';
 import { VIEW_ICON, VIEW_LABEL } from './tablePage';
 import { tableKind } from './tableKind';
 import { isShotView, withViewDisplay } from './viewDisplay';
@@ -237,6 +238,8 @@ export function ManageFieldsDialog({
   databaseOnly = false,
   schemaTables,
   onSchemaTable,
+  surface = 'page',
+  thisRecord,
 }: {
   tableLabel: string;
   fields: EffectiveField[];
@@ -325,7 +328,12 @@ export function ManageFieldsDialog({
   /** Settings > Database: the first pane lists these tables, and the query stays hidden. */
   schemaTables?: Array<{ api_name: string; label: string }>;
   onSchemaTable?: (table: string) => void;
+  /** A detail page's tab is configured with this same dialog, worded for a tab. */
+  surface?: 'page' | 'tab';
+  /** On a tab, its query can point at the record that is open. */
+  thisRecord?: ThisRecord;
 }) {
+  const Surface = surface === 'tab' ? 'Tab' : 'Page';
   const [draftFields, setDraftFields] = useState<EffectiveField[]>(() => fields.map((field) => ({ ...field })));
   const [draftTaskFields, setDraftTaskFields] = useState<EffectiveField[]>(() => taskFields.map((field) => ({ ...field })));
   const [visible, setVisible] = useState<string[]>(shown);
@@ -351,14 +359,16 @@ export function ManageFieldsDialog({
   const pageNameProblem = !naming
     ? null
     : blankName(nameDraft)
-      ? 'Enter a page name.'
+      ? `Enter a ${surface} name.`
       : nameTaken(nameDraft, takenPageNames, pageName)
-        ? pageSpace === 'project'
+        ? surface === 'tab'
+          ? 'Tab name already taken on this detail page.'
+          : pageSpace === 'project'
           ? 'Page name already taken in this project.'
           : 'Page name already taken in Company pages.'
         : null;
   // Locked from the page as opened: relocating the page is how the project filter becomes editable.
-  const projectLocked = isProjectScopedPage(viewFields?.queryFilterGroups ?? []);
+  const projectLocked = surface === 'page' && isProjectScopedPage(viewFields?.queryFilterGroups ?? []);
   // The field list's width in Manage fields, once its divider is dragged; until then it fits its content.
   const [paneWidth, setPaneWidth] = useState<number | null>(null);
   // Display view panes: field list and field settings as shares of the row (preview takes the rest). Default 25% / 25% / 50%.
@@ -480,7 +490,7 @@ export function ManageFieldsDialog({
   /** One short phrase for the undo notice, built by diffing what this commit changes. */
   const commitNote = (next: CommitNext): string | undefined => {
     const parts: string[] = [];
-    if (next.pageName !== undefined && next.pageName !== pageName) parts.push('renamed the page');
+    if (next.pageName !== undefined && next.pageName !== pageName) parts.push(`renamed the ${surface}`);
     if (next.shown !== undefined) {
       const fieldList = next.fields ?? draftFields;
       const hid = visible.filter((code) => !next.shown!.includes(code));
@@ -609,7 +619,7 @@ export function ManageFieldsDialog({
   };
   const commitPageName = () => {
     if (blankName(nameDraft) || nameTaken(nameDraft, takenPageNames, pageName)) {
-      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[aria-label="Page name"]')?.focus());
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[aria-label="${Surface} name"]`)?.focus());
       return;
     }
     const next = nameDraft.trim();
@@ -929,7 +939,7 @@ export function ManageFieldsDialog({
     ) : (
       <section className="flex flex-col gap-2" aria-label="Display options">
         <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Display options</h4>
-        <p className="text-sm text-fg-subtle">This page does not have display options yet.</p>
+        <p className="text-sm text-fg-subtle">This {surface} does not have display options yet.</p>
       </section>
     );
 
@@ -945,7 +955,7 @@ export function ManageFieldsDialog({
       place,
       items: place.order.map((code) => candidates.find((item) => item.api_name === code)).filter((item): item is EffectiveField => !!item),
     }));
-    const restAll = candidates.filter((item) => !isShown(item.api_name) && !item.related);
+    const restAll = candidates.filter((item) => !isShown(item.api_name) && (!item.related || item.related.steps.length === 0));
     const rest = section === 'table' || section === 'gantt' ? restAll : [...restAll].sort((a, b) => a.label.localeCompare(b.label));
     const firstShown = placed.find((entry) => entry.items.length > 0);
     const placeOf = (code: string) =>
@@ -1352,7 +1362,7 @@ export function ManageFieldsDialog({
               onClick={() => {
                 if (!schemaField.hidden) {
                   const places = [
-                    visible.includes(schemaField.api_name) ? 'this page' : '',
+                    visible.includes(schemaField.api_name) ? `this ${surface}` : '',
                     ...(fieldPlaces?.(schemaField.api_name) ?? []),
                   ].filter(Boolean);
                   const unique = [...new Set(places)];
@@ -1503,6 +1513,8 @@ export function ManageFieldsDialog({
                   groupMatch={views.queryGroupMatch}
                   filterGroups={views.queryFilterGroups}
                   projectLocked={projectLocked}
+                  surface={surface}
+                  thisRecord={thisRecord}
                   onChange={({ groupMatch: queryGroupMatch, filterGroups: queryFilterGroups }) => {
                     setView(() => ({ queryGroupMatch, queryFilterGroups }));
                   }}
@@ -1890,7 +1902,7 @@ export function ManageFieldsDialog({
               })()
             ) : (
               <div className="flex min-h-0 flex-1 items-center justify-center p-4 text-sm text-fg-subtle">
-                Preview opens when this page has live view data.
+                Preview opens when this {surface} has live view data.
               </div>
             )}
           </div>
@@ -1964,7 +1976,7 @@ export function ManageFieldsDialog({
         >
           <span
             className="flex text-fg-subtle"
-            title={mode === 'view' ? 'Configure: data and how this page shows its records' : 'Manage fields: the configuration of each field, everywhere it is used'}
+            title={mode === 'view' ? `Configure: data and how this ${surface} shows its records` : 'Manage fields: the configuration of each field, everywhere it is used'}
           >
             <Icon name={mode === 'view' ? 'sliders-horizontal' : 'settings'} size={18} />
           </span>
@@ -1978,8 +1990,8 @@ export function ManageFieldsDialog({
                       className={`${control} w-full text-lg font-semibold focus:border-accent`}
                       style={height}
                       value={nameDraft}
-                      aria-label="Page name"
-                      title="Type the new page name. Press Enter to keep it, or Escape to cancel."
+                      aria-label={`${Surface} name`}
+                      title={`Type the new ${surface} name. Press Enter to keep it, or Escape to cancel.`}
                       autoFocus
                       onChange={(event) => setNameDraft(event.target.value)}
                       onBlur={commitPageName}
@@ -2000,8 +2012,8 @@ export function ManageFieldsDialog({
                   ) : (
                     <span
                       className="relative block min-w-0 truncate text-lg font-semibold"
-                      aria-label="Page name"
-                      title={`Page name: ${pageName}`}
+                      aria-label={`${Surface} name`}
+                      title={`${Surface} name: ${pageName}`}
                     >
                       {pageName}
                       {nameFlash > 0 && (
@@ -2019,7 +2031,7 @@ export function ManageFieldsDialog({
                 <button
                   type="button"
                   className="shrink-0 text-sm text-accent hover:underline"
-                  title={naming ? 'Keep this page name' : 'Edit the page name'}
+                  title={naming ? `Keep this ${surface} name` : `Edit the ${surface} name`}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
                     if (naming) commitPageName();
@@ -2029,7 +2041,7 @@ export function ManageFieldsDialog({
                     }
                   }}
                 >
-                  {naming ? 'Keep' : 'Edit Page name'}
+                  {naming ? 'Keep' : `Edit ${Surface} name`}
                 </button>
               </div>
             ) : (

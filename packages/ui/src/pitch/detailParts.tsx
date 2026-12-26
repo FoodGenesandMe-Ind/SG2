@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { Icon } from './Icon';
 
 /** A button in a detail page's header, beside the record's name. */
@@ -21,20 +21,25 @@ export function DetailTabs<T extends string>({
   tabs,
   tab,
   onTab,
+  onContextMenu,
 }: {
-  tabs: Array<{ id: T; label: string; count?: number }>;
+  tabs: Array<{ id: T; label: string; count?: number; title?: string }>;
   tab: T;
   onTab: (tab: T) => void;
+  /** Right-click on a tab, or on the empty part of the row when `id` is absent. */
+  onContextMenu?: (event: MouseEvent, id?: T) => void;
 }) {
   return (
-    <nav role="tablist" className="-mb-px flex gap-1" aria-label="Sections">
+    <nav role="tablist" className="-mb-px flex shrink-0 gap-1 overflow-x-auto" aria-label="Sections" onContextMenu={onContextMenu && ((event) => onContextMenu(event))}>
       {tabs.map((t) => (
         <button
           key={t.id}
           role="tab"
           aria-selected={tab === t.id}
+          title={t.title}
           onClick={() => onTab(t.id)}
-          className={`flex items-center gap-1.5 border-b-2 px-3 text-sm ${
+          onContextMenu={onContextMenu && ((event) => onContextMenu(event, t.id))}
+          className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm ${
             tab === t.id ? 'border-accent font-medium text-fg' : 'border-transparent text-fg-muted hover:text-fg'
           }`}
           style={{ height: 'calc(var(--sgp-row-compact) + 0.5rem)' }}

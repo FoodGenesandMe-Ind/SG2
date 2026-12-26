@@ -1,5 +1,5 @@
-import { choiceOptions, permissionsFor, resolveTableConfig, type EffectiveField, type GroupLevel, type TablePage, type TableView } from '@sgp/mock-data';
-import { PageMenu, type FolderOption } from './PageMenu';
+import { choiceOptions, permissionsFor, resolveTableConfig, type EffectiveField, type GroupLevel, type TableView } from '@sgp/mock-data';
+import { ThemedPortal } from './Popover';
 import { useContext, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { placeholderThumb } from './color';
@@ -101,20 +101,6 @@ function defaultViewFields({
     queryTableLabel: name,
     pageName: pageNameOf(spec.plural),
   };
-}
-
-export interface DetailTabMenu {
-  name: string;
-  viewerId: string;
-  ownerId: string;
-  levelLabel: string;
-  folders: FolderOption[];
-  defaultFolderId: string;
-  projectId?: string | null;
-  onSavePage: (page: TablePage) => void;
-  takenPageNames?: string[];
-  personalPageNames?: string[];
-  pageSpace?: 'project' | 'company';
 }
 
 export interface RecordColumn<T> {
@@ -714,7 +700,6 @@ export function RecordPage<T>({
   taskGrouping: taskGroupingProp,
   onTaskGrouping,
   groupNote,
-  tabMenu,
 }: {
   spec: RecordSpec<T>;
   direction: Direction;
@@ -725,8 +710,6 @@ export function RecordPage<T>({
   taskGrouping?: GroupLevel[];
   onTaskGrouping?: (levels: GroupLevel[]) => void;
   groupNote?: string;
-  /** When set, this detail-page tab shows the Tab menu, the same menu as Page on a left-nav page. */
-  tabMenu?: DetailTabMenu;
 }) {
   const [view, setView] = useState<TableView>(spec.defaultView);
   const [columns, setColumns] = useState(spec.card.columns ?? 3);
@@ -763,46 +746,6 @@ export function RecordPage<T>({
   const [viewFields, setViewFields] = useState<ViewFields>(() =>
     defaultViewFields({ spec, table: spec.table, cardColumns: spec.card.columns ?? 3, thumbSize: 192, kanbanColumns: 4, taskGrouping: spec.gantt && 'separate' in spec.gantt && spec.gantt.separate ? [{ field: 'link', direction: 'asc' }] : [] }),
   );
-  const tabSnapshot = () =>
-    JSON.stringify({ view, grouping, taskGrouping, columns, thumbSize, kanbanField, kanbanColumns, zoom, recordColumns, viewFields });
-  const [savedTab, setSavedTab] = useState(() => tabSnapshot());
-  const tabChanges = savedTab === tabSnapshot() ? [] : ['This tab has unsaved changes'];
-  const tabPage = (name: string, shared: boolean, folderId: string | undefined): TablePage => {
-    const table = spec.table ?? 'Task';
-    const ids = spec.rows.map((row) => {
-      const id = spec.rowId(row);
-      return table === 'Task' && id.startsWith('tc-') ? id.slice(3) : id;
-    });
-    const columns = shownColumns.map((key) => {
-      const column = spec.columns.find((item) => item.key === key);
-      return fieldCodeForColumn(spec.table, key, column?.label ?? key, listFields);
-    });
-    const projects = new Set(
-      spec.rows
-        .map((row) => (row as { project?: unknown }).project)
-        .filter((value): value is string => typeof value === 'string'),
-    );
-    const projectId = tabMenu?.projectId ?? (projects.size === 1 ? [...projects][0] : null);
-    return {
-      id: `pg-tab-${Date.now()}`,
-      name,
-      type: 'table',
-      view,
-      ownerId: tabMenu?.viewerId ?? 'p01',
-      shared,
-      ...(folderId ? { folderId } : {}),
-      query: {
-        table,
-        filters: [
-          ...(projectId ? [{ field: 'project', op: 'is' as const, value: projectId }] : []),
-          { field: 'id', op: 'in', value: ids },
-        ],
-        columns,
-        grouping,
-        groupBy: grouping[0]?.field,
-      },
-    };
-  };
   const taskSchemaFields = schemaFieldsFor('Task').filter((field) => !field.reverseOf);
   const ganttUsesTasks = view === 'gantt' && (spec.table === 'Task' || ganttSeparate);
   const headerTable = ganttUsesTasks ? 'Task' : spec.table;
@@ -905,53 +848,10 @@ export function RecordPage<T>({
         </button>
         <ViewSwitcher views={spec.views} view={view} onView={setView} />
         {spec.addLabel && <AddButton label={spec.addLabel} onClick={spec.onAdd} />}
-        {tabMenu && (
-          <PageMenu
-            noun="Tab"
-            pageName={tabMenu.name}
-            shared
-            ownerId={tabMenu.ownerId}
-            viewerId={tabMenu.viewerId}
-            changes={tabChanges}
-            levelLabel={tabMenu.levelLabel}
-            folders={tabMenu.folders}
-            defaultFolderId={tabMenu.defaultFolderId}
-            takenPageNames={tabMenu.takenPageNames}
-            personalPageNames={tabMenu.personalPageNames}
-            pageSpace={tabMenu.pageSpace}
-            onConfigure={() => openConfigure('fields')}
-            onRevert={() => {
-              const saved = JSON.parse(savedTab) as {
-                view: TableView;
-                grouping: GroupLevel[];
-                taskGrouping: GroupLevel[];
-                columns: number;
-                thumbSize: number;
-                kanbanField: string;
-                kanbanColumns: number;
-                zoom: number;
-                recordColumns?: string[];
-                viewFields: ViewFields;
-              };
-              setView(saved.view);
-              setGrouping(saved.grouping);
-              setTaskGrouping(saved.taskGrouping);
-              setColumns(saved.columns);
-              setThumbSize(saved.thumbSize);
-              setKanbanField(saved.kanbanField);
-              setKanbanColumns(saved.kanbanColumns);
-              setZoom(saved.zoom);
-              setRecordColumns(saved.recordColumns);
-              setViewFields(saved.viewFields);
-            }}
-            onSave={() => setSavedTab(tabSnapshot())}
-            onSaveAs={(name, folderId) => tabMenu.onSavePage(tabPage(name, true, folderId || undefined))}
-            onSaveToMyPages={(name) => tabMenu.onSavePage(tabPage(name, false, undefined))}
-          />
-        )}
       </div>
       {body}
       {columnsOpen && (
+        <ThemedPortal>
         <ManageFieldsDialog
           tableLabel={spec.table ? tableLabel(spec.table) : pageNameOf(spec.plural)}
           fields={listFields}
@@ -984,6 +884,7 @@ export function RecordPage<T>({
           }}
           onClose={() => setColumnsOpen(false)}
         />
+        </ThemedPortal>
       )}
       {headerMenu && (
         <ColumnMenu

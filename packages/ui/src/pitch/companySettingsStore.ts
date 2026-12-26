@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 /**
  * Company settings for this session.
  * Status customization starts on, because projects can already set their own system Status fields.
- * Detail page customization starts off. That feature is not built yet; the setting is stored for when it is.
+ * Detail page customization starts off: tab changes apply to every project. Turned on, a project's tab changes stay in it.
  */
 let allowProjectStatuses = true;
 let allowProjectDetailPages = false;

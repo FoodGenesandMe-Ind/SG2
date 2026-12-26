@@ -7,17 +7,15 @@ import {
   versions,
   type Asset,
   type Note,
-  type PipelineEvent,
   type StatusDisplay,
   type Task,
   type Version,
 } from '@sgp/mock-data';
 import { taskGroupFields, type GroupBucket } from './grouping';
-import { placeholderThumb } from './color';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
-import { FrameGrab, formatDateTime, NoteCard } from './notes';
-import { Avatar, PersonLink, personName } from './people';
+import { formatDateTime, NoteCard } from './notes';
+import { PersonLink, personName } from './people';
 import type { RecordSpec } from './RecordPage';
 import { ChoicePill } from './StatusPill';
 import { useRecordNav } from './recordNav';
@@ -326,85 +324,6 @@ export function noteSpec(
           return textBucket(note.to.join(','), label);
         }
         return textBucket(note.created_at.slice(0, 10), formatDateTime(note.created_at), note.created_at);
-      },
-    },
-  };
-}
-
-const KIND_ICON: Record<string, string> = { create: 'plus', update: 'pencil', delete: 'trash', config: 'settings', login: 'log-in' };
-
-function ActivityItem({ event }: { event: PipelineEvent }) {
-  const version = event.table === 'Version' ? versions.find((v) => v.id === event.record) : undefined;
-  const note = event.table === 'Note' ? notes.find((n) => n.id === event.record) : undefined;
-  const noteVersion = note ? versions.find((v) => v.id === note.version) : undefined;
-  return (
-    <article className="flex gap-3">
-      <Avatar personId={event.who} size="md" />
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <header className="flex items-center gap-2 text-sm">
-          <Icon name={KIND_ICON[event.kind] ?? 'activity'} size={12} className="shrink-0 text-fg-subtle" />
-          <span className="truncate">{event.name}</span>
-          <span className="ml-auto shrink-0 text-xs text-fg-subtle">{formatDateTime(event.at)}</span>
-        </header>
-        {version && event.kind === 'create' && (
-          <div className="flex items-center gap-3 rounded-lg border border-line bg-surface p-2">
-            <span
-              className="flex aspect-video w-32 shrink-0 items-center justify-center rounded-sm"
-              style={{ background: placeholderThumb(version.name) }}
-            >
-              <Icon name="play" size={16} className="text-on-media/80" />
-            </span>
-            <span className="flex min-w-0 flex-col gap-1 text-sm">
-              <span className="font-mono text-xs text-accent">{version.name}</span>
-              <span className="text-fg-muted">{version.description}</span>
-            </span>
-          </div>
-        )}
-        {note && noteVersion && (
-          <div className="flex items-center gap-3 rounded-lg border border-line bg-surface-raised p-2 text-md">
-            {note.frame !== undefined && <FrameGrab seed={noteVersion.name} markup={note.has_markup} />}
-            <span className="min-w-0">{note.name}</span>
-          </div>
-        )}
-      </div>
-    </article>
-  );
-}
-
-/** Activity: a page on the Event table, filtered to one record and everything linked to it. */
-export function activitySpec(list: PipelineEvent[]): RecordSpec<PipelineEvent> {
-  return {
-    icon: 'activity',
-    table: 'Event',
-    noun: 'event',
-    plural: 'events',
-    rows: list,
-    rowId: (e) => String(e.id),
-    views: viewsFor('Event', null),
-    defaultView: 'table',
-    columns: [
-      { key: 'at', label: 'When', width: '13.5rem', render: (e) => <span className="tabular-nums">{formatDateTime(e.at)}</span> },
-      { key: 'who', label: 'Who', width: '10rem', render: (e) => <PersonLink personId={e.who} />, sortValue: (e) => personName(e.who) },
-      { key: 'kind', label: 'Kind', width: '5.5rem', render: (e) => <span className="capitalize text-fg-muted">{e.kind}</span> },
-      { key: 'what', label: 'What happened', width: 'minmax(20rem, 1fr)', render: (e) => <span className="truncate">{e.name}</span>, sortValue: (e) => e.name },
-      { key: 'id', label: 'Event', width: '5.5rem', align: 'end', render: (e) => <span className="font-mono text-xs text-fg-subtle">#{e.id}</span> },
-    ],
-    card: { columns: 1, render: (e) => <ActivityItem event={e} /> },
-    thumb: {
-      media: (e) => e.record,
-      caption: (e) => <span className="truncate text-xs">{e.name}</span>,
-      badge: (e) => e.table,
-    },
-    group: {
-      fields: [
-        { api_name: 'kind', label: 'Kind' },
-        { api_name: 'who', label: 'Who' },
-        { api_name: 'table', label: 'Table' },
-      ],
-      value: (event, field) => {
-        if (field === 'kind') return textBucket(event.kind, event.kind);
-        if (field === 'who') return textBucket(event.who, personName(event.who));
-        return textBucket(event.table, event.table);
       },
     },
   };
