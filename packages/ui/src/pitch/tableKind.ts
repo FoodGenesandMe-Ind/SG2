@@ -32,14 +32,23 @@ export interface TableKind {
 
 const ALL_VIEWS: TableView[] = ['table', 'card', 'thumb', 'kanban', 'gantt'];
 
-/** A table's label inside a sentence: "Shots" reads "shots". One written in PascalCase (ShotAssetsConnection) keeps its capitals. */
+/** A table's label inside a sentence: "Shots" reads "shots". One written in PascalCase (ShotAssetConnection_assets) keeps its capitals. */
 export function labelInText(label: string) {
   return /[a-z][A-Z]/.test(label) ? label.trim() : label.trim().toLowerCase();
 }
 
-/** A table's singular noun from its label: "Shots" reads "shot", "Categories" reads "category". */
+/**
+ * A table's singular noun from its label: "Shots" reads "shot", "Categories" reads "category". A connection table's
+ * name ends in a field's API name (ShotAssetConnection_assets), so it stays whole.
+ */
 export function singular(label: string) {
-  const word = labelInText(label);
+  return singularLabel(labelInText(label));
+}
+
+/** The same, keeping the label's capitals: "Shots" reads "Shot". */
+export function singularLabel(label: string) {
+  const word = label.trim();
+  if (word.includes('_')) return word;
   if (word.endsWith('ies')) return `${word.slice(0, -3)}y`;
   if (word.endsWith('sses')) return word.slice(0, -2);
   if (word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);

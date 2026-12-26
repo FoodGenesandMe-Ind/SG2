@@ -30,6 +30,7 @@ import { nameKey, recordName, recordNameLabel, type AnyRecord } from './records'
 import { FitList } from './FitList';
 import { ChoicePill, isChoiceField, StatusPill } from './StatusPill';
 import type { SummaryResult } from './summaries';
+import { singularLabel } from './tableKind';
 import { cellText } from './tablePage';
 
 /**
@@ -310,7 +311,7 @@ export function QueryCell({ field, record, table, direction, statusDisplay, wrap
         type="button"
         className="flex min-w-0 items-center gap-1 text-left text-accent hover:underline"
         aria-expanded={expanded}
-        title={`${summary?.title ?? described} Click to ${expanded ? 'hide' : 'show'} ${rows.length === 1 ? `the ${noun.replace(/s$/, '')}` : `the ${rows.length} ${noun}`}. Cmd+click to ${expanded ? 'hide' : 'show'} every row in this column.`}
+        title={`${summary?.title ?? described} Click to ${expanded ? 'hide' : 'show'} ${rows.length === 1 ? `the ${singularLabel(noun)}` : `the ${rows.length} ${noun}`}. Cmd+click to ${expanded ? 'hide' : 'show'} every row in this column.`}
         onClick={toggle}
         onDoubleClick={(event) => event.stopPropagation()}
       >

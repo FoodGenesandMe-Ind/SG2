@@ -5,6 +5,7 @@ import { calculateField } from './formulaValue';
 import { formatNumber } from './numberDisplay';
 import { linkIdsOf, cellText, type TablePageModel } from './tablePage';
 import type { AnyRecord } from './records';
+import { singularLabel } from './tableKind';
 
 export interface SummaryOption {
   kind: SummaryKind;
@@ -149,7 +150,7 @@ export interface SummaryResult {
   segments?: SummarySegment[];
 }
 
-const plural = (n: number, noun: string) => `${n.toLocaleString('en-US')} ${n === 1 ? noun.replace(/s$/, '') : noun}`;
+const plural = (n: number, noun: string) => `${n.toLocaleString('en-US')} ${n === 1 ? singularLabel(noun) : noun}`;
 
 function rawOf(row: AnyRecord, field: EffectiveField, fields: EffectiveField[]) {
   return field.type === 'calculated' ? calculateField(field, row as unknown as Record<string, unknown>, fields) : row[field.api_name];

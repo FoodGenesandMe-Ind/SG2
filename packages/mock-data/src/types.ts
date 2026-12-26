@@ -170,7 +170,7 @@ export interface TableDef {
   /** Sub-rows: a link to a record of this same table that each record sits under (sub-tasks under their task). */
   parentField?: string;
   /**
-   * Set on a connection table: the Multiple links field it belongs to, and its own two link fields. It holds exactly
+   * Set on a connection table: the Multiple links field and linked table it belongs to, and its own two link fields. It holds exactly
    * one record per linked pair, made by linking the pair.
    */
   connection?: TableConnection;
@@ -182,10 +182,12 @@ export interface TableDef {
   fields: FieldDef[];
 }
 
-/** What a connection table joins. `Shot.assets` gives owner Shot, field assets, ownerLink shot, targetLink asset. */
+/** What a connection table joins. `Shot.assets` linking to Asset gives owner Shot, field assets, target Asset, ownerLink shot, targetLink asset. */
 export interface TableConnection {
   owner: string;
   field: string;
+  /** The one linked table this connection covers. A field that links to several can have a connection table for each. */
+  target: string;
   /** The connection's link to the owning record. */
   ownerLink: string;
   /** The connection's link to the record the owning field points at. */

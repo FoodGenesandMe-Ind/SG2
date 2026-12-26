@@ -475,21 +475,24 @@ export function UnlinkConnectionsDialog({
 /** The stark warning before deleting a field that a connection table cannot work without. */
 export function DeleteConnectionFieldDialog({
   label,
-  table,
+  tables,
   count,
   side,
   onConfirm,
   onClose,
 }: {
   label: string;
-  /** The connection table that would stop working. */
-  table: string;
+  /** The connection tables that would stop working. */
+  tables: string[];
+  /** Records in all of them. */
   count: number;
   /** The field is one of the connection's own two links, rather than the field the table was made from. */
   side: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  const one = tables.length === 1;
+  const table = one ? tables[0]! : `${tables.slice(0, -1).join(', ')} and ${tables.at(-1)}`;
   const records = count === 1 ? '1 record' : `${count.toLocaleString('en-US')} records`;
   useEscape(onClose);
   return (
@@ -497,7 +500,7 @@ export function DeleteConnectionFieldDialog({
       <div
         role="alertdialog"
         aria-label={`Delete the ${label} field`}
-        className="flex w-[36rem] flex-col gap-4 rounded-lg border border-danger bg-surface-raised p-5"
+        className="flex w-[36rem] flex-col gap-4 rounded-lg border border-danger bg-surface-raised p-5 break-words"
         style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
         onMouseDown={(event) => event.stopPropagation()}
       >
@@ -505,26 +508,26 @@ export function DeleteConnectionFieldDialog({
         <p className="text-md text-fg">
           {side
             ? `${label} is one of the two links that make every ${table} record. Without it, no record can say what it connects.`
-            : `${table} is made from the links in ${label}. Without this field, there is nothing left to connect.`}
+            : `${table} ${one ? 'is' : 'are'} made from the links in ${label}. Without this field, there is nothing left to connect.`}
         </p>
         <p className="text-md font-semibold text-fg">
-          {count === 0 ? `${table} will stop working.` : `${table} will stop working, and its ${records} will be gone, with all data in their custom fields.`}
+          {count === 0 ? `${table} will stop working.` : `${table} will stop working, and ${one ? 'its' : 'their'} ${records} will be gone, with all data in the custom fields.`}
         </p>
         <p className="text-sm text-fg-muted">
           {side ? 'The links themselves stay on the records they join. ' : `Every link in ${label} goes too. `}
           The records do not go to Recycle bin. Only Undo, right after deleting, brings them back.
         </p>
         <div className="flex justify-end gap-2">
-          <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={rowHeight} title={`Keep ${label}. ${table} stays as it is.`} autoFocus onClick={onClose}>
+          <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={rowHeight} title={`Keep ${label}. ${table} ${one ? 'stays as it is' : 'stay as they are'}.`} autoFocus onClick={onClose}>
             Keep field
           </button>
           <button
             className="rounded-md bg-danger px-3 text-sm font-medium text-fg-inverse"
             style={rowHeight}
-            title={`Delete ${label}. ${table} stops working.`}
+            title={`Delete ${label}. ${table} ${one ? 'stops' : 'stop'} working.`}
             onClick={onConfirm}
           >
-            Delete field and break {table}
+            {one ? `Delete field and break ${table}` : `Delete field and break ${tables.length} connection tables`}
           </button>
         </div>
       </div>

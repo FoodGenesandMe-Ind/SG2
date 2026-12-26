@@ -555,9 +555,11 @@ export function Specimen({
   // Set before any page reads records, because connection tables are read from other tables' links.
   setConnectionContext(
     liveRecordsOf,
-    (code, field) =>
-      !(removedFieldsBy[code] ?? []).includes(field) &&
-      ((resolveTableConfig(code, null)?.fields ?? []).some((item) => item.api_name === field) || (customFieldsBy[code] ?? []).some((item) => item.api_name === field)),
+    (code, field) => {
+      if ((removedFieldsBy[code] ?? []).includes(field)) return undefined;
+      const found = [...(resolveTableConfig(code, null)?.fields ?? []), ...(customFieldsBy[code] ?? [])].find((item) => item.api_name === field);
+      return found && { ...found, ...fieldPatchesBy[code]?.[field] };
+    },
     viewerId,
   );
   const unlinkRequest = useUnlinkRequest();

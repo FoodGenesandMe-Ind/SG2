@@ -5,7 +5,6 @@ import {
   connectionTableApiName,
   connectionTableOf,
   enableConnectionTable,
-  extendConnectionTargets,
   projects,
   statusValues,
   tables,
@@ -2387,57 +2386,57 @@ function RequiredOption({
   );
 }
 
-/** The checkbox that creates this field's connection table: one per Multiple links field, named from Table.field. */
-function ConnectionTables({
-  ownerTable,
-  field,
-  canManage,
-}: {
-  ownerTable?: string;
-  field: { api_name: string; label: string; type: string; linkTo?: string[]; reverseOf?: string; related?: unknown };
-  canManage: boolean;
-}) {
+/** The tick box beside one table a Multiple links field links to: it creates the connection table for that table. */
+function ConnectionTick({ ownerTable, field, target, canManage }: { ownerTable: string; field: { api_name: string; label: string }; target: string; canManage: boolean }) {
   const [flashN, setFlashN] = useState(0);
-  const shows = showsConnectionTables(field, ownerTable) && !!field.linkTo?.length;
-  const enabled = shows && !!connectionTableOf(ownerTable!, field.api_name);
-  const linkKey = (field.linkTo ?? []).join('|');
-  useEffect(() => {
-    // Tables added to the field later are connected too.
-    if (!enabled || !extendConnectionTargets(ownerTable!, field.api_name, linkKey.split('|'))) return;
-    clearTableConfigCache();
-    notifySchemaChange();
-  }, [enabled, ownerTable, field.api_name, linkKey]);
-  if (!shows || !ownerTable) return null;
-  const name = connectionTableApiName(ownerTable, field.api_name);
+  const enabled = !!connectionTableOf(ownerTable, field.api_name, target);
+  const name = connectionTableApiName(ownerTable, field.api_name, target);
+  const pair = ownerTable === target ? tableName(target) : `${tableName(ownerTable)} and ${tableName(target)}`;
   const title = enabled
-    ? `${name} is on: each linked pair has one record in it. Once enabled, it cannot be disabled. It must be deleted.`
+    ? `${name} is on: each linked pair of ${pair} has one record in it. Once enabled, it cannot be disabled. It must be deleted.`
     : !canManage
       ? 'Enabling a connection table needs permission to manage the schema.'
-      : `${name} is off. Click to create it, with one record for each pair linked in ${field.label}.`;
+      : `${name} is off. Click to create it, with one record for each linked pair of ${pair}.`;
   return (
-    <div className="flex flex-col gap-2 text-sm">
-      <span className="relative inline-flex w-fit" title={title}>
-        <label className={`flex items-center gap-2 ${enabled || !canManage ? 'text-fg-muted' : ''}`}>
-          <input
-            type="checkbox"
-            checked={enabled}
-            disabled={enabled || !canManage}
-            aria-label={`Enable ${name} Table`}
-            className="accent-[var(--sgp-color-accent)]"
-            onChange={() => {
-              const created = enableConnectionTable(ownerTable, field);
-              if (!created) return;
-              clearTableConfigCache();
-              noteConnectionEnabled(created.api_name);
-              grantNewTableAccess(created.api_name, ownerTable);
-              notifySchemaChange();
-              setFlashN((n) => n + 1);
-            }}
-          />
-          Enable {name} Table
-          <SaveFlash n={flashN} />
-        </label>
-      </span>
+    <label className={`relative flex min-w-0 items-center gap-2 text-sm ${enabled || !canManage ? 'text-fg-muted' : ''}`} title={title}>
+      <input
+        type="checkbox"
+        checked={enabled}
+        disabled={enabled || !canManage}
+        aria-label={`Enable ${name}`}
+        className="shrink-0 accent-[var(--sgp-color-accent)]"
+        onChange={() => {
+          const created = enableConnectionTable(ownerTable, field.api_name, target);
+          if (!created) return;
+          clearTableConfigCache();
+          noteConnectionEnabled(created.api_name);
+          grantNewTableAccess(created.api_name, ownerTable);
+          notifySchemaChange();
+          setFlashN((n) => n + 1);
+        }}
+      />
+      <span className="min-w-0 [overflow-wrap:anywhere]">Enable {name}</span>
+      <SaveFlash n={flashN} />
+    </label>
+  );
+}
+
+/** A Multiple links field whose tables cannot change here: each table, with its connection tick box. */
+function FixedLinkTables({ ownerTable, field, canManage }: { ownerTable: string; field: EffectiveField; canManage: boolean }) {
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <span className="text-fg-muted">Tables it can link to</span>
+      <ul className="flex flex-col gap-1" aria-label={`Tables ${field.label} links to`}>
+        {(field.linkTo ?? []).map((code) => (
+          <li key={code} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="flex items-center gap-1 rounded-sm border border-line-strong bg-surface-sunken px-1.5">
+              <Icon name={tableIcon(code)} size={12} className="text-fg-subtle" />
+              {tableName(code)}
+            </span>
+            <ConnectionTick ownerTable={ownerTable} field={field} target={code} canManage={canManage} />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -2600,6 +2599,7 @@ function LinkTablePickers({
   tables: picked,
   linkCount,
   fixed,
+  connection,
   onTables,
 }: {
   type: FieldType;
@@ -2609,6 +2609,8 @@ function LinkTablePickers({
   linkCount?: (table: string) => number;
   /** Why these tables cannot change here. */
   fixed?: string;
+  /** The tick box shown after a table's brick. Absent while the field is being created, and for a single Link. */
+  connection?: (table: string) => ReactNode;
   onTables: (next: string[]) => void;
 }) {
   if (!isLinkType(type)) return null;
@@ -2618,11 +2620,12 @@ function LinkTablePickers({
     <div className="flex flex-col gap-1 text-sm">
       <span className="text-fg-muted">Tables it can link to</span>
       {picked.length > 0 && (
-        <ul className="flex flex-wrap gap-1" aria-label={`Tables ${fieldName} links to`}>
+        <ul className={connection ? 'flex flex-col gap-1' : 'flex flex-wrap gap-1'} aria-label={`Tables ${fieldName} links to`}>
           {picked.map((code) => {
             const links = linkCount?.(code) ?? 0;
             return (
-            <li key={code} className="flex items-center gap-1 rounded-sm border border-line-strong bg-surface-sunken pr-0.5 pl-1.5">
+            <li key={code} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="flex items-center gap-1 rounded-sm border border-line-strong bg-surface-sunken pr-0.5 pl-1.5">
               <Icon name={tableIcon(code)} size={12} className="text-fg-subtle" />
               {tableName(code)}
               {fixed || links > 0 ? (
@@ -2653,6 +2656,8 @@ function LinkTablePickers({
                 <Icon name="x" size={12} />
               </button>
               )}
+              </span>
+              {connection?.(code)}
             </li>
             );
           })}
@@ -3142,6 +3147,11 @@ function CustomFieldEditor({
             tables={linkTo}
             linkCount={type === field.type ? linkCount : undefined}
             fixed={creating ? undefined : pairTablesNote(ownerTable, field.api_name)}
+            connection={
+              !creating && ownerTable && showsConnectionTables({ ...field, type }, ownerTable)
+                ? (target) => <ConnectionTick ownerTable={ownerTable} field={field} target={target} canManage />
+                : undefined
+            }
             onTables={(next) => {
               setLinkTo(next);
               if (next.length) saveNow({ linkTo: next, linkToAll: undefined });
@@ -3210,9 +3220,6 @@ function CustomFieldEditor({
                 saveNow({ unique: uniqueNext });
               }}
             />
-          )}
-          {!creating && (
-            <ConnectionTables ownerTable={ownerTable} field={{ ...field, type, linkTo }} canManage={true} />
           )}
           {type === 'calculated' && (
             <FormulaEditor
@@ -3722,10 +3729,17 @@ function FieldConfig({
           field={field}
           canManage={canManage}
           canAdd={ownerTable === 'Task' && field.api_name === 'link'}
+          connection={
+            ownerTable && showsConnectionTables(field, ownerTable)
+              ? (target) => <ConnectionTick ownerTable={ownerTable} field={field} target={target} canManage={canManage} />
+              : undefined
+          }
           onChange={(linkTo, linkToAll) => save({ linkTo, linkToAll })}
         />
       )}
-      <ConnectionTables ownerTable={ownerTable} field={field} canManage={canManage} />
+      {!canChangeLinkTables(field) && ownerTable && showsConnectionTables(field, ownerTable) && (
+        <FixedLinkTables ownerTable={ownerTable} field={field} canManage={canManage} />
+      )}
       {field.type === 'query' && ownerTable && queryDraft && onQueryDraft && (
         canManage ? (
           <>
@@ -3825,12 +3839,15 @@ function LinkTables({
   field,
   canManage,
   canAdd = false,
+  connection,
   onChange,
 }: {
   field: EffectiveField;
   canManage: boolean;
   /** Task Link can also point at a table that was not in the shipped set. */
   canAdd?: boolean;
+  /** The tick box shown after each table that is on. */
+  connection?: (table: string) => ReactNode;
   onChange: (linkTo: string[], linkToAll: string[]) => void;
 }) {
   const all = field.linkToAll ?? field.linkTo ?? [];
@@ -3853,8 +3870,8 @@ function LinkTables({
         const checked = on.includes(code);
         const last = checked && on.length === 1;
         return (
+          <div key={code} className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <label
-            key={code}
             className="flex items-center gap-2"
             title={
               locked ??
@@ -3881,6 +3898,8 @@ function LinkTables({
             <Icon name={tableIcon(code)} size={12} className="text-fg-subtle" />
             {tableName(code)}
           </label>
+          {checked && connection?.(code)}
+          </div>
         );
       })}
       {canAdd && left.length > 0 ? (
@@ -4236,7 +4255,7 @@ function DeleteField({
 }: {
   label: string;
   hasData: boolean;
-  /** The connection table that stops working without this field. */
+  /** The connection tables that stop working without this field. */
   breaks?: ReturnType<typeof connectionDeleteWarning>;
   onDelete: () => void;
 }) {
@@ -4247,7 +4266,7 @@ function DeleteField({
         <button
           className="self-start rounded-md border border-line-strong px-3 text-sm text-danger hover:bg-row-hover"
           style={height}
-          title={`Delete ${label}. ${breaks.table} depends on it, so you are warned first.`}
+          title={`Delete ${label}. ${breaks.tables.join(' and ')} ${breaks.tables.length === 1 ? 'depends' : 'depend'} on it, so you are warned first.`}
           onClick={() => setConfirming(true)}
         >
           Delete field

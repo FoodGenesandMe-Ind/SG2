@@ -30,13 +30,13 @@ import { findRecord, idsOfValue, nameKey, recordById, recordName, recordNameLabe
 import { DetailTabs, HeaderButton } from './detailParts';
 import { EditableCell, MultiLinkCell, useInlineEdit } from './TableGrid';
 import { fieldEditable } from './cellEdit';
-import { connectionRecordFor, connectionThrough, isPairField } from './connections';
+import { connectionRecordFor, connectionsThrough, isPairField } from './connections';
 import { EditBlockContext, type EditBlock } from './editRules';
 import { linkedNameList, linkIdsOf, projectPermissionLinks, viewsFor } from './tablePage';
 import { reverseFieldsFor } from './reverseLinks';
 import { ChoicePill, isChoiceField } from './StatusPill';
 import { QueryCell, walkVia } from './queryFields';
-import { singular, tableKind } from './tableKind';
+import { labelInText, singular, singularLabel, tableKind } from './tableKind';
 
 const PROJECT_ID = 'prj01';
 /** Platform bookkeeping every table has; the Info tab lists it, the header and list columns skip it. */
@@ -203,8 +203,8 @@ export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: 
   return {
     icon: tableIcon(table),
     table,
-    noun: label.toLowerCase().replace(/s$/, ''),
-    plural: label.toLowerCase(),
+    noun: singular(label),
+    plural: labelInText(label),
     rows,
     rowId: (row) => row.id,
     views: viewsFor(table, PROJECT_ID).filter((view) => view !== 'gantt'),
@@ -262,33 +262,29 @@ export function linkedSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: R
  * follows one link has a connection per row; a longer path joins no single pair.
  */
 function withConnectionColumns(spec: RecordSpec<AnyRecord>, link: LinkTab, table: string, record: AnyRecord, ctx: Ctx, source: RecordSource): RecordSpec<AnyRecord> {
-  const through = link.via.length === 1 ? connectionThrough(table, link.via[0]!) : undefined;
-  if (!through) return spec;
-  const { api_name } = through.def;
-  const fields = fieldsOf(api_name, source);
-  const custom = fields.filter((field) => !field.hidden && !field.system && !field.reverseOf && !META.has(field.api_name) && !isPairField(api_name, field.api_name) && field.api_name !== 'project');
-  if (!custom.length) return spec;
-  const connections = recordsOf(api_name, source.overrides);
-  const byRow = new Map(link.rows.map((row) => [row.id, connectionRecordFor(through, connections, record.id, row.id)]));
-  return {
-    ...spec,
-    columns: [
-      ...spec.columns,
-      ...custom.map((field) => ({
-        key: `${api_name}.${field.api_name}`,
-        label: field.label,
-        width: field.type === 'multi_link' || field.type === 'link' || field.type === 'text' ? 'minmax(10rem, 1fr)' : '8.5rem',
-        render: (row: AnyRecord) => {
-          const connection = byRow.get(row.id);
-          return connection ? <RecordValue field={field} record={connection} fields={fields} ctx={ctx} table={api_name} owner={recordName(api_name, connection)} /> : null;
-        },
-        sortValue: (row: AnyRecord) => {
-          const connection = byRow.get(row.id);
-          return connection ? sortValue(field, connection) : null;
-        },
-      })),
-    ],
-  };
+  if (link.via.length !== 1) return spec;
+  const added = connectionsThrough(table, link.via[0]!).flatMap((through) => {
+    const { api_name } = through.def;
+    const fields = fieldsOf(api_name, source);
+    const custom = fields.filter((field) => !field.hidden && !field.system && !field.reverseOf && !META.has(field.api_name) && !isPairField(api_name, field.api_name) && field.api_name !== 'project');
+    if (!custom.length) return [];
+    const connections = recordsOf(api_name, source.overrides);
+    const byRow = new Map(link.rows.map((row) => [row.id, connectionRecordFor(through, connections, record.id, row.id)]));
+    return custom.map((field) => ({
+      key: `${api_name}.${field.api_name}`,
+      label: field.label,
+      width: field.type === 'multi_link' || field.type === 'link' || field.type === 'text' ? 'minmax(10rem, 1fr)' : '8.5rem',
+      render: (row: AnyRecord) => {
+        const connection = byRow.get(row.id);
+        return connection ? <RecordValue field={field} record={connection} fields={fields} ctx={ctx} table={api_name} owner={recordName(api_name, connection)} /> : null;
+      },
+      sortValue: (row: AnyRecord) => {
+        const connection = byRow.get(row.id);
+        return connection ? sortValue(field, connection) : null;
+      },
+    }));
+  });
+  return added.length ? { ...spec, columns: [...spec.columns, ...added] } : spec;
 }
 
 interface LinkTab {
@@ -509,7 +505,7 @@ export function RecordDetail({
   const kind = tableKind(table, record.project ?? PROJECT_ID);
   const name = recordName(table, record);
   const label = tableLabel(table);
-  const noun = label.replace(/s$/, '');
+  const noun = singularLabel(label);
   const siblings = recordsOf(table, source.overrides).filter((row) => row.project == null || row.project === record.project);
   const index = siblings.findIndex((row) => row.id === record.id);
   const status = fields.find((f) => f.type === 'status' && record[f.api_name]);
