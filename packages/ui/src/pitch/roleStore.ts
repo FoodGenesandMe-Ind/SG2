@@ -9,31 +9,30 @@ import {
   MEMBERSHIPS,
   PROJECT_ROLES,
   READ,
-  eventSystemFieldLocked,
+  withinLocks,
   type CompanyAssignment,
   type FieldAccess,
   type Membership,
   type RoleDraft,
 } from './roles';
 
-function readOnlyEvents(role: RoleDraft): RoleDraft {
-  const event = role.tables.Event;
-  if (!event) return role;
+/** Permissions never hold a column nobody can have: writing events, or creating and deleting connection records. */
+function lockedRole(role: RoleDraft): RoleDraft {
   const next = Object.fromEntries(
-    Object.entries(event).map(([code, access]) => {
-      if (!eventSystemFieldLocked('Event', code)) return [code, access];
-      return [code, access.kind === 'hidden' ? access : READ];
-    }),
+    Object.entries(role.tables).map(([table, fields]) => [
+      table,
+      Object.fromEntries(Object.entries(fields).map(([code, access]) => [code, withinLocks(table, code, access)])),
+    ]),
   );
-  return { ...role, tables: { ...role.tables, Event: next } };
+  return { ...role, tables: next };
 }
 
 /**
  * Permissions and membership for the session, shared by the Permissions page,
  * navigation, record checks, and project creation.
  */
-let projectRoles: RoleDraft[] = structuredClone(PROJECT_ROLES).map(readOnlyEvents);
-let companyRoles: RoleDraft[] = structuredClone(COMPANY_ROLES).map(readOnlyEvents);
+let projectRoles: RoleDraft[] = structuredClone(PROJECT_ROLES).map(lockedRole);
+let companyRoles: RoleDraft[] = structuredClone(COMPANY_ROLES).map(lockedRole);
 let memberships: Membership[] = MEMBERSHIPS.map((item) => ({ ...item }));
 let companyAssignments: CompanyAssignment[] = COMPANY_ASSIGNMENTS.map((item) => ({ ...item }));
 let sessionProjects: Project[] = [];
@@ -59,7 +58,7 @@ export function getProjectRoles(): RoleDraft[] {
 }
 
 export function setProjectRoles(next: RoleDraft[] | ((prev: RoleDraft[]) => RoleDraft[])) {
-  projectRoles = (typeof next === 'function' ? next(projectRoles) : next).map(readOnlyEvents);
+  projectRoles = (typeof next === 'function' ? next(projectRoles) : next).map(lockedRole);
   emit();
 }
 
@@ -68,7 +67,7 @@ export function getCompanyRoles(): RoleDraft[] {
 }
 
 export function setCompanyRoles(next: RoleDraft[] | ((prev: RoleDraft[]) => RoleDraft[])) {
-  companyRoles = (typeof next === 'function' ? next(companyRoles) : next).map(readOnlyEvents);
+  companyRoles = (typeof next === 'function' ? next(companyRoles) : next).map(lockedRole);
   emit();
 }
 
@@ -118,12 +117,18 @@ export function snapshotRoleStores(): RoleStoresSnapshot {
 }
 
 export function restoreRoleStores(snapshot: RoleStoresSnapshot) {
-  projectRoles = snapshot.projectRoles.map(readOnlyEvents);
-  companyRoles = snapshot.companyRoles.map(readOnlyEvents);
+  projectRoles = snapshot.projectRoles.map(lockedRole);
+  companyRoles = snapshot.companyRoles.map(lockedRole);
   memberships = snapshot.memberships;
   companyAssignments = snapshot.companyAssignments;
   sessionProjects = snapshot.sessionProjects;
   emit();
+}
+
+/** The most a role can do on any field of a table: change it, read it, or nothing. */
+export function tableReach(role: RoleDraft, table: string): FieldAccess {
+  const values = Object.values(role.tables[table] ?? {});
+  return values.some((item) => item.kind === 'write') ? FULL_WRITE : values.some((item) => item.kind === 'read') ? READ : HIDDEN;
 }
 
 /**
@@ -136,13 +141,7 @@ export function grantNewTableAccess(table: string, owner: string) {
   const grant = (roles: RoleDraft[]) =>
     roles.map((role) => {
       if (role.tables[table]) return role;
-      const ownerAccess = role.tables[owner];
-      const values = ownerAccess ? Object.values(ownerAccess) : [];
-      const access: FieldAccess = values.some((item) => item.kind === 'write')
-        ? FULL_WRITE
-        : values.some((item) => item.kind === 'read')
-          ? READ
-          : HIDDEN;
+      const access = tableReach(role, owner);
       return {
         ...role,
         tables: {

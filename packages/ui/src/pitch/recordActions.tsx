@@ -298,6 +298,7 @@ export function RecordActionMenu({
   onArchive,
   onRestoreArchive,
   deleteDisabledReason,
+  pasteDisabledReason,
   archiveDisabledReason,
   onClose,
 }: {
@@ -313,6 +314,8 @@ export function RecordActionMenu({
   onRestoreArchive?: () => void;
   /** When set, Delete stays visible and disabled, and the tooltip says why. */
   deleteDisabledReason?: string;
+  /** The same, for Paste. */
+  pasteDisabledReason?: string;
   archiveDisabledReason?: string;
   onClose: () => void;
 }) {
@@ -369,7 +372,14 @@ export function RecordActionMenu({
           </button>
         </>
       ) : (
-        <button role="menuitem" className={item} style={rowHeight} title={`Paste ${count === 1 ? 'record' : `${count} records`}`} onClick={onPaste}>
+        <button
+          role="menuitem"
+          className={`${item} disabled:cursor-default disabled:opacity-50`}
+          style={rowHeight}
+          title={pasteDisabledReason ?? `Paste ${count === 1 ? 'record' : `${count} records`}`}
+          disabled={!!pasteDisabledReason}
+          onClick={pasteDisabledReason ? undefined : onPaste}
+        >
           <Icon name="clipboard-paste" className="text-fg-subtle" /> Paste {count === 1 ? 'record' : `${count} records`}
         </button>
       )}

@@ -548,8 +548,8 @@ export function RecordDetail({
             <div className="flex items-center gap-3">
               <button
                 className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40"
-                aria-label={`Previous ${noun.toLowerCase()}`}
-                title={index <= 0 ? `This is the first ${noun.toLowerCase()} in ${label}.` : `Open the previous ${noun.toLowerCase()}, ${recordName(table, siblings[index - 1]!)}.`}
+                aria-label={`Previous ${singular(label)}`}
+                title={index <= 0 ? `This is the first ${singular(label)} in ${label}.` : `Open the previous ${singular(label)}, ${recordName(table, siblings[index - 1]!)}.`}
                 disabled={index <= 0}
                 onClick={() => onNavigate(siblings[index - 1]!.id)}
               >
@@ -564,8 +564,8 @@ export function RecordDetail({
               )}
               <button
                 className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-row-hover hover:text-fg disabled:opacity-40"
-                aria-label={`Next ${noun.toLowerCase()}`}
-                title={index >= siblings.length - 1 ? `This is the last ${noun.toLowerCase()} in ${label}.` : `Open the next ${noun.toLowerCase()}, ${recordName(table, siblings[index + 1]!)}.`}
+                aria-label={`Next ${singular(label)}`}
+                title={index >= siblings.length - 1 ? `This is the last ${singular(label)} in ${label}.` : `Open the next ${singular(label)}, ${recordName(table, siblings[index + 1]!)}.`}
                 disabled={index >= siblings.length - 1}
                 onClick={() => onNavigate(siblings[index + 1]!.id)}
               >

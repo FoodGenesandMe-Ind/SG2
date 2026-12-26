@@ -17,10 +17,7 @@ import {
   conditionOf,
   configItemsFor,
   copyRole,
-  EVENTS_READ_ONLY,
-  EVENT_SYSTEM_FIELDS_READ_ONLY,
-  eventSystemFieldLocked,
-  eventWritesLocked,
+  writeLocks,
   fieldsOf,
   personName,
   projectName,
@@ -146,6 +143,7 @@ function AccessSection({
   onToggle,
   onToggleAll,
   accesses,
+  columnAccesses,
   onSetColumn,
   lockedColumns,
   children,
@@ -155,6 +153,8 @@ function AccessSection({
   onToggle: () => void;
   onToggleAll: () => void;
   accesses: FieldAccess[];
+  /** The rows one column can change, when some rows have it locked. */
+  columnAccesses?: (column: AccessColumn) => FieldAccess[];
   onSetColumn: (column: AccessColumn) => void;
   lockedColumns?: Partial<Record<AccessColumn, string>>;
   children: ReactNode;
@@ -196,7 +196,7 @@ function AccessSection({
           {!open && <span className="truncate text-xs text-fg-subtle">{summary()}</span>}
         </button>
         {ACCESS_COLUMNS.map((column) => {
-          const state = columnState(accesses, column.column);
+          const state = columnState(lockedColumns?.[column.column] ? accesses : (columnAccesses?.(column.column) ?? accesses), column.column);
           return (
             <TriState
               key={column.column}
@@ -471,11 +471,8 @@ function RoleDetail({
             onToggleAll={toggleAllPods}
             accesses={accessesForTable(role, table.api_name, role.scope)}
             onSetColumn={(column) => apply(setTableColumn(role, table.api_name, column, role.scope))}
-            lockedColumns={
-              eventWritesLocked(table.api_name)
-                ? { create: EVENTS_READ_ONLY, edit: EVENTS_READ_ONLY, delete: EVENTS_READ_ONLY }
-                : undefined
-            }
+            columnAccesses={(column) => accessesForTable(role, table.api_name, role.scope, column)}
+            lockedColumns={writeLocks(table.api_name)}
           >
             {fieldsOf(table.api_name, role.scope).map((field) => {
               const reverseOf = (('reverseOf' in field ? field.reverseOf : undefined) as string | undefined) ?? schemaTables.find((item) => item.api_name === table.api_name)?.fields.find((item) => item.api_name === field.api_name)?.reverseOf;
@@ -484,13 +481,6 @@ function RoleDetail({
               const follows = !!reverseOf;
               const ownerLabel = ownerTable === 'links' ? 'every table that has it' : (schemaTables.find((item) => item.api_name === ownerTable)?.label ?? ownerTable);
               const ownerFieldLabel = fieldsOf(ownerTable ?? '', role.scope).find((item) => item.api_name === ownerField)?.label ?? ownerField;
-              const eventFieldLock = eventWritesLocked(table.api_name)
-                ? {
-                    create: EVENTS_READ_ONLY,
-                    delete: EVENTS_READ_ONLY,
-                    ...(eventSystemFieldLocked(table.api_name, field.api_name) ? { edit: EVENT_SYSTEM_FIELDS_READ_ONLY } : {}),
-                  }
-                : undefined;
               return (
                 <AccessRow
                   key={field.api_name}
@@ -498,7 +488,7 @@ function RoleDetail({
                   access={follows && ownerTable !== 'links' ? accessOf(role, ownerTable ?? '', ownerField ?? '') : accessOf(role, table.api_name, field.api_name)}
                   condition={follows && ownerTable !== 'links' ? conditionOf(role, ownerTable ?? '', ownerField ?? '') : conditionOf(role, table.api_name, field.api_name)}
                   disabledReason={follows ? (ownerTable === 'links' ? `${field.label} uses the permissions of its owning field on each linked record.` : `${field.label} uses the permissions of ${ownerLabel} > ${ownerFieldLabel}. Change them on that field.`) : undefined}
-                  lockedColumns={!follows ? eventFieldLock : undefined}
+                  lockedColumns={!follows ? writeLocks(table.api_name, field.api_name) : undefined}
                   onToggle={(column) => {
                     if (follows) return;
                     apply(setFieldAccess(role, table.api_name, field.api_name, column));

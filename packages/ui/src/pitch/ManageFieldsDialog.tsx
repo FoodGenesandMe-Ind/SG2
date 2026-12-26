@@ -54,15 +54,14 @@ import {
   conditionOf,
   setFieldAccess,
   setFieldCondition,
-  EVENTS_READ_ONLY,
-  EVENT_SYSTEM_FIELDS_READ_ONLY,
-  eventSystemFieldLocked,
-  eventWritesLocked,
+  withinLocks,
+  writeLock,
+  writeLocks,
   type AccessColumn,
   type FieldCondition,
   type RoleDraft,
 } from './roles';
-import { grantNewTableAccess, useProjectRoles } from './roleStore';
+import { grantNewTableAccess, tableReach, useProjectRoles } from './roleStore';
 import { notifySchemaChange } from './schemaStore';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -2707,7 +2706,10 @@ const NEW_FIELD_CODE = '__new-field';
 function seedNewAccess(roles: RoleDraft[], table: string): RoleDraft[] {
   return roles.map((role) => {
     const own = role.tables[table] ?? {};
-    const base = own.api_name ?? own.name ?? Object.values(own)[0] ?? HIDDEN;
+    const named = own.api_name ?? own.name ?? Object.values(own)[0] ?? HIDDEN;
+    // Nobody edits a connection's name, so its custom fields start from the table that owns the link.
+    const owner = connectionDef(table)?.connection!.owner;
+    const base = withinLocks(table, NEW_FIELD_CODE, owner && named.kind !== 'hidden' ? tableReach(role, owner) : named);
     return { ...role, tables: { ...role.tables, [table]: { ...own, [NEW_FIELD_CODE]: structuredClone(base) } } };
   });
 }
@@ -3949,6 +3951,8 @@ function conditionSummary(column: AccessColumn, when: string): string {
 
 /** Draft a condition for one permission: which access column, which field, and when. */
 function FieldConditionEditor({
+  table,
+  fieldCode: conditionedCode,
   fieldName,
   fields,
   access,
@@ -3957,6 +3961,9 @@ function FieldConditionEditor({
   onClear,
   onCancel,
 }: {
+  table: string;
+  /** The field the condition limits. */
+  fieldCode: string;
   fieldName: string;
   fields: EffectiveField[];
   access: ReturnType<typeof accessOf>;
@@ -3969,7 +3976,7 @@ function FieldConditionEditor({
   const columnChoices = ACCESS_COLUMNS.filter((item) => item.column !== 'hidden');
   const startColumn =
     (condition && columnChoices.some((item) => item.column === condition.column) ? condition.column : undefined) ??
-    (columnChoices.find((item) => accessHas(access, item.column))?.column ?? 'edit');
+    (columnChoices.find((item) => accessHas(access, item.column))?.column ?? columnChoices.find((item) => item.column === 'edit' && !writeLock(table, 'edit', conditionedCode))?.column ?? 'read');
   const startField =
     candidates.find((item) => condition?.when.includes(`'${item.label}'`)) ?? candidates.find((item) => item.type === 'person') ?? candidates[0];
   const startFlag: 'true' | 'false' = condition?.when.endsWith(" is false") ? 'false' : 'true';
@@ -4004,7 +4011,7 @@ function FieldConditionEditor({
           Applies to
           <select className={control} style={height} value={column} aria-label="Permission the condition applies to" onChange={(event) => setColumn(event.target.value as AccessColumn)}>
             {columnChoices.map((item) => (
-              <option key={item.column} value={item.column}>
+              <option key={item.column} value={item.column} disabled={!!writeLock(table, item.column, conditionedCode)} title={writeLock(table, item.column, conditionedCode)}>
                 {item.label}
               </option>
             ))}
@@ -4121,15 +4128,7 @@ function FieldPermissions({
           const condition = followsOwner ? conditionOf(role, ownerTable ?? '', ownerField ?? '') : conditionOf(role, table, field.api_name);
           const open = editing === role.id;
           const linkLabel = condition ? 'Add / change condition' : 'Add condition';
-          const eventLock = eventWritesLocked(table);
           const locked = disabledReason ?? followReason;
-          const eventFieldLock = eventLock
-            ? {
-                create: EVENTS_READ_ONLY,
-                delete: EVENTS_READ_ONLY,
-                ...(eventSystemFieldLocked(table, field.api_name) ? { edit: EVENT_SYSTEM_FIELDS_READ_ONLY } : {}),
-              }
-            : undefined;
           return (
             <div key={role.id} className="border-b border-line last:border-b-0">
               {field.reverseOf && (
@@ -4145,7 +4144,7 @@ function FieldPermissions({
                 access={access}
                 condition={condition}
                 disabledReason={locked}
-                lockedColumns={!locked ? eventFieldLock : undefined}
+                lockedColumns={!locked ? writeLocks(table, field.api_name) : undefined}
                 flashColumn={flash?.roleId === role.id ? flash.column : undefined}
                 flashN={flash?.roleId === role.id ? flashN : 0}
                 onToggle={(column) => {
@@ -4173,6 +4172,8 @@ function FieldPermissions({
               />
               {open && !disabledReason && (
                 <FieldConditionEditor
+                  table={table}
+                  fieldCode={field.api_name}
                   fieldName={fieldName}
                   fields={fields}
                   access={access}

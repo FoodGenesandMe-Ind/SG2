@@ -1,5 +1,6 @@
 import { people, projects, tables } from '@sgp/mock-data';
 import { isProjectArchived } from './archiveStore';
+import { connectionAddReason, connectionDef, connectionDeleteReason, pairFieldNote } from './connections';
 import { reverseFieldsFor } from './reverseLinks';
 
 /**
@@ -13,15 +14,37 @@ export const EVENTS_READ_ONLY = 'Nobody can create or delete an event. The platf
 /** System Event fields stay platform-written. Custom Event fields can be edited. */
 export const EVENT_SYSTEM_FIELDS_READ_ONLY = 'Event fields written by the platform cannot be edited.';
 
-export function eventWritesLocked(tableCode: string) {
-  return tableCode === 'Event';
-}
-
 const EVENT_SYSTEM_FIELDS = new Set(tables.find((table) => table.api_name === 'Event')?.fields.map((field) => field.api_name) ?? []);
 
 /** True when this Event field is platform-written. Custom Event fields are not. */
 export function eventSystemFieldLocked(tableCode: string, fieldCode: string) {
   return tableCode === 'Event' && EVENT_SYSTEM_FIELDS.has(fieldCode);
+}
+
+/**
+ * Why nobody, including admins, can be given a column of a table (or of one field), or undefined when it is open.
+ * The platform writes events, and links make and end connection records.
+ */
+export function writeLock(tableCode: string, column: AccessColumn, fieldCode?: string): string | undefined {
+  if (column === 'hidden' || column === 'read') return undefined;
+  if (tableCode === 'Event') {
+    if (column !== 'edit' || !fieldCode) return EVENTS_READ_ONLY;
+    return eventSystemFieldLocked(tableCode, fieldCode) ? EVENT_SYSTEM_FIELDS_READ_ONLY : undefined;
+  }
+  if (!connectionDef(tableCode)) return undefined;
+  if (column === 'create') return connectionAddReason(tableCode);
+  if (column === 'delete') return connectionDeleteReason(tableCode);
+  return fieldCode ? (pairFieldNote(tableCode, fieldCode) ?? undefined) : undefined;
+}
+
+/** The locked columns of a table, or of one field, each with its reason. */
+export function writeLocks(tableCode: string, fieldCode?: string): Partial<Record<AccessColumn, string>> {
+  const locks: Partial<Record<AccessColumn, string>> = {};
+  for (const column of ['create', 'edit', 'delete'] as const) {
+    const reason = writeLock(tableCode, column, fieldCode);
+    if (reason) locks[column] = reason;
+  }
+  return locks;
 }
 
 export type FieldAccess =
@@ -75,6 +98,13 @@ export function accessLabel(access: FieldAccess): string {
   if (access.edit) parts.push('Edit');
   if (access.delete) parts.push('Delete');
   return parts.join(' + ');
+}
+
+/** The access with every locked column turned off. */
+export function withinLocks(tableCode: string, fieldCode: string, access: FieldAccess): FieldAccess {
+  if (access.kind !== 'write') return access;
+  const open = (column: 'create' | 'edit' | 'delete') => access[column] && !writeLock(tableCode, column, fieldCode);
+  return writeAccess({ create: open('create'), edit: open('edit'), delete: open('delete') });
 }
 
 export type RoleScope = 'project' | 'company';
@@ -307,8 +337,9 @@ export function columnState(accesses: FieldAccess[], column: AccessColumn): Head
   return 'some';
 }
 
-export function accessesForTable(role: RoleDraft, tableCode: string, scope: RoleScope): FieldAccess[] {
-  const fields = fieldsOf(tableCode, scope);
+/** Every field's access. With a column, only the fields where that column can be set. */
+export function accessesForTable(role: RoleDraft, tableCode: string, scope: RoleScope, column?: AccessColumn): FieldAccess[] {
+  const fields = fieldsOf(tableCode, scope).filter((field) => !column || !writeLock(tableCode, column, field.api_name));
   const map = role.tables[tableCode] ?? {};
   return fields.map((field) => map[field.api_name] ?? HIDDEN);
 }
@@ -343,14 +374,15 @@ function clearFieldCondition(role: RoleDraft, tableCode: string, fieldCode: stri
 
 /** Set every field in a table for one header column (select all / clear). */
 export function setTableColumn(role: RoleDraft, tableCode: string, column: AccessColumn, scope: RoleScope): RoleDraft {
-  if (eventWritesLocked(tableCode) && (column === 'create' || column === 'edit' || column === 'delete')) return role;
+  if (writeLock(tableCode, column)) return role;
   const fields = fieldsOf(tableCode, scope);
-  const current = accessesForTable(role, tableCode, scope);
+  const current = accessesForTable(role, tableCode, scope, column);
   const allOn = columnState(current, column) === 'all';
   const next: Record<string, FieldAccess> = {};
   for (const field of fields) {
     const access = role.tables[tableCode]?.[field.api_name] ?? HIDDEN;
-    if (column === 'hidden') next[field.api_name] = allOn ? READ : HIDDEN;
+    if (writeLock(tableCode, column, field.api_name)) next[field.api_name] = access;
+    else if (column === 'hidden') next[field.api_name] = allOn ? READ : HIDDEN;
     else if (column === 'read') next[field.api_name] = allOn ? HIDDEN : READ;
     else {
       const base =
@@ -389,8 +421,7 @@ export function setConfigColumn(role: RoleDraft, column: AccessColumn, lockStatu
 }
 
 export function setFieldAccess(role: RoleDraft, tableCode: string, fieldCode: string, column: AccessColumn): RoleDraft {
-  if (eventWritesLocked(tableCode) && (column === 'create' || column === 'delete')) return role;
-  if (eventSystemFieldLocked(tableCode, fieldCode) && column === 'edit') return role;
+  if (writeLock(tableCode, column, fieldCode)) return role;
   const current = accessOf(role, tableCode, fieldCode);
   const nextAccess = toggleAccess(current, column);
   const next = { ...role, tables: setField(role.tables, tableCode, fieldCode, nextAccess) };
@@ -410,6 +441,7 @@ export function setFieldCondition(
   condition: FieldCondition | null,
 ): RoleDraft {
   if (!condition) return clearFieldCondition(role, tableCode, fieldCode);
+  if (writeLock(tableCode, condition.column, fieldCode)) return role;
   let next = role;
   const access = accessOf(role, tableCode, fieldCode);
   if (!accessHas(access, condition.column)) {

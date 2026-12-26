@@ -61,9 +61,15 @@ export function pairTablesNote(table: string | undefined, field: string): string
   return `${tableLabel(def.api_name)} connects ${tableLabel(def.connection!.owner)} and ${tableLabel(def.connection!.target)} only, so this link cannot point to another table.`;
 }
 
+/** Only the link makes or ends a connection record, so nobody creates or deletes one directly. */
 export function connectionAddReason(table: string): string | undefined {
   const def = connectionDef(table);
-  return def ? `Records here are made by linking. Add a link in ${connectionOwnerLabel(def)} and its record appears.` : undefined;
+  return def ? `Nobody can create a record here, including Admins. Link a pair in ${connectionOwnerLabel(def)} and its record is created.` : undefined;
+}
+
+export function connectionDeleteReason(table: string): string | undefined {
+  const def = connectionDef(table);
+  return def ? `Nobody can delete a record here, including Admins. Unlink the pair in ${connectionOwnerLabel(def)} and its record goes to Recycle bin.` : undefined;
 }
 
 const pairId = (table: string, owner: string, target: string) => `${table}-${owner}-${target}`;
@@ -183,22 +189,6 @@ export function moveConnections(changes: ReturnType<typeof pairChanges>): Array<
     if (wasEmptied.length || !linkedAt.has(id)) linkedAt.set(id, { at, by: viewer });
   }
   return fresh;
-}
-
-/** Deleting a connection record is unlinking its pair, so the link and its record never disagree. */
-export function unlinkWrites(table: string, records: AnyRecord[]): ReverseWrite[] {
-  const def = connectionDef(table);
-  if (!def) return [];
-  const { owner, field, ownerLink, targetLink } = def.connection!;
-  const gone = new Map<string, Set<string>>();
-  for (const record of records) {
-    const id = String(record[ownerLink]);
-    gone.set(id, (gone.get(id) ?? new Set()).add(String(record[targetLink])));
-  }
-  return live(owner).flatMap((record) => {
-    const drop = gone.get(record.id);
-    return drop ? [{ table: owner, id: record.id, patch: { [field]: idsOfValue(record[field]).filter((id) => !drop.has(id)) } }] : [];
-  });
 }
 
 /** How a connection record in Recycle bin comes back: by linking its pair again. Null when it is not one. */

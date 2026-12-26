@@ -29,6 +29,8 @@ export interface FieldMenuAction {
   label: string;
   icon: string;
   danger?: boolean;
+  /** When set, the action is greyed out and the tooltip says why. */
+  disabledReason?: string;
   onClick: () => void;
 }
 
@@ -130,8 +132,10 @@ export function FieldMenu({
             <button
               key={action.id}
               role="menuitem"
-              className={`${item} ${action.danger ? 'text-danger' : ''}`}
+              className={`${item} ${action.danger ? 'text-danger' : ''} disabled:cursor-default disabled:opacity-50`}
               style={rowHeight}
+              title={action.disabledReason ?? action.label}
+              disabled={!!action.disabledReason}
               onClick={() => {
                 action.onClick();
                 onClose();

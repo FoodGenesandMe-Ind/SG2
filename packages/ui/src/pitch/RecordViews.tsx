@@ -23,7 +23,7 @@ import { cellText, linkedName, type RecordGroup, type TablePageModel } from './t
 import { summariesFor } from './summaries';
 import { canWrap, type WrapByPlace, type WrapPlace } from './wrap';
 import { recordName, recordsOf, type AnyRecord } from './records';
-import { countLabel, defaultHeader, recordLabel, type TableKind } from './tableKind';
+import { countLabel, defaultHeader, labelInText, recordLabel, type TableKind } from './tableKind';
 import { RecordPager, useNewRecordFlash, useRecordPage } from './recordPages';
 
 function TotalsBar({
@@ -121,6 +121,7 @@ export function CardsView({
   onEditRecord,
   onToggleLock,
   onCommand,
+  deleteDisabledReason,
   wrap = {},
   onToggleWrap,
   linkDisplay,
@@ -149,6 +150,8 @@ export function CardsView({
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
   onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void;
+  /** Why records of this table cannot be deleted. Delete stays in the menu, greyed out. */
+  deleteDisabledReason?: string;
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
@@ -292,7 +295,7 @@ export function CardsView({
               : { id: 'body', title: 'Inside the card body', selected: shown, onToggle: (code) => onToggleBody?.(code) },
           ]}
           wrap={wrapMenu(model, wrap, menu.zone === 'header' ? 'cardHeader' : 'cardBody', onToggleWrap)}
-          actions={shotActions(menu.shots, onCommand)}
+          actions={shotActions(menu.shots, onCommand, deleteDisabledReason)}
           onClose={() => setMenu(null)}
         />
       )}
@@ -749,7 +752,7 @@ function useKanbanMove({
         className="pointer-events-none fixed z-50 rounded-sm border border-accent bg-surface-raised px-2 py-0.5 text-sm font-medium text-fg"
         style={{ left: drag.x + 12, top: drag.y + 12, boxShadow: 'var(--sgp-shadow-overlay)' }}
       >
-        {moving.length === 1 ? String(moving[0]![kind.nameField] ?? '') : `${moving.length} ${kind.label.toLowerCase()}`}
+        {moving.length === 1 ? String(moving[0]![kind.nameField] ?? '') : `${moving.length} ${labelInText(kind.label)}`}
       </span>
     ) : null,
   };
@@ -801,6 +804,7 @@ export function KanbanView({
   onEditRecord,
   onToggleLock,
   onCommand,
+  deleteDisabledReason,
   wrap = {},
   onToggleWrap,
   linkDisplay,
@@ -829,6 +833,8 @@ export function KanbanView({
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
   onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void;
+  /** Why records of this table cannot be deleted. Delete stays in the menu, greyed out. */
+  deleteDisabledReason?: string;
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
@@ -987,7 +993,7 @@ export function KanbanView({
                   return (
                     <>
                 {move.indicator(column.id)}
-                {column.shots.length === 0 && <p className="px-1 text-sm text-fg-subtle">No {model.kind.label.toLowerCase()}</p>}
+                {column.shots.length === 0 && <p className="px-1 text-sm text-fg-subtle">No {labelInText(model.kind.label)}</p>}
                 {(groups.length === 0
                   ? [{ id: 'all', label: '', detail: '', depth: 0, rows: column.shots, children: [] } satisfies RecordGroup]
                   : groupsInColumn(groups, new Set(column.shots.map((shot) => shot.id)))
@@ -1081,7 +1087,7 @@ export function KanbanView({
               : { id: 'body', title: 'Inside the kanban body', selected: shown, onToggle: (code) => onToggleBody?.(code) },
           ]}
           wrap={wrapMenu(model, wrap, menu.zone === 'header' ? 'kanbanHeader' : 'kanbanBody', onToggleWrap)}
-          actions={shotActions(menu.shots, onCommand)}
+          actions={shotActions(menu.shots, onCommand, deleteDisabledReason)}
           onClose={() => setMenu(null)}
         />
       )}
@@ -1105,6 +1111,7 @@ export function ThumbsView({
   onEditRecord,
   onToggleLock,
   onCommand,
+  deleteDisabledReason,
   wrap = {},
   onToggleWrap,
   linkDisplay,
@@ -1129,6 +1136,8 @@ export function ThumbsView({
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
   onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void;
+  /** Why records of this table cannot be deleted. Delete stays in the menu, greyed out. */
+  deleteDisabledReason?: string;
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
@@ -1340,7 +1349,7 @@ export function ThumbsView({
               : { id: 'below', title: 'Below the thumbnail', selected: belowFields, onToggle: (code) => onPlace?.('below', code) },
           ]}
           wrap={wrapMenu(model, wrap, menu.zone === 'inside' ? 'thumbInside' : 'thumbBelow', onToggleWrap)}
-          actions={shotActions(menu.shots, onCommand)}
+          actions={shotActions(menu.shots, onCommand, deleteDisabledReason)}
           onClose={() => setMenu(null)}
         />
       )}
@@ -1489,12 +1498,12 @@ function wrapMenu(model: TablePageModel, wrap: WrapByPlace, place: WrapPlace, on
   return { selected: wrap[place] ?? [], eligible: model.fields.filter(canWrap).map((field) => field.api_name), onToggle: (code) => onToggleWrap(place, code) };
 }
 
-function shotActions(shots: AnyRecord[], onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void): FieldMenuAction[] {
+function shotActions(shots: AnyRecord[], onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void, deleteDisabledReason?: string): FieldMenuAction[] {
   if (!onCommand || shots.length === 0) return [];
   const count = shots.length;
   return [
     { id: 'copy', label: 'Copy', icon: 'copy', onClick: () => onCommand('copy', shots) },
     { id: 'export', label: 'Export as .csv', icon: 'download', onClick: () => onCommand('export', shots) },
-    { id: 'delete', label: count === 1 ? 'Delete record' : `Delete ${count} records`, icon: 'trash', danger: true, onClick: () => onCommand('delete', shots) },
+    { id: 'delete', label: count === 1 ? 'Delete record' : `Delete ${count} records`, icon: 'trash', danger: true, disabledReason: deleteDisabledReason, onClick: () => onCommand('delete', shots) },
   ];
 }

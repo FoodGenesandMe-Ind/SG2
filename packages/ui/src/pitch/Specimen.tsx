@@ -61,7 +61,7 @@ import { isShotView, withViewDisplay, type ShotView } from './viewDisplay';
 import { nextSort } from './columns';
 import { choiceOptions, notes, parentStatusChanges, tasks as allTasks } from '@sgp/mock-data';
 import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
-import { closeUnlinkRequest, connectionAddReason, connectionDef, guardUnlink, moveConnections, pairChanges, setConnectionContext, unlinkWrites, useUnlinkRequest } from './connections';
+import { closeUnlinkRequest, connectionDef, moveConnections, pairChanges, setConnectionContext, useUnlinkRequest } from './connections';
 import { reverseFieldsFor, setLinkContext, setReverseWriter, type ReverseWrite } from './reverseLinks';
 import { RecordNavContext, type RecordNav } from './recordNav';
 import { setProjectIcon } from './projectIconStore';
@@ -72,7 +72,7 @@ import { GlobalSearch, type SearchHit } from './GlobalSearch';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
 import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
 import { canReadLinkedRecord, canReadRecord, conditionBlock, EditBlockContext, LinkReadContext, type EditBlock } from './editRules';
-import { EVENTS_READ_ONLY, projectConfigWrites, type RoleDraft } from './roles';
+import { projectConfigWrites, writeLock, type RoleDraft } from './roles';
 import { CreateProjectDialog } from './CreateProjectDialog';
 import { CreateRecordDialog, NewRecordNotice } from './CreateRecordDialog';
 import { NewRecordContext, type NewRecordSignal } from './recordPages';
@@ -445,7 +445,7 @@ export function Specimen({
   const recordActions = {
     onRecords: (event: MouseEvent, shots: AnyRecord[]) => setRecordMenu({ kind: 'records', x: event.clientX, y: event.clientY, shots }),
     onBlank: (event: MouseEvent) => {
-      if (copiedRecords && table !== 'Event' && !connectionDef(table)) setRecordMenu({ kind: 'paste', x: event.clientX, y: event.clientY });
+      if (copiedRecords) setRecordMenu({ kind: 'paste', x: event.clientX, y: event.clientY });
     },
   };
   const [detail, setDetail] = useState<SpecimenDetail | null>(initialDetail ? openable(initialDetail) : null);
@@ -769,14 +769,13 @@ export function Specimen({
   const setThumbSize = (thumbSize: number) => update(() => ({ thumbSize }));
   const stepCardColumns = (delta: number) => update((l) => ({ cardColumns: clampColumns(l.cardColumns + delta) }));
   const setZoom = (zoom: number) => update(() => ({ zoom }));
+  /** Why nobody can create or delete records of this table: the platform or a link writes them. */
+  const createLock = writeLock(table, 'create');
+  const deleteLock = writeLock(table, 'delete');
   const onRecordCommand = (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => {
     if (command === 'copy') copyShots(model, shots, statusDisplay);
     else if (command === 'export') exportShotsCsv(shotClip(model, shots, statusDisplay));
-    else if (table === 'Event') return;
-    else if (connectionDef(table)) {
-      const writes = unlinkWrites(table, shots);
-      guardUnlink(writes, () => writeRecords(writes));
-    }
+    else if (deleteLock) return;
     else setRecordConfirm({ kind: 'delete', shots });
   };
   // A card, kanban card, or thumbnail shows a field in one place: showing it in one part takes it out of the other.
@@ -1131,13 +1130,10 @@ export function Specimen({
   const openRecord = (id: string) => goTo(openable({ kind: 'record', table, id }));
   const recordsBelongToProject = !!tableConfig?.fields.some((field) => field.api_name === 'project');
   const addDisabledReason =
-    table === 'Event'
-      ? EVENTS_READ_ONLY
-      : connectionDef(table)
-        ? connectionAddReason(table)
-      : recordsBelongToProject && !basePage.projectId
-        ? `Each ${kind.noun} belongs to a project. Add ${kind.noun}s from that project's ${kind.label} page.`
-        : undefined;
+    createLock ??
+    (recordsBelongToProject && !basePage.projectId
+      ? `Each ${kind.noun} belongs to a project. Add ${kind.noun}s from that project's ${kind.label} page.`
+      : undefined);
   /** Every record of the table, for a unique field's check. */
   const tableRecords = () => [
     ...recordsOf(table)
@@ -1432,6 +1428,7 @@ export function Specimen({
             onAddFields={() => openFields('view')}
             {...recordEditProps}
             onCommand={onRecordCommand}
+            deleteDisabledReason={deleteLock}
           />
         )}
         {draft.view === 'thumb' && (
@@ -1453,6 +1450,7 @@ export function Specimen({
             onAddFields={() => openFields('view')}
             {...recordEditProps}
             onCommand={onRecordCommand}
+            deleteDisabledReason={deleteLock}
           />
         )}
         {draft.view === 'kanban' && (
@@ -1480,6 +1478,7 @@ export function Specimen({
             onAddFields={() => openFields('view')}
             {...recordEditProps}
             onCommand={onRecordCommand}
+            deleteDisabledReason={deleteLock}
           />
         )}
         {draft.view === 'gantt' && kind.gantt && (
@@ -1604,7 +1603,7 @@ export function Specimen({
           onContextMenu={(event) => {
             const target = event.target as HTMLElement;
             if (target.closest('[data-record-surface], [role=columnheader], [role=separator], [role=menu], [role=dialog], nav, button, a, input, textarea, select')) return;
-            if (!copiedRecords || table === 'Event' || connectionDef(table)) return;
+            if (!copiedRecords) return;
             event.preventDefault();
             setRecordMenu({ kind: 'paste', x: event.clientX, y: event.clientY });
           }}
@@ -1835,14 +1834,15 @@ export function Specimen({
               : undefined
           }
           onDelete={
-            recordMenu.kind === 'records' && table !== 'Event'
+            recordMenu.kind === 'records' && !deleteLock
               ? () => {
                   onRecordCommand('delete', recordMenu.shots);
                   setRecordMenu(null);
                 }
               : undefined
           }
-          deleteDisabledReason={recordMenu.kind === 'records' && table === 'Event' ? EVENTS_READ_ONLY : undefined}
+          deleteDisabledReason={deleteLock}
+          pasteDisabledReason={createLock}
           onArchive={
             recordMenu.kind === 'records' &&
             table === 'Project' &&
@@ -1873,7 +1873,7 @@ export function Specimen({
               : undefined
           }
           onPaste={
-            recordMenu.kind === 'paste' && table !== 'Event'
+            recordMenu.kind === 'paste' && !createLock
               ? () => {
                   setRecordConfirm({ kind: 'paste' });
                   setRecordMenu(null);
