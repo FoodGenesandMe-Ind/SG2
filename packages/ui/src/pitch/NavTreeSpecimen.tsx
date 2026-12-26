@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Icon } from './Icon';
 import { PaneResizeHandle } from './paneResize';
+import { archiveLockReason } from './recordLocks';
 import { COMPANY_FOLDER_NAV, companyNavVisible, projectIdsFor } from './roles';
 import { useCompanyAssignments, useCompanyRoles, useMemberships, useSessionProjects } from './roleStore';
 import { defaultTablePages, pageProject, VIEW_ICON } from './tablePage';
@@ -716,9 +717,10 @@ function NavPanel({
           >
             <button
               role="menuitem"
-              className="flex w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-row-hover"
+              className="flex w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-row-hover disabled:cursor-default disabled:opacity-50"
               style={{ height: 'var(--sgp-row-compact)' }}
-              title={`Unarchive ${projectMenu.name}. The project returns to the live Projects list.`}
+              title={archiveLockReason([projectMenu.projectId], 'unarchive') ?? `Unarchive ${projectMenu.name}. The project returns to the live Projects list.`}
+              disabled={!!archiveLockReason([projectMenu.projectId], 'unarchive')}
               onClick={() => {
                 onUnarchiveProject(projectMenu.projectId);
                 setProjectMenu(null);

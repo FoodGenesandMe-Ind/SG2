@@ -29,6 +29,7 @@ import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editR
 import { useRecordNav } from './recordNav';
 import { ChoicePill } from './StatusPill';
 import { ProjectFieldsContext } from './projectFields';
+import type { LockState } from './recordLocks';
 import { cellText, formatDate } from './tablePage';
 import { calculateField } from './formulaValue';
 
@@ -224,6 +225,7 @@ export function TasksGantt({
   onAddFields,
   fields,
   onEditTask,
+  lockOf,
 }: {
   direction: Direction;
   statusDisplay: StatusDisplay;
@@ -240,6 +242,8 @@ export function TasksGantt({
   fields?: EffectiveField[];
   /** Saves one task's edited values. Absent for viewers who can only read tasks. */
   onEditTask?: (taskId: string, patch: Partial<AnyRecord>) => void;
+  /** Each task's lock, so a locked task says so instead of opening an editor. */
+  lockOf?: (taskId: string) => LockState;
 }) {
   const source = taskList ?? getTasksPage().projectTasks;
   const [collapsed, toggle] = useCollapsed([]);
@@ -253,7 +257,7 @@ export function TasksGantt({
   const shownCodes = layout?.shown ?? DEFAULT_GANTT_COLUMNS;
   const hopFields = shownCodes.map((code) => relatedField(code, taskFields, projectId)).filter((field): field is EffectiveField => !!field);
   const rowsSource = source.map((task) => withRelatedValues(task, hopFields));
-  const edit = useInlineEdit({ rootRef, shots: rowsSource as unknown as AnyRecord[], nameField: 'name', onEditRecord: onEditTask });
+  const edit = useInlineEdit({ rootRef, shots: rowsSource as unknown as AnyRecord[], nameField: 'name', table: 'Task', lockOf, onEditRecord: onEditTask });
   const linkRead = useContext(LinkReadContext);
   const cannotRead = (id: string) => !!linkRead && !linkRead('Task', id);
   const columns: GanttColumn[] = shownCodes

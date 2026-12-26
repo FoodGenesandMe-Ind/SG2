@@ -300,6 +300,7 @@ export function RecordActionMenu({
   deleteDisabledReason,
   pasteDisabledReason,
   archiveDisabledReason,
+  restoreArchiveDisabledReason,
   onClose,
 }: {
   x: number;
@@ -317,6 +318,7 @@ export function RecordActionMenu({
   /** The same, for Paste. */
   pasteDisabledReason?: string;
   archiveDisabledReason?: string;
+  restoreArchiveDisabledReason?: string;
   onClose: () => void;
 }) {
   useDismiss(onClose);
@@ -354,8 +356,9 @@ export function RecordActionMenu({
               role="menuitem"
               className={`${item} disabled:cursor-default disabled:opacity-50`}
               style={rowHeight}
-              title={`Unarchive ${count === 1 ? 'project' : `${count} projects`}. The project returns to the live Projects list.`}
-              onClick={onRestoreArchive}
+              title={restoreArchiveDisabledReason ?? `Unarchive ${count === 1 ? 'project' : `${count} projects`}. The project returns to the live Projects list.`}
+              disabled={!!restoreArchiveDisabledReason}
+              onClick={restoreArchiveDisabledReason ? undefined : onRestoreArchive}
             >
               <Icon name="archive-restore" className="text-fg-subtle" /> Unarchive
             </button>

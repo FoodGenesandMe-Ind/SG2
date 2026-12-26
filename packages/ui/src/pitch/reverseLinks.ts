@@ -174,10 +174,6 @@ function tableOf(record: AnyRecord) {
   return tables[0]?.api_name ?? '';
 }
 
-function ownerLocked(owner: AnyRecord) {
-  return owner.locked === true || owner.locked === 'locked';
-}
-
 let reverseIdsCache = new Map<string, string[]>();
 let reverseIdsPending = false;
 
@@ -217,42 +213,50 @@ export function reverseReadOnly(field: EffectiveField) {
   return field.reverseOf === 'links.project' || field.reverseOf === 'links.created_by' || field.reverseOf === 'links.updated_by';
 }
 
-/** Add or remove single links on the owning field so the reverse lists `nextIds`. */
-export function reverseWrites(record: AnyRecord, field: EffectiveField, nextIds: string[]): ReverseWrite[] | { move: string } {
-  if (!field.reverseOf || reverseReadOnly(field)) return [];
-  const [ownerTable, ownerField] = field.reverseOf.split('.');
-  if (!ownerTable || !ownerField || ownerTable === 'links') return [];
-  const ownerDef = fieldsOfTable(ownerTable).find((item) => item.api_name === ownerField) ?? resolveTableConfig(ownerTable, null)?.fields.find((item) => item.api_name === ownerField);
+function ownerOf(field: EffectiveField) {
+  if (!field.reverseOf || reverseReadOnly(field)) return null;
+  const [table, code] = field.reverseOf.split('.');
+  if (!table || !code || table === 'links') return null;
+  const def = fieldsOfTable(table).find((item) => item.api_name === code) ?? resolveTableConfig(table, null)?.fields.find((item) => item.api_name === code);
+  return { table, code, linkTo: def?.linkTo, single: def?.type === 'link' || def?.type === 'person' };
+}
+
+/** Every write that makes the reverse list `nextIds`, including records that would move from another record. */
+export function plannedReverseWrites(record: AnyRecord, field: EffectiveField, nextIds: string[]): ReverseWrite[] {
+  const own = ownerOf(field);
+  if (!own) return [];
   const current = new Set(reverseIdsOf(record, field));
   const next = new Set(nextIds);
-  const writes: ReverseWrite[] = [];
-  for (const id of nextIds) {
-    if (current.has(id)) continue;
-    const owner = ownerRecords(ownerTable).find((item) => item.id === id);
-    if (!owner || ownerLocked(owner)) continue;
-    const held = idsOfValue(owner[ownerField]);
-    if (ownerDef?.type === 'link' || ownerDef?.type === 'person') {
-      if (held[0] && held[0] !== record.id) {
-        const current = (ownerDef?.linkTo ?? [tableOf(record)]).flatMap((code) => {
-          const found = ownerRecords(code).find((item) => item.id === held[0]);
-          return found ? [recordName(code, found)] : [];
-        })[0] ?? held[0];
-        const here = recordName(tableOf(record), record);
-        return { move: `${recordName(ownerTable, owner)} is in ${current}. Move it to ${here}?` };
-      }
-      writes.push({ table: ownerTable, id, patch: { [ownerField]: record.id } });
-    } else {
-      writes.push({ table: ownerTable, id, patch: { [ownerField]: [...held.filter((item) => item !== record.id), record.id] } });
+  const owners = new Map(ownerRecords(own.table).map((item) => [item.id, item]));
+  const write = (id: string, linked: boolean): ReverseWrite[] => {
+    const owner = owners.get(id);
+    if (!owner) return [];
+    const others = idsOfValue(owner[own.code]).filter((item) => item !== record.id);
+    const value = own.single ? (linked ? record.id : null) : linked ? [...others, record.id] : others;
+    return [{ table: own.table, id, patch: { [own.code]: value } }];
+  };
+  return [...nextIds.filter((id) => !current.has(id)).flatMap((id) => write(id, true)), ...[...current].filter((id) => !next.has(id)).flatMap((id) => write(id, false))];
+}
+
+/** Add or remove single links on the owning field so the reverse lists `nextIds`. */
+export function reverseWrites(record: AnyRecord, field: EffectiveField, nextIds: string[]): ReverseWrite[] | { move: string } {
+  const own = ownerOf(field);
+  if (!own) return [];
+  if (own.single) {
+    const current = new Set(reverseIdsOf(record, field));
+    for (const id of nextIds) {
+      if (current.has(id)) continue;
+      const owner = ownerRecords(own.table).find((item) => item.id === id);
+      const held = owner && idsOfValue(owner[own.code])[0];
+      if (!owner || !held || held === record.id) continue;
+      const from = (own.linkTo ?? [tableOf(record)]).flatMap((code) => {
+        const found = ownerRecords(code).find((item) => item.id === held);
+        return found ? [recordName(code, found)] : [];
+      })[0] ?? held;
+      return { move: `${recordName(own.table, owner)} is in ${from}. Move it to ${recordName(tableOf(record), record)}?` };
     }
   }
-  for (const id of current) {
-    if (next.has(id)) continue;
-    const owner = ownerRecords(ownerTable).find((item) => item.id === id);
-    if (!owner || ownerLocked(owner)) continue;
-    if (ownerDef?.type === 'link' || ownerDef?.type === 'person') writes.push({ table: ownerTable, id, patch: { [ownerField]: null } });
-    else writes.push({ table: ownerTable, id, patch: { [ownerField]: idsOfValue(owner[ownerField]).filter((item) => item !== record.id) } });
-  }
-  return writes;
+  return plannedReverseWrites(record, field, nextIds);
 }
 
 let applyWrites: ((writes: ReverseWrite[]) => void) | null = null;
@@ -265,13 +269,7 @@ export function applyReverseEdit(record: AnyRecord, field: EffectiveField, ids: 
   const writes = reverseWrites(record, field, ids);
   if ('move' in writes) {
     if (!window.confirm(writes.move)) return false;
-    const [ownerTable, ownerField] = (field.reverseOf ?? '').split('.');
-    const forced = ids.flatMap((id) => {
-      const owner = liveRecords(ownerTable ?? '').find((item) => item.id === id);
-      if (!owner || !ownerField) return [];
-      return [{ table: ownerTable!, id, patch: { [ownerField]: record.id } }];
-    });
-    applyWrites?.(forced);
+    applyWrites?.(plannedReverseWrites(record, field, ids));
     return true;
   }
   applyWrites?.(writes);

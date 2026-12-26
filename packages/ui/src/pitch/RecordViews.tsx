@@ -23,6 +23,7 @@ import { cellText, linkedName, type RecordGroup, type TablePageModel } from './t
 import { summariesFor } from './summaries';
 import { canWrap, type WrapByPlace, type WrapPlace } from './wrap';
 import { recordName, recordsOf, type AnyRecord } from './records';
+import { writeLockReason } from './recordLocks';
 import { countLabel, defaultHeader, labelInText, recordLabel, type TableKind } from './tableKind';
 import { RecordPager, useNewRecordFlash, useRecordPage } from './recordPages';
 
@@ -150,8 +151,8 @@ export function CardsView({
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
   onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void;
-  /** Why records of this table cannot be deleted. Delete stays in the menu, greyed out. */
-  deleteDisabledReason?: string;
+  /** Why these records cannot be deleted. Delete stays in the menu, greyed out. */
+  deleteDisabledReason?: (shots: AnyRecord[]) => string | undefined;
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
@@ -295,7 +296,7 @@ export function CardsView({
               : { id: 'body', title: 'Inside the card body', selected: shown, onToggle: (code) => onToggleBody?.(code) },
           ]}
           wrap={wrapMenu(model, wrap, menu.zone === 'header' ? 'cardHeader' : 'cardBody', onToggleWrap)}
-          actions={shotActions(menu.shots, onCommand, deleteDisabledReason)}
+          actions={shotActions(menu.shots, onCommand, deleteDisabledReason?.(menu.shots))}
           onClose={() => setMenu(null)}
         />
       )}
@@ -833,8 +834,8 @@ export function KanbanView({
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
   onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void;
-  /** Why records of this table cannot be deleted. Delete stays in the menu, greyed out. */
-  deleteDisabledReason?: string;
+  /** Why these records cannot be deleted. Delete stays in the menu, greyed out. */
+  deleteDisabledReason?: (shots: AnyRecord[]) => string | undefined;
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
@@ -890,7 +891,14 @@ export function KanbanView({
     kind: model.kind,
     isSelected: selection.isSelected,
     canChange: (shotId) => edit.canChange(shotId, field),
-    onMove: (moving, columnId, before) => {
+    onMove: (dropped, columnId, before) => {
+      // Columns can follow a link, so a drop can link to or unlink a locked record.
+      const moving = dropped.filter((shot) => {
+        const locked = writeLockReason([{ table: model.kind.table, id: shot.id, patch: { [field.api_name]: columnId } }]);
+        if (locked && String(shot[field.api_name] ?? '') !== columnId) edit.flash(`${shot.id}:${field.api_name}`, 'bad', locked);
+        return !locked;
+      });
+      if (!moving.length) return;
       for (const shot of moving) {
         if (String(shot[field.api_name] ?? '') === columnId) continue;
         onEditRecord?.(shot.id, { [field.api_name]: columnId } as Partial<AnyRecord>);
@@ -1087,7 +1095,7 @@ export function KanbanView({
               : { id: 'body', title: 'Inside the kanban body', selected: shown, onToggle: (code) => onToggleBody?.(code) },
           ]}
           wrap={wrapMenu(model, wrap, menu.zone === 'header' ? 'kanbanHeader' : 'kanbanBody', onToggleWrap)}
-          actions={shotActions(menu.shots, onCommand, deleteDisabledReason)}
+          actions={shotActions(menu.shots, onCommand, deleteDisabledReason?.(menu.shots))}
           onClose={() => setMenu(null)}
         />
       )}
@@ -1136,8 +1144,8 @@ export function ThumbsView({
   /** Absent for viewers who cannot lock or unlock records. */
   onToggleLock?: (shotId: string) => void;
   onCommand?: (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => void;
-  /** Why records of this table cannot be deleted. Delete stays in the menu, greyed out. */
-  deleteDisabledReason?: string;
+  /** Why these records cannot be deleted. Delete stays in the menu, greyed out. */
+  deleteDisabledReason?: (shots: AnyRecord[]) => string | undefined;
   /** Text and multi-link fields that wrap in each place this view shows them, and the toggle from the right-click menu. */
   wrap?: WrapByPlace;
   onToggleWrap?: (place: WrapPlace, code: string) => void;
@@ -1349,7 +1357,7 @@ export function ThumbsView({
               : { id: 'below', title: 'Below the thumbnail', selected: belowFields, onToggle: (code) => onPlace?.('below', code) },
           ]}
           wrap={wrapMenu(model, wrap, menu.zone === 'inside' ? 'thumbInside' : 'thumbBelow', onToggleWrap)}
-          actions={shotActions(menu.shots, onCommand, deleteDisabledReason)}
+          actions={shotActions(menu.shots, onCommand, deleteDisabledReason?.(menu.shots))}
           onClose={() => setMenu(null)}
         />
       )}

@@ -36,6 +36,7 @@ import { linkedNameList, linkIdsOf, projectPermissionLinks, viewsFor } from './t
 import { reverseFieldsFor } from './reverseLinks';
 import { ChoicePill, isChoiceField } from './StatusPill';
 import { QueryCell, walkVia } from './queryFields';
+import type { LockState } from './recordLocks';
 import { labelInText, singular, singularLabel, tableKind } from './tableKind';
 
 const PROJECT_ID = 'prj01';
@@ -54,7 +55,7 @@ export interface RecordSource {
   /** Saves a change made on a record's detail page. Absent for viewers who can only read records. */
   onEditRecord?: (table: string, id: string, patch: Partial<AnyRecord>) => void;
   /** Each record's lock, so a locked record says so instead of opening an editor. */
-  lockOf?: (table: string, id: string) => 'open' | 'locked' | 'system';
+  lockOf?: (table: string, id: string) => LockState;
   /** Why the viewer's permission stops a change to this field on this record, or null. */
   editBlock?: (table: string, record: AnyRecord, field: EffectiveField) => string | null;
 }

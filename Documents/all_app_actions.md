@@ -525,6 +525,14 @@ Addressed notes live under Home → Notes (not a separate left-nav Inbox).
 | Observe system lock (payroll, etc.) | Read                              | _(read-only; unlock denied always)_                   |
 | Explain lock state to user          | Always (explain)                  | `help.explain_feature` / `permissions.explain_denial` |
 
+A locked record cannot be edited, linked, unlinked, or deleted from any page until it is unlocked. A system lock cannot be unlocked.
+
+- **Links count from both sides.** Another record cannot link to a locked record or unlink from it. In a link editor and in Create, locked records are greyed out and say why.
+- **Delete** is greyed out for a locked record, for any record linked to one, and for a project that holds one.
+- **Paste** is greyed out when a copy would link to a locked record. **Restore** from Recycle bin waits for the same reason.
+- **Archive** and **Unarchive** are greyed out for a locked project.
+- The Locked field itself stays editable for people who can lock and unlock.
+
 ---
 
 ### Media, versions, and review player

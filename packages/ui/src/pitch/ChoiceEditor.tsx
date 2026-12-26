@@ -8,6 +8,8 @@ export interface ChoiceOption {
   /** Extra words that also match a search, such as a code. */
   keywords?: string;
   detail?: string;
+  /** Why this option can be neither added nor removed: the record it links to is locked. */
+  locked?: string;
   /** How the option looks in the list and as a chip, for example a status pill. */
   node?: ReactNode;
 }
@@ -111,6 +113,7 @@ export function ChoiceEditor({
   };
 
   const pick = (option: ChoiceOption) => {
+    if (option.locked) return;
     if (!multiple) {
       finish('save', 0, [option.id]);
       return;
@@ -122,7 +125,7 @@ export function ChoiceEditor({
   };
 
   const remove = (id: string) => {
-    if (!canRemove) return;
+    if (!canRemove || byId.get(id)?.locked) return;
     setChosen((current) => current.filter((item) => item !== id));
     setChipFocus(null);
     inputRef.current?.focus();
@@ -174,13 +177,15 @@ export function ChoiceEditor({
                   <button
                     type="button"
                     aria-label={`Remove ${option?.label ?? id}`}
-                    className="flex size-4 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
+                    title={option?.locked ?? `Remove ${option?.label ?? id}`}
+                    disabled={!!option?.locked}
+                    className="flex size-4 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-fg-subtle"
                     onClick={(event) => {
                       event.stopPropagation();
                       remove(id);
                     }}
                   >
-                    <Icon name="x" size={11} />
+                    <Icon name={option?.locked ? 'lock' : 'x'} size={11} />
                   </button>
                 )}
               </span>
@@ -260,6 +265,8 @@ export function ChoiceEditor({
               key={option.id}
               role="option"
               aria-selected={index === active}
+              aria-disabled={!!option.locked}
+              title={option.locked}
               data-index={index}
               className={`flex cursor-default items-center gap-2 rounded-sm px-2 text-sm ${index === active ? 'bg-row-hover' : ''}`}
               style={row}
@@ -267,7 +274,8 @@ export function ChoiceEditor({
               onClick={() => pick(option)}
             >
               <span className="flex w-3.5 shrink-0 justify-center text-accent">{current && <Icon name="check" size={12} />}</span>
-              <span className="min-w-0 flex-1 truncate">{option.node ?? option.label}</span>
+              <span className={`min-w-0 flex-1 truncate ${option.locked ? 'text-fg-subtle' : ''}`}>{option.node ?? option.label}</span>
+              {option.locked && <Icon name="lock" size={11} className="shrink-0 text-fg-subtle" />}
               {option.detail && <span className="shrink-0 text-xs text-fg-subtle">{option.detail}</span>}
             </div>
           );

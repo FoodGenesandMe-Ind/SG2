@@ -72,6 +72,7 @@ import { GlobalSearch, type SearchHit } from './GlobalSearch';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
 import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
 import { canReadLinkedRecord, canReadRecord, conditionBlock, EditBlockContext, LinkReadContext, type EditBlock } from './editRules';
+import { addLockReason, archiveLockReason, deleteLockReason, lockOf, setLockContext, writeLockReason } from './recordLocks';
 import { projectConfigWrites, writeLock, type RoleDraft } from './roles';
 import { CreateProjectDialog } from './CreateProjectDialog';
 import { CreateRecordDialog, NewRecordNotice } from './CreateRecordDialog';
@@ -661,6 +662,8 @@ export function Specimen({
   };
   /** Every record edit goes through here, so links, connection records, Recycle bin, and undo stay in step. */
   const writeRecords = (writes: ReverseWrite[]) => {
+    // Every page checks locks before it gets here and says why. This keeps a route that did not from writing.
+    if (writeLockReason(writes)) return;
     for (const write of writes) {
       noteRecordEdit(write.table, write.id);
       if (write.table === 'Project' && typeof write.patch.icon === 'string') setProjectIcon(write.id, write.patch.icon);
@@ -771,11 +774,11 @@ export function Specimen({
   const setZoom = (zoom: number) => update(() => ({ zoom }));
   /** Why nobody can create or delete records of this table: the platform or a link writes them. */
   const createLock = writeLock(table, 'create');
-  const deleteLock = writeLock(table, 'delete');
+  const deleteLock = (records: AnyRecord[]) => writeLock(table, 'delete') ?? deleteLockReason(table, records);
   const onRecordCommand = (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => {
     if (command === 'copy') copyShots(model, shots, statusDisplay);
     else if (command === 'export') exportShotsCsv(shotClip(model, shots, statusDisplay));
-    else if (deleteLock) return;
+    else if (deleteLock(shots)) return;
     else setRecordConfirm({ kind: 'delete', shots });
   };
   // A card, kanban card, or thumbnail shows a field in one place: showing it in one part takes it out of the other.
@@ -793,7 +796,7 @@ export function Specimen({
     });
   /** Who may edit records, and each record's lock: shared by the table, cards, kanban, and thumbnails. */
   const recordEditProps = {
-    lockOf: (id: string) => locks[id] ?? 'open',
+    lockOf,
     onEditRecord: permissionsFor(viewerId).read_only ? undefined : patchRecord,
     onToggleLock: permissionsFor(viewerId).manages_schema && table !== 'Event'
       ? (id: string) => {
@@ -856,6 +859,7 @@ export function Specimen({
     extraByTable,
   );
   setReverseWriter(writeRecords);
+  setLockContext(locks, liveRecordsOf, (code) => projectFields(code, projectId));
   const reverseFields = reverseFieldsFor(table, projectId, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatches[field.api_name] }));
   const manageFields = [
     ...model.fields.filter((field) => !removedFieldCodes.includes(field.api_name) && !field.reverseOf),
@@ -880,8 +884,7 @@ export function Specimen({
             .filter((task) => model.allRecords.some((record) => record.id === task.link))
             .map((task) => ({ ...task, ...recordPatches.Task?.[task.id] }) as Task)
         : [];
-  const patchTask = (id: string, patch: Partial<AnyRecord>) =>
-    setRecordPatches((all) => ({ ...all, Task: { ...all.Task, [id]: { ...all.Task?.[id], ...patch } } }));
+  const patchTask = (id: string, patch: Partial<AnyRecord>) => writeRecords([{ table: 'Task', id, patch }]);
   /** Links a field holds to records in one table. */
   const linksTo = (records: ReadonlyArray<object>, code: string, linked: string) => {
     const ids = new Set(recordsOf(linked).map((record) => record.id));
@@ -1155,6 +1158,11 @@ export function Specimen({
       updated_at: now,
       updated_by: viewerId,
     };
+    const locked = addLockReason(table, [record]);
+    if (locked) {
+      setOffPageNotice(locked);
+      return;
+    }
     setAddedRecords((all) => ({ ...all, [table]: [...(all[table] ?? []), record] }));
     setCreateRecordOpen(false);
     setCreatedRecord({ id: record.id, n: Date.now() });
@@ -1175,8 +1183,15 @@ export function Specimen({
       );
     },
   };
+  /** Pasted copies keep their links, so a copy that links to a locked record cannot be added. */
+  const pasteLock = () => createLock ?? (copiedRecords ? addLockReason(table, copiedRecords.records) : undefined);
   const showAdded = (records: AnyRecord[]) => {
     if (!records.length) return;
+    const locked = addLockReason(table, records);
+    if (locked) {
+      setOffPageNotice(locked);
+      return;
+    }
     setAddedRecords((all) => ({ ...all, [table]: [...(all[table] ?? []), ...records] }));
     setCreatedRecord({ id: records[0]!.id, ids: records.map((record) => record.id), n: Date.now() });
     const ids = new Set(records.map((record) => record.id));
@@ -1199,7 +1214,7 @@ export function Specimen({
     fieldsFor: (code) =>
       code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : connectionDef(code) ? projectFields(code, projectId) : undefined,
     onEditRecord: recordEditProps.onEditRecord ? editDetailRecord : undefined,
-    lockOf: (code, id) => (code === table ? recordEditProps.lockOf(id) : 'open'),
+    lockOf: (_code, id) => lockOf(id),
     editBlock: (code, record, field) =>
       conditionBlock(projectRoles, viewerId, projectId, code, record, field, code === table ? manageFields : projectFields(code, projectId)),
   };
@@ -1497,6 +1512,7 @@ export function Specimen({
               taskList={ganttTasks}
               fields={taskFields}
               onEditTask={permissionsFor(viewerId).read_only ? undefined : patchTask}
+              lockOf={lockOf}
               levels={draft.taskGrouping}
               {...ganttProps}
               onColumnContextMenu={(event, column) => setMenu({ x: event.clientX, y: event.clientY, field: column.api_name, label: column.label })}
@@ -1834,15 +1850,15 @@ export function Specimen({
               : undefined
           }
           onDelete={
-            recordMenu.kind === 'records' && !deleteLock
+            recordMenu.kind === 'records' && !deleteLock(recordMenu.shots)
               ? () => {
                   onRecordCommand('delete', recordMenu.shots);
                   setRecordMenu(null);
                 }
               : undefined
           }
-          deleteDisabledReason={deleteLock}
-          pasteDisabledReason={createLock}
+          deleteDisabledReason={recordMenu.kind === 'records' ? deleteLock(recordMenu.shots) : undefined}
+          pasteDisabledReason={recordMenu.kind === 'paste' ? pasteLock() : undefined}
           onArchive={
             recordMenu.kind === 'records' &&
             table === 'Project' &&
@@ -1870,10 +1886,15 @@ export function Specimen({
           archiveDisabledReason={
             recordMenu.kind === 'records' && table === 'Project' && recordMenu.shots.some((project) => !!project.is_template)
               ? 'Template projects stay in Templates. Archive is for live projects.'
-              : undefined
+              : recordMenu.kind === 'records' && table === 'Project'
+                ? archiveLockReason(recordMenu.shots.map((record) => record.id), 'archive')
+                : undefined
+          }
+          restoreArchiveDisabledReason={
+            recordMenu.kind === 'records' && table === 'Project' ? archiveLockReason(recordMenu.shots.map((record) => record.id), 'unarchive') : undefined
           }
           onPaste={
-            recordMenu.kind === 'paste' && !createLock
+            recordMenu.kind === 'paste' && !pasteLock()
               ? () => {
                   setRecordConfirm({ kind: 'paste' });
                   setRecordMenu(null);

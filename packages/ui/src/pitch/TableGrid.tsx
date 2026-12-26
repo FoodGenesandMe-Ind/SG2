@@ -25,7 +25,8 @@ import { ChoicePill, isChoiceField, listIconShown } from './StatusPill';
 import { useToast } from './Toast';
 import { FitList } from './FitList';
 import { guardUnlink, pairFieldNote } from './connections';
-import { applyReverseEdit, reverseWrites, type ReverseWrite } from './reverseLinks';
+import { writeLockReason, type LockState } from './recordLocks';
+import { applyReverseEdit, plannedReverseWrites, reverseWrites, type ReverseWrite } from './reverseLinks';
 import { EditBlockContext, LinkReadContext, type EditBlock, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { derivedNote } from './subtaskStatus';
 import { foldSplitCodes, queryDescription, QueryCell, QueryExpandProvider, QuerySourceContext, SplitHeaderLabel, splitColumns, type SplitField } from './queryFields';
@@ -373,7 +374,6 @@ export function RecordNameLink({ code, onOpen, wrap = false, title }: { code: st
   );
 }
 
-type LockState = 'open' | 'locked' | 'system';
 type Flash = { tone: 'ok' | 'bad'; n: number };
 
 /**
@@ -502,6 +502,9 @@ export function useInlineEdit({
     const writes = reverseWrites(result.reverse.record, result.reverse.field, result.reverse.ids);
     return 'move' in writes ? [] : writes;
   };
+  /** Why a lock on another record stops this edit: it would link to that record or unlink it. */
+  const lockReasonOf = (id: string, result: FieldChange) =>
+    writeLockReason(result.reverse ? plannedReverseWrites(result.reverse.record, result.reverse.field, result.reverse.ids) : table ? [{ table, id, patch: result.patch }] : []);
   const saveEdit = (id: string, field: EffectiveField, result: FieldChange) => {
     if (result.reverse) applyReverseEdit(result.reverse.record, result.reverse.field, result.reverse.ids);
     else onEditRecord?.(id, result.patch);
@@ -536,6 +539,11 @@ export function useInlineEdit({
           continue;
         }
         if (!result.changed) continue;
+        const locked = lockReasonOf(id, result);
+        if (locked) {
+          markFlash(`${id}:${field.api_name}`, 'bad', locked);
+          continue;
+        }
         edits.push({ id, result });
         peers = peers.map((item) => (item.id === id ? { ...item, ...result.patch } : item));
       }
@@ -548,6 +556,12 @@ export function useInlineEdit({
     const result = commitField(field, value, shot, shots, lockOf?.(shot.id) ?? 'open', table);
     if (!result.ok) {
       markFlash(key, 'bad', result.reason);
+      setEditing(null);
+      return;
+    }
+    const lockedLink = result.changed ? lockReasonOf(shot.id, result) : undefined;
+    if (lockedLink) {
+      markFlash(key, 'bad', lockedLink);
       setEditing(null);
       return;
     }

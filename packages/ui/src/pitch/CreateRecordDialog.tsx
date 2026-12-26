@@ -9,6 +9,7 @@ import {
   requiredFieldsOf,
 } from './createRecordFields';
 import { Icon } from './Icon';
+import { linkLockReason } from './recordLocks';
 import { linkableRecords, recordName, type AnyRecord } from './records';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -28,10 +29,10 @@ function initialValues(fields: EffectiveField[]): Record<string, FormValue> {
 }
 
 function linkChoices(field: EffectiveField, projectId: string | null) {
-  const options: { id: string; label: string }[] = [];
+  const options: { id: string; label: string; locked?: string }[] = [];
   for (const table of field.linkTo ?? []) {
     for (const record of linkableRecords(table, projectId)) {
-      options.push({ id: record.id, label: recordName(table, record) });
+      options.push({ id: record.id, label: recordName(table, record), locked: linkLockReason(record.id) });
     }
   }
   return options;
@@ -122,7 +123,7 @@ function FieldControl({
       >
         <option value=""></option>
         {linkChoices(field, projectId).map((option) => (
-          <option key={option.id} value={option.id}>
+          <option key={option.id} value={option.id} disabled={!!option.locked} title={option.locked}>
             {option.label}
           </option>
         ))}
@@ -141,7 +142,7 @@ function FieldControl({
         onChange={(event) => onChange([...event.target.selectedOptions].map((option) => option.value))}
       >
         {linkChoices(field, projectId).map((option) => (
-          <option key={option.id} value={option.id}>
+          <option key={option.id} value={option.id} disabled={!!option.locked} title={option.locked}>
             {option.label}
           </option>
         ))}

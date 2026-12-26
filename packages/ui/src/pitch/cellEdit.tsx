@@ -2,6 +2,7 @@ import { choiceOf, choiceOptions as fieldChoices, tables, type EffectiveField } 
 import { useEffect, useRef, useState } from 'react';
 import type { ChoiceOption } from './ChoiceEditor';
 import { isPairField } from './connections';
+import { linkLockReason } from './recordLocks';
 import { formatDate, formatDateTime, parseDateText, parseDateTimeText } from './dates';
 import { DatePicker } from './DatePicker';
 import { numberEditText, parseNumberText } from './numberDisplay';
@@ -52,7 +53,7 @@ export function choiceOptions(field: EffectiveField, shot: AnyRecord): ChoiceOpt
       const label = recordName(table, record);
       // A second name (a sequence's title beside its code) helps pick it; with several tables, which table it is.
       const name = typeof record.name === 'string' && record.name !== label ? record.name : undefined;
-      options.push({ id: record.id, label, keywords: name, detail: tables.length > 1 ? [tableLabel(table), name].filter(Boolean).join(' · ') : name });
+      options.push({ id: record.id, label, keywords: name, detail: tables.length > 1 ? [tableLabel(table), name].filter(Boolean).join(' · ') : name, locked: linkLockReason(record.id) });
     }
   }
   return options;

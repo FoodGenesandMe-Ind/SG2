@@ -197,5 +197,6 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2026-12-26        | Connection tables are one per linked table, named `[Owner table][Linked table]Connection_[field api_name]`: `ShotAssetConnection_assets`, `ShotEnvironmentConnection_assets`. The label is that same name. This replaces `ShotAssetsConnection` (one table per field). | Nephi |
 | 2026-12-26        | Nobody, including Admins, can create or delete a connection table record directly. Linking a pair creates its record; unlinking sends it to Recycle bin. Custom fields on it stay editable by permission. | Nephi |
 | 2026-12-26        | Required is greyed out on every connection table field. Linking a pair creates its record right away, with new custom fields empty, so nobody is asked for a value. Uniqueness stays available. | Nephi |
+| 2026-12-26        | A lock applies everywhere. A locked record cannot be edited, linked, unlinked, or deleted from any page until it is unlocked, and other records cannot link to it or unlink from it. | Nephi |
 
 When a new naming decision is made, add it here.

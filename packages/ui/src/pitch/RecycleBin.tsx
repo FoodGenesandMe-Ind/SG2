@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { relinkPlan } from './connections';
+import { restoreLockReason, writeLockReason } from './recordLocks';
 import { Icon } from './Icon';
 import { emptyRecycleBin, restoreRecycled, restoreRecycleBin, snapshotRecycleBin, useRecycled, type RecycleSnapshot } from './recycleStore';
 import { applyLinkWrites } from './reverseLinks';
@@ -47,7 +48,7 @@ export function RecycleBinPage({ onAction }: { onAction?: (label: string, undo: 
             <tbody>
               {items.map((item) => {
                 const relink = relinkPlan(item);
-                const blocked = relink && 'reason' in relink ? relink.reason : undefined;
+                const blocked = relink ? ('reason' in relink ? relink.reason : writeLockReason(relink.writes)) : restoreLockReason(item);
                 return (
                 <tr key={`${item.table}:${item.id}`} className="border-b border-line">
                   <td className="px-3 py-2">{item.name}</td>
