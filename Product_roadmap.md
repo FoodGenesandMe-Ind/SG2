@@ -21,7 +21,7 @@ Suggested order (see guide for week-bands):
 - [x] Refine new record creation from project and from company page
 - [ ] Create table form - include [thumbnail-and-image-fields.plan.md](Documents/thumbnail-and-image-fields.plan.md)
 - [ ] Deep dive into Table creation: is_gantt, has_system_thumb, has_replies (aka 'threaded'),
-- [ ] Articulate what happens for Table display / view options when Table is_gantt _and_ has tasks linked to it -- do I have two gantt views??; or I create a Table with multiple is_gantt links -- do I have to pick one for the Gantt view? Can I have multipole gantt views??
+- [ ] Articulate what happens for Table display / view options when Table `is_gantt` _and_ has tasks linked to it -- do I have two gantt views??; or I create a Table with multiple is_gantt links -- do I have to pick one for the Gantt view? Can I have multipole gantt views??
 - [ ] Query Builder
 - [ ] Refine import to create / update
 
@@ -37,8 +37,8 @@ Suggested order (see guide for week-bands):
 - [ ] Refine the wiki, add to Permission configurations 'Manage Company Wiki' in Company, and 'Manage Project Wiki' in Project.
 - [ ] Ask for an inventory of plans that have not been built yet
 - [ ] Design the agent chat panel and Agent config for 'bring your own agent' and explore in-app agent that is a resident (free to use, but maybe not as good -- knows how to use the app but may not be as able to 'create a template project for building a theme park')
-- [ ]
 - [ ] Define workweeks -- per person? Per project? Gantt should reflect and have system fields: calendar_days and work_days
+- [ ] Go over all unapproved elements in Storybook, look for dups, scrub, organize, optimize before building production version
 
 ---
 

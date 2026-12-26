@@ -105,6 +105,16 @@ export function restoreRecycled(table: string, id: string) {
   emit();
 }
 
+/** Records that exist again take their ids back, even ids already emptied. Returns the emptied ones: their data is gone. */
+export function reviveRecycled(table: string, ids: string[]): string[] {
+  const back = new Set(ids);
+  const wasEmptied = (emptied[table] ?? []).filter((id) => back.has(id));
+  items = items.filter((item) => !(item.table === table && back.has(item.id)));
+  if (wasEmptied.length) emptied = { ...emptied, [table]: (emptied[table] ?? []).filter((id) => !back.has(id)) };
+  emit();
+  return wasEmptied;
+}
+
 export function emptyRecycleBin() {
   for (const item of items) emptied[item.table] = [...(emptied[item.table] ?? []), item.id];
   items = [];

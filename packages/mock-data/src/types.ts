@@ -170,11 +170,26 @@ export interface TableDef {
   /** Sub-rows: a link to a record of this same table that each record sits under (sub-tasks under their task). */
   parentField?: string;
   /**
+   * Set on a connection table: the Multiple links field it belongs to, and its own two link fields. It holds exactly
+   * one record per linked pair, made by linking the pair.
+   */
+  connection?: TableConnection;
+  /**
    * Tabs a record's detail page shows after Activity and Info, in order. Every table gets those two; the rest are
    * configured, never assumed from the table.
    */
   detailTabs?: DetailTabDef[];
   fields: FieldDef[];
+}
+
+/** What a connection table joins. `Shot.assets` gives owner Shot, field assets, ownerLink shot, targetLink asset. */
+export interface TableConnection {
+  owner: string;
+  field: string;
+  /** The connection's link to the owning record. */
+  ownerLink: string;
+  /** The connection's link to the record the owning field points at. */
+  targetLink: string;
 }
 
 /**

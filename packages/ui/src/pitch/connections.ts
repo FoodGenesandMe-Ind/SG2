@@ -1,0 +1,275 @@
+import { connectionTableOf, tables, tableHasProject, type TableDef } from '@sgp/mock-data';
+import { useSyncExternalStore } from 'react';
+import { idsOfValue, recordName, recordsOf, setConnectionSource, tableLabel, type AnyRecord } from './records';
+import { recycleRecords, reviveRecycled, type RecycledRecord } from './recycleStore';
+import type { ReverseWrite } from './reverseLinks';
+
+/**
+ * Connection tables. A connection record is one linked pair, read straight from the owning field, so a pair can never
+ * have two records and linking is the only way to make one. Values in its custom fields are ordinary record edits,
+ * kept under an id built from the pair, which is why they return when the same pair is linked again.
+ */
+
+let live: (table: string) => AnyRecord[] = (table) => recordsOf(table);
+let hasField: (table: string, field: string) => boolean = () => true;
+let viewer = '';
+let cache = new Map<string, AnyRecord[]>();
+/** When each pair was linked in this session. Pairs that were already linked take the time the table was enabled. */
+const linkedAt = new Map<string, { at: string; by: string }>();
+const enabledAt = new Map<string, { at: string; by: string }>();
+
+/** Session records and fields, so connections follow links edited on this page. */
+export function setConnectionContext(records: (table: string) => AnyRecord[], fieldExists: (table: string, field: string) => boolean, viewerId: string) {
+  live = records;
+  hasField = fieldExists;
+  viewer = viewerId;
+  cache = new Map();
+}
+
+export function noteConnectionEnabled(table: string) {
+  enabledAt.set(table, { at: new Date().toISOString(), by: viewer });
+}
+
+export function connectionDef(table: string | undefined): TableDef | undefined {
+  return tables.find((item) => item.api_name === table && item.connection);
+}
+
+/** One of the two links that make a connection, or the name taken from them. Nobody edits these on the connection. */
+export function isPairField(table: string | undefined, field: string) {
+  const def = connectionDef(table);
+  return !!def && (field === def.connection!.ownerLink || field === def.connection!.targetLink || field === (def.nameField ?? 'name'));
+}
+
+function fieldLabel(table: string, field: string) {
+  return tables.find((item) => item.api_name === table)?.fields.find((item) => item.api_name === field)?.label ?? field;
+}
+
+/** "Shots > Assets": the field a connection table belongs to, as people see it. */
+export function connectionOwnerLabel(def: TableDef) {
+  return `${tableLabel(def.connection!.owner)} > ${fieldLabel(def.connection!.owner, def.connection!.field)}`;
+}
+
+export function pairFieldNote(table: string | undefined, field: string): string | null {
+  const def = connectionDef(table);
+  if (!def || !isPairField(table, field)) return null;
+  return `This comes from the link that made the record. Change the link in ${connectionOwnerLabel(def)}.`;
+}
+
+/** Why a connection's own link cannot be pointed at other tables: it follows the field the connection was made from. */
+export function pairTablesNote(table: string | undefined, field: string): string | undefined {
+  const def = connectionDef(table);
+  if (!def || !isPairField(table, field)) return undefined;
+  return `This follows ${connectionOwnerLabel(def)}, the field ${tableLabel(def.api_name)} was made from. Change the tables there.`;
+}
+
+export function connectionAddReason(table: string): string | undefined {
+  const def = connectionDef(table);
+  return def ? `Records here are made by linking. Add a link in ${connectionOwnerLabel(def)} and its record appears.` : undefined;
+}
+
+const pairId = (table: string, owner: string, target: string) => `${table}-${owner}-${target}`;
+
+function targetsById(def: TableDef) {
+  const codes = def.fields.find((field) => field.api_name === def.connection!.targetLink)?.linkTo ?? [];
+  return new Map(codes.flatMap((code) => live(code).map((record) => [record.id, { code, record }] as const)));
+}
+
+function pairRecord(def: TableDef, owner: AnyRecord, target: { code: string; record: AnyRecord }): AnyRecord {
+  const { owner: ownerTable, ownerLink, targetLink } = def.connection!;
+  const id = pairId(def.api_name, owner.id, target.record.id);
+  const made = linkedAt.get(id) ?? enabledAt.get(def.api_name);
+  return {
+    id,
+    [def.nameField ?? 'name']: `${recordName(ownerTable, owner)} / ${recordName(target.code, target.record)}`,
+    ...(tableHasProject(def) ? { project: owner.project } : {}),
+    [ownerLink]: owner.id,
+    [targetLink]: target.record.id,
+    ...(made ? { created_at: made.at, created_by: made.by, updated_at: made.at, updated_by: made.by } : {}),
+  };
+}
+
+function connectionRecords(table: string): AnyRecord[] | undefined {
+  const def = connectionDef(table);
+  if (!def) return undefined;
+  const cached = cache.get(table);
+  if (cached) return cached;
+  const { owner, field, ownerLink, targetLink } = def.connection!;
+  // Without the owning field, or without either side, nothing says what a record joins.
+  const whole = hasField(owner, field) && hasField(table, ownerLink) && hasField(table, targetLink);
+  const targets = whole ? targetsById(def) : new Map<string, { code: string; record: AnyRecord }>();
+  const records = whole
+    ? live(owner).flatMap((record) =>
+        [...new Set(idsOfValue(record[field]))].flatMap((id) => {
+          const target = targets.get(id);
+          return target ? [pairRecord(def, record, target)] : [];
+        }),
+      )
+    : [];
+  cache.set(table, records);
+  return records;
+}
+
+setConnectionSource(connectionRecords);
+
+/** The connection table behind one step of a detail tab: a field of this table ("assets") or one that points here ("Shot.assets"). */
+export function connectionThrough(table: string, step: string): { def: TableDef; from: 'owner' | 'target' } | undefined {
+  const [owner, field] = step.split('.');
+  const def = field ? connectionTableOf(owner!, field) : connectionTableOf(table, step);
+  return def && { def, from: field ? 'target' : 'owner' };
+}
+
+/** The connection record joining this record and one row of the tab. */
+export function connectionRecordFor(through: { def: TableDef; from: 'owner' | 'target' }, connections: AnyRecord[], recordId: string, rowId: string) {
+  const id = through.from === 'owner' ? pairId(through.def.api_name, recordId, rowId) : pairId(through.def.api_name, rowId, recordId);
+  return connections.find((item) => item.id === id);
+}
+
+interface PairChange {
+  def: TableDef;
+  id: string;
+  record: AnyRecord;
+}
+
+/** The connections these link writes would end, and the ones they would make. */
+export function pairChanges(writes: ReverseWrite[]): { unlinked: PairChange[]; linked: PairChange[] } {
+  const unlinked = new Map<string, PairChange>();
+  const linked = new Map<string, PairChange>();
+  for (const write of writes) {
+    for (const field of Object.keys(write.patch)) {
+      const def = connectionTableOf(write.table, field);
+      if (!def) continue;
+      const owner = live(write.table).find((record) => record.id === write.id);
+      if (!owner) continue;
+      const before = new Set(idsOfValue(owner[field]));
+      const after = new Set(idsOfValue(write.patch[field]));
+      const targets = targetsById(def);
+      const note = (into: Map<string, PairChange>, id: string) => {
+        const target = targets.get(id);
+        if (!target) return;
+        const record = pairRecord(def, owner, target);
+        into.set(record.id, { def, id: record.id, record });
+      };
+      for (const id of before) if (!after.has(id)) note(unlinked, id);
+      for (const id of after) if (!before.has(id)) note(linked, id);
+    }
+  }
+  return { unlinked: [...unlinked.values()], linked: [...linked.values()] };
+}
+
+/**
+ * Keep Recycle bin in step with link changes: unlinked pairs go in, relinked pairs come out. Returns the relinked
+ * records whose data was already emptied, so the caller starts them clean.
+ */
+export function moveConnections(changes: ReturnType<typeof pairChanges>): Array<{ table: string; id: string }> {
+  const at = new Date().toISOString();
+  if (changes.unlinked.length) {
+    recycleRecords(
+      changes.unlinked.map(({ def, id, record }) => ({
+        table: def.api_name,
+        tableLabel: tableLabel(def.api_name),
+        id,
+        name: recordName(def.api_name, record),
+        record,
+        deletedAt: at,
+        deletedBy: viewer,
+      })),
+    );
+  }
+  const fresh: Array<{ table: string; id: string }> = [];
+  for (const { def, id } of changes.linked) {
+    const wasEmptied = reviveRecycled(def.api_name, [id]);
+    if (wasEmptied.length) fresh.push({ table: def.api_name, id });
+    if (wasEmptied.length || !linkedAt.has(id)) linkedAt.set(id, { at, by: viewer });
+  }
+  return fresh;
+}
+
+/** Deleting a connection record is unlinking its pair, so the link and its record never disagree. */
+export function unlinkWrites(table: string, records: AnyRecord[]): ReverseWrite[] {
+  const def = connectionDef(table);
+  if (!def) return [];
+  const { owner, field, ownerLink, targetLink } = def.connection!;
+  const gone = new Map<string, Set<string>>();
+  for (const record of records) {
+    const id = String(record[ownerLink]);
+    gone.set(id, (gone.get(id) ?? new Set()).add(String(record[targetLink])));
+  }
+  return live(owner).flatMap((record) => {
+    const drop = gone.get(record.id);
+    return drop ? [{ table: owner, id: record.id, patch: { [field]: idsOfValue(record[field]).filter((id) => !drop.has(id)) } }] : [];
+  });
+}
+
+/** How a connection record in Recycle bin comes back: by linking its pair again. Null when it is not one. */
+export function relinkPlan(item: RecycledRecord): { writes: ReverseWrite[] } | { reason: string } | null {
+  const def = connectionDef(item.table);
+  if (!def || item.deletedWithProject) return null;
+  const { owner, field, ownerLink, targetLink } = def.connection!;
+  if (!hasField(owner, field) || !hasField(item.table, ownerLink) || !hasField(item.table, targetLink)) {
+    return { reason: `${item.name} cannot be restored. A field that ${item.tableLabel} depends on was deleted.` };
+  }
+  const ownerRecord = live(owner).find((record) => record.id === item.record[ownerLink]);
+  const targetId = String(item.record[targetLink]);
+  if (!ownerRecord || !targetsById(def).has(targetId)) {
+    return { reason: `${item.name} cannot be restored yet. One of the two records it joins was deleted. Restore that record first.` };
+  }
+  const held = idsOfValue(ownerRecord[field]);
+  return { writes: [{ table: owner, id: ownerRecord.id, patch: { [field]: held.includes(targetId) ? held : [...held, targetId] } }] };
+}
+
+/** What deleting this field would do to a connection table, or null when no connection depends on it. */
+export function connectionDeleteWarning(table: string | undefined, field: string): { table: string; count: number; side: boolean } | null {
+  if (!table) return null;
+  const own = connectionDef(table);
+  const side = !!own && (field === own.connection!.ownerLink || field === own.connection!.targetLink);
+  const def = side ? own : connectionTableOf(table, field);
+  return def ? { table: tableLabel(def.api_name), count: recordsOf(def.api_name).length, side } : null;
+}
+
+export interface UnlinkRequest {
+  /** Names of the connection records that would go, for example "010_0010 / Pip". */
+  names: string[];
+  tables: string[];
+  run: () => void;
+}
+
+let request: UnlinkRequest | null = null;
+const listeners = new Set<() => void>();
+
+function setRequest(next: UnlinkRequest | null) {
+  request = next;
+  for (const listener of listeners) listener();
+}
+
+/**
+ * Run a link edit, asking first when it would send connection records to Recycle bin. Returns whether it ran at once;
+ * when it asks, the edit waits for the answer and Cancel leaves the link as it was.
+ */
+export function guardUnlink(writes: ReverseWrite[], run: () => void): boolean {
+  const { unlinked } = pairChanges(writes);
+  if (!unlinked.length) {
+    run();
+    return true;
+  }
+  setRequest({
+    names: unlinked.map(({ def, record }) => recordName(def.api_name, record)),
+    tables: [...new Set(unlinked.map(({ def }) => tableLabel(def.api_name)))],
+    run,
+  });
+  return false;
+}
+
+export function closeUnlinkRequest() {
+  setRequest(null);
+}
+
+export function useUnlinkRequest(): UnlinkRequest | null {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => request,
+    () => request,
+  );
+}

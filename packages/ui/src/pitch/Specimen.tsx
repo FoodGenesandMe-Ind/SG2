@@ -40,7 +40,7 @@ import { themeColorStyle, type ThemeMode } from './themeCatalog';
 import { setThemeMode, useSessionTheme } from './themeStore';
 import { tableInGlobalSearch, useExcludedSearchTables } from './globalSearchStore';
 import { RecycleBinPage } from './RecycleBin';
-import { getRemovedByTable, recycleProjects, recycleRecords, restoreRecycled, useRecycled } from './recycleStore';
+import { getRemovedByTable, recycleProjects, recycleRecords, restoreRecycleBin, restoreRecycled, snapshotRecycleBin, useRecycled, type RecycleSnapshot } from './recycleStore';
 import { UndoNotice, undoLabel } from './UndoNotice';
 import { HoverTips } from './HoverTips';
 import { archiveProject, getArchivedProjects, restoreArchivedProject, restoreArchivedProjects, useArchivedProjects } from './archiveStore';
@@ -61,7 +61,8 @@ import { isShotView, withViewDisplay, type ShotView } from './viewDisplay';
 import { nextSort } from './columns';
 import { choiceOptions, notes, parentStatusChanges, tasks as allTasks } from '@sgp/mock-data';
 import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
-import { reverseFieldsFor, setLinkContext, setReverseWriter } from './reverseLinks';
+import { closeUnlinkRequest, connectionAddReason, connectionDef, guardUnlink, moveConnections, pairChanges, setConnectionContext, unlinkWrites, useUnlinkRequest } from './connections';
+import { reverseFieldsFor, setLinkContext, setReverseWriter, type ReverseWrite } from './reverseLinks';
 import { RecordNavContext, type RecordNav } from './recordNav';
 import { setProjectIcon } from './projectIconStore';
 import { setTableIcon, useTableIcons } from './tableIconStore';
@@ -83,6 +84,7 @@ import {
   applyLegacyReplacement,
   copyShots,
   DeleteProjectsDialog,
+  UnlinkConnectionsDialog,
   DeleteRecordsDialog,
   exportShotsCsv,
   LegacyPasteDialog,
@@ -96,7 +98,7 @@ import {
 } from './recordActions';
 import { groupingLabel, taskGroupFields } from './grouping';
 import { defaultTablePages, getTablePage, pageProject, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, VIEW_LABEL, type TablePageModel } from './tablePage';
-import { countLabel, tableKind } from './tableKind';
+import { countLabel, labelInText, tableKind } from './tableKind';
 import {
   analyzeQuickFilters,
   applyQuickFilter,
@@ -443,7 +445,7 @@ export function Specimen({
   const recordActions = {
     onRecords: (event: MouseEvent, shots: AnyRecord[]) => setRecordMenu({ kind: 'records', x: event.clientX, y: event.clientY, shots }),
     onBlank: (event: MouseEvent) => {
-      if (copiedRecords && table !== 'Event') setRecordMenu({ kind: 'paste', x: event.clientX, y: event.clientY });
+      if (copiedRecords && table !== 'Event' && !connectionDef(table)) setRecordMenu({ kind: 'paste', x: event.clientX, y: event.clientY });
     },
   };
   const [detail, setDetail] = useState<SpecimenDetail | null>(initialDetail ? openable(initialDetail) : null);
@@ -543,6 +545,22 @@ export function Specimen({
       return { ...all, [pageId]: { ...base, ...change(base) } };
     });
 
+  const recordPatchesRef = useRef(recordPatches);
+  recordPatchesRef.current = recordPatches;
+  /** A table's records with this session's edits. Reads through the ref, so edits made in one event build on each other. */
+  const liveRecordsOf = (code: string): AnyRecord[] =>
+    [...recordsOf(code), ...(addedRecords[code] ?? [])]
+      .filter((record) => !(removedRecordIds[code] ?? []).includes(record.id))
+      .map((record) => ({ ...record, ...recordPatchesRef.current[code]?.[record.id] }));
+  // Set before any page reads records, because connection tables are read from other tables' links.
+  setConnectionContext(
+    liveRecordsOf,
+    (code, field) =>
+      !(removedFieldsBy[code] ?? []).includes(field) &&
+      ((resolveTableConfig(code, null)?.fields ?? []).some((item) => item.api_name === field) || (customFieldsBy[code] ?? []).some((item) => item.api_name === field)),
+    viewerId,
+  );
+  const unlinkRequest = useUnlinkRequest();
   const basePage = getTablePage(dataPage);
   const kind = basePage.kind;
   const projectId = basePage.projectId ?? PROJECT_ID;
@@ -559,9 +577,7 @@ export function Specimen({
     projectConditionalFormats.find((p) => p.projectId === projectId && p.table === table)?.formats ??
     [];
   const setProjectFormats = (formats: ConditionalFormat[]) => setProjectFormatsBy((all) => ({ ...all, [table]: formats }));
-  const recordPatchesRef = useRef(recordPatches);
-  recordPatchesRef.current = recordPatches;
-  const editBatch = useRef<{ table: string; before: Record<string, Partial<AnyRecord> | undefined> } | null>(null);
+  const editBatch = useRef<{ table: string; before: Record<string, Partial<AnyRecord> | undefined>; bin?: RecycleSnapshot } | null>(null);
   const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
   const tableWords = (code: string) => {
     const label = tableLabel(code);
@@ -612,6 +628,7 @@ export function Specimen({
         if (!ids.length) return;
         const words = tableWords(batch.table);
         offerUndo(undoLabel('edit', ids.length, words.singular, words.plural), () => {
+          if (batch.bin) restoreRecycleBin(batch.bin);
           setRecordPatches((all) => {
             const nextTable = { ...all[batch.table] };
             for (const recordId of ids) {
@@ -640,12 +657,30 @@ export function Specimen({
     }
     if (!(id in editBatch.current.before)) editBatch.current.before[id] = recordPatchesRef.current[code]?.[id];
   };
-  const patchRecord = (id: string, patch: Partial<AnyRecord>) => {
-    noteRecordEdit(table, id);
-    if (table === 'Project' && typeof patch.icon === 'string') setProjectIcon(id, patch.icon);
-    if (table === 'Table' && typeof patch.icon === 'string') setTableIcon(id, patch.icon);
-    setRecordPatches((all) => ({ ...all, [table]: { ...all[table], [id]: { ...all[table]?.[id], ...patch } } }));
+  /** Every record edit goes through here, so links, connection records, Recycle bin, and undo stay in step. */
+  const writeRecords = (writes: ReverseWrite[]) => {
+    for (const write of writes) {
+      noteRecordEdit(write.table, write.id);
+      if (write.table === 'Project' && typeof write.patch.icon === 'string') setProjectIcon(write.id, write.patch.icon);
+      if (write.table === 'Table' && typeof write.patch.icon === 'string') setTableIcon(write.id, write.patch.icon);
+    }
+    const changes = pairChanges(writes);
+    const connected = changes.unlinked.length > 0 || changes.linked.length > 0;
+    if (connected && editBatch.current && !editBatch.current.bin) editBatch.current.bin = snapshotRecycleBin();
+    const fresh = connected ? moveConnections(changes) : [];
+    const apply = (all: typeof recordPatches) => {
+      const next = { ...all };
+      for (const { table: code, id } of fresh) {
+        const { [id]: _emptied, ...rest } = next[code] ?? {};
+        next[code] = rest;
+      }
+      for (const write of writes) next[write.table] = { ...next[write.table], [write.id]: { ...next[write.table]?.[write.id], ...write.patch } };
+      return next;
+    };
+    recordPatchesRef.current = apply(recordPatchesRef.current);
+    setRecordPatches(apply);
   };
+  const patchRecord = (id: string, patch: Partial<AnyRecord>) => writeRecords([{ table, id, patch }]);
   const recordsEdited = withRecordEdits(basePage, addedRecords[table] ?? [], removedRecordIds[table] ?? []);
   const pageSort = draft.sort ?? dataPage.query.sort ?? [];
   const extraByTable: Record<string, EffectiveField[]> = {};
@@ -736,6 +771,10 @@ export function Specimen({
     if (command === 'copy') copyShots(model, shots, statusDisplay);
     else if (command === 'export') exportShotsCsv(shotClip(model, shots, statusDisplay));
     else if (table === 'Event') return;
+    else if (connectionDef(table)) {
+      const writes = unlinkWrites(table, shots);
+      guardUnlink(writes, () => writeRecords(writes));
+    }
     else setRecordConfirm({ kind: 'delete', shots });
   };
   // A card, kanban card, or thumbnail shows a field in one place: showing it in one part takes it out of the other.
@@ -811,24 +850,11 @@ export function Specimen({
   const canManageSchema = permissionsFor(viewerId).manages_schema;
   const lockedField: EffectiveField = { api_name: 'locked', label: 'Locked', type: 'checkbox', system: true, hidden: false };
   setLinkContext(
-    (code) => {
-      const base = code === table ? patchedPage.allRecords : recordsOf(code);
-      return [...base, ...(addedRecords[code] ?? [])]
-        .filter((record) => !(removedRecordIds[code] ?? []).includes(record.id))
-        .map((record) => ({ ...record, ...recordPatches[code]?.[record.id] }));
-    },
+    liveRecordsOf,
     (code) => projectFields(code, projectId),
     extraByTable,
   );
-  setReverseWriter((writes) => {
-    setRecordPatches((all) => {
-      const next = { ...all };
-      for (const write of writes) {
-        next[write.table] = { ...next[write.table], [write.id]: { ...next[write.table]?.[write.id], ...write.patch } };
-      }
-      return next;
-    });
-  });
+  setReverseWriter(writeRecords);
   const reverseFields = reverseFieldsFor(table, projectId, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatches[field.api_name] }));
   const manageFields = [
     ...model.fields.filter((field) => !removedFieldCodes.includes(field.api_name) && !field.reverseOf),
@@ -1105,6 +1131,8 @@ export function Specimen({
   const addDisabledReason =
     table === 'Event'
       ? EVENTS_READ_ONLY
+      : connectionDef(table)
+        ? connectionAddReason(table)
       : recordsBelongToProject && !basePage.projectId
         ? `Each ${kind.noun} belongs to a project. Add ${kind.noun}s from that project's ${kind.label} page.`
         : undefined;
@@ -1161,18 +1189,17 @@ export function Specimen({
   };
   /** A record's detail page edits records of any table: the page's own go through its patches, others alongside. */
   const editDetailRecord = (code: string, id: string, patch: Partial<AnyRecord>) => {
-    if (code === table) {
-      patchRecord(id, patch);
-      return;
-    }
-    noteRecordEdit(code, id);
-    if (code === 'Project' && typeof patch.icon === 'string') setProjectIcon(id, patch.icon);
-    if (code === 'Table' && typeof patch.icon === 'string') setTableIcon(id, patch.icon);
-    setRecordPatches((all) => ({ ...all, [code]: { ...all[code], [id]: { ...all[code]?.[id], ...patch } } }));
+    writeRecords([{ table: code, id, patch }]);
   };
   const recordSource: RecordSource = {
-    overrides: { [table]: patchedPage.allRecords },
-    fieldsFor: (code) => (code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : undefined),
+    // Connection tables, and the tables whose links make them, carry this session's edits too, so the tabs of the
+    // records they join list the current links and custom values.
+    overrides: {
+      ...Object.fromEntries([...new Set(tables.flatMap((item) => (item.connection ? [item.api_name, item.connection.owner] : [])))].map((code) => [code, liveRecordsOf(code)])),
+      [table]: patchedPage.allRecords,
+    },
+    fieldsFor: (code) =>
+      code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : connectionDef(code) ? projectFields(code, projectId) : undefined,
     onEditRecord: recordEditProps.onEditRecord ? editDetailRecord : undefined,
     lockOf: (code, id) => (code === table ? recordEditProps.lockOf(id) : 'open'),
     editBlock: (code, record, field) =>
@@ -1348,7 +1375,7 @@ export function Specimen({
           pageMenu={pageMenu}
           summary={excluded ? `${grouped}.${excluded}` : grouped}
           summaryFlash={countFlash}
-          searchLabel={`Search ${kind.label.toLowerCase()}`}
+          searchLabel={`Search ${labelInText(kind.label)}`}
           addLabel={Noun}
           onAdd={table === 'Project' ? () => setCreateProjectOpen(true) : () => setCreateRecordOpen(true)}
           addDisabledReason={addDisabledReason}
@@ -1575,7 +1602,7 @@ export function Specimen({
           onContextMenu={(event) => {
             const target = event.target as HTMLElement;
             if (target.closest('[data-record-surface], [role=columnheader], [role=separator], [role=menu], [role=dialog], nav, button, a, input, textarea, select')) return;
-            if (!copiedRecords || table === 'Event') return;
+            if (!copiedRecords || table === 'Event' || connectionDef(table)) return;
             event.preventDefault();
             setRecordMenu({ kind: 'paste', x: event.clientX, y: event.clientY });
           }}
@@ -1808,7 +1835,7 @@ export function Specimen({
           onDelete={
             recordMenu.kind === 'records' && table !== 'Event'
               ? () => {
-                  setRecordConfirm({ kind: 'delete', shots: recordMenu.shots });
+                  onRecordCommand('delete', recordMenu.shots);
                   setRecordMenu(null);
                 }
               : undefined
@@ -1851,6 +1878,17 @@ export function Specimen({
                 }
               : undefined
           }
+        />
+      )}
+      {unlinkRequest && (
+        <UnlinkConnectionsDialog
+          names={unlinkRequest.names}
+          tables={unlinkRequest.tables}
+          onClose={closeUnlinkRequest}
+          onConfirm={() => {
+            closeUnlinkRequest();
+            unlinkRequest.run();
+          }}
         />
       )}
       {recordConfirm?.kind === 'delete' && table === 'Project' && (

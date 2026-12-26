@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { relinkPlan } from './connections';
 import { Icon } from './Icon';
 import { emptyRecycleBin, restoreRecycled, restoreRecycleBin, snapshotRecycleBin, useRecycled, type RecycleSnapshot } from './recycleStore';
+import { applyLinkWrites } from './reverseLinks';
 
 const height = { height: 'var(--sgp-row-compact)' };
 
@@ -43,7 +45,10 @@ export function RecycleBinPage({ onAction }: { onAction?: (label: string, undo: 
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
+              {items.map((item) => {
+                const relink = relinkPlan(item);
+                const blocked = relink && 'reason' in relink ? relink.reason : undefined;
+                return (
                 <tr key={`${item.table}:${item.id}`} className="border-b border-line">
                   <td className="px-3 py-2">{item.name}</td>
                   <td className="px-3 py-2 text-fg-muted">{item.tableLabel}</td>
@@ -51,17 +56,22 @@ export function RecycleBinPage({ onAction }: { onAction?: (label: string, undo: 
                   <td className="px-3 py-2 text-right">
                     <button
                       type="button"
-                      className="inline-flex items-center gap-1 rounded-md px-2 text-sm hover:bg-row-hover"
+                      className="inline-flex items-center gap-1 rounded-md px-2 text-sm hover:bg-row-hover disabled:cursor-default disabled:opacity-50"
                       style={height}
+                      disabled={!!blocked}
                       title={
-                        item.table === 'Project'
+                        blocked ??
+                        (relink
+                          ? `Restore ${item.name} to ${item.tableLabel}. This links the pair again.`
+                          : item.table === 'Project'
                           ? `Restore ${item.name} and the records deleted with it.`
                           : item.deletedWithProject
                             ? `Restore the project and the records deleted with it.`
-                            : `Restore ${item.name} to ${item.tableLabel}.`
+                            : `Restore ${item.name} to ${item.tableLabel}.`)
                       }
                       onClick={() =>
-                        act(`undo: restore on ${item.name}`, () => restoreRecycled(item.table, item.id))
+                        // A connection comes back by linking its pair, and that edit offers its own undo.
+                        relink && 'writes' in relink ? applyLinkWrites(relink.writes) : act(`undo: restore on ${item.name}`, () => restoreRecycled(item.table, item.id))
                       }
                     >
                       <Icon name="rotate-ccw" />
@@ -69,7 +79,8 @@ export function RecycleBinPage({ onAction }: { onAction?: (label: string, undo: 
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

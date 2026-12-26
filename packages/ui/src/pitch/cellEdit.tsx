@@ -1,6 +1,7 @@
 import { choiceOf, choiceOptions as fieldChoices, tables, type EffectiveField } from '@sgp/mock-data';
 import { useEffect, useRef, useState } from 'react';
 import type { ChoiceOption } from './ChoiceEditor';
+import { isPairField } from './connections';
 import { formatDate, formatDateTime, parseDateText, parseDateTimeText } from './dates';
 import { DatePicker } from './DatePicker';
 import { numberEditText, parseNumberText } from './numberDisplay';
@@ -14,6 +15,8 @@ const NOT_LINKABLE = new Set(tables.filter((table) => table.linkable === false).
 export function fieldEditable(field: EffectiveField, table?: string) {
   if (field.related || field.api_name === 'project') return false;
   if (field.reverseOf && reverseReadOnly(field)) return false;
+  // A connection's two records and its name come from the link that made it.
+  if (isPairField(table, field.api_name)) return false;
   // Event history is written by the platform; nobody edits those system fields in cells.
   if (table === 'Event' && field.system) return false;
   if (field.type === 'link' || field.type === 'multi_link') {
@@ -87,6 +90,12 @@ function matchChoice(field: EffectiveField, text: string): string | null {
   return match?.code ?? null;
 }
 
+/** What an accepted edit writes: a patch on the record, or link values kept on the other side. */
+export interface FieldChange {
+  patch: Partial<AnyRecord>;
+  reverse?: { record: AnyRecord; field: EffectiveField; ids: string[] };
+}
+
 export function commitField(
   field: EffectiveField,
   input: string | string[],
@@ -94,7 +103,7 @@ export function commitField(
   shots: AnyRecord[],
   lock: 'open' | 'locked' | 'system',
   table?: string,
-): { ok: true; changed: boolean; patch: Partial<AnyRecord>; reverse?: { record: AnyRecord; field: EffectiveField; ids: string[] } } | { ok: false; reason: string } {
+): ({ ok: true; changed: boolean } & FieldChange) | { ok: false; reason: string } {
   const locked = lock === 'system' ? 'Locked by the system. This cannot be changed.' : 'This record is locked. Unlock it to change this value.';
   if (!fieldEditable(field, table)) return { ok: false, reason: 'This field cannot be edited.' };
   if (field.type === 'checkbox') {

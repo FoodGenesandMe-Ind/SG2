@@ -9,7 +9,7 @@ import {
 } from '@sgp/mock-data';
 import { formatNumber } from './numberDisplay';
 import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
-import { CellEditor, choiceKind, choiceOptions, choiceValue, commitField, fieldEditable, fieldEditText } from './cellEdit';
+import { CellEditor, choiceKind, choiceOptions, choiceValue, commitField, fieldEditable, fieldEditText, type FieldChange } from './cellEdit';
 import { ChoiceEditor } from './ChoiceEditor';
 import { IconCellEditor } from './IconCellEditor';
 import { onShotSurfaceContextMenu } from './recordActions';
@@ -24,7 +24,8 @@ import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
 import { ChoicePill, isChoiceField, listIconShown } from './StatusPill';
 import { useToast } from './Toast';
 import { FitList } from './FitList';
-import { applyReverseEdit } from './reverseLinks';
+import { guardUnlink, pairFieldNote } from './connections';
+import { applyReverseEdit, reverseWrites, type ReverseWrite } from './reverseLinks';
 import { EditBlockContext, LinkReadContext, type EditBlock, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { derivedNote } from './subtaskStatus';
 import { foldSplitCodes, queryDescription, QueryCell, QueryExpandProvider, QuerySourceContext, SplitHeaderLabel, splitColumns, type SplitField } from './queryFields';
@@ -495,6 +496,18 @@ export function useInlineEdit({
     setEditing({ shotId, api_name: field.api_name, slot, ids: ids.length > 1 ? ids : [shotId] });
   };
 
+  /** The link values an edit would write, on whichever side keeps them. */
+  const linkWritesOf = (id: string, result: FieldChange): ReverseWrite[] => {
+    if (!result.reverse) return table ? [{ table, id, patch: result.patch }] : [];
+    const writes = reverseWrites(result.reverse.record, result.reverse.field, result.reverse.ids);
+    return 'move' in writes ? [] : writes;
+  };
+  const saveEdit = (id: string, field: EffectiveField, result: FieldChange) => {
+    if (result.reverse) applyReverseEdit(result.reverse.record, result.reverse.field, result.reverse.ids);
+    else onEditRecord?.(id, result.patch);
+    markFlash(`${id}:${field.api_name}`, 'ok');
+  };
+
   const finishEdit = (shot: AnyRecord, field: EffectiveField, slot: string, value: string | string[], how: 'save' | 'cancel', tab: -1 | 0 | 1) => {
     const key = `${shot.id}:${field.api_name}`;
     const cellKey = `${key}:${slot}`;
@@ -513,6 +526,7 @@ export function useInlineEdit({
     const targets = editing?.ids?.length ? editing.ids : [shot.id];
     if (targets.length > 1) {
       let peers = shots;
+      const edits: Array<{ id: string; result: FieldChange }> = [];
       for (const id of targets) {
         const record = peers.find((item) => item.id === id);
         if (!record) continue;
@@ -522,12 +536,13 @@ export function useInlineEdit({
           continue;
         }
         if (!result.changed) continue;
-        if (result.reverse) applyReverseEdit(result.reverse.record, result.reverse.field, result.reverse.ids);
-        else onEditRecord?.(id, result.patch);
+        edits.push({ id, result });
         peers = peers.map((item) => (item.id === id ? { ...item, ...result.patch } : item));
-        markFlash(`${id}:${field.api_name}`, 'ok');
       }
       setEditing(null);
+      guardUnlink(edits.flatMap(({ id, result }) => linkWritesOf(id, result)), () => {
+        for (const { id, result } of edits) saveEdit(id, field, result);
+      });
       return;
     }
     const result = commitField(field, value, shot, shots, lockOf?.(shot.id) ?? 'open', table);
@@ -536,12 +551,9 @@ export function useInlineEdit({
       setEditing(null);
       return;
     }
-    if (result.changed) {
-      if (result.reverse) applyReverseEdit(result.reverse.record, result.reverse.field, result.reverse.ids);
-      else onEditRecord?.(shot.id, result.patch);
-      markFlash(key, 'ok');
-    }
-    if (tab === 0) {
+    // An edit that would unlink a connection waits for the warning's answer, so the editor closes instead of moving on.
+    const asked = result.changed && !guardUnlink(linkWritesOf(shot.id, result), () => saveEdit(shot.id, field, result));
+    if (tab === 0 || asked) {
       setEditing(null);
       return;
     }
@@ -590,6 +602,7 @@ export function useInlineEdit({
       blocked: onEditRecord && fieldEditable(field, table) && editBlock ? (editBlock(shot, field) ?? undefined) : undefined,
       derived:
         derivedNote(shot, field) ??
+        pairFieldNote(table, field.api_name) ??
         (table === 'Event' && field.system ? 'Event fields are written by the system. Nobody can edit them.' : undefined),
       flash: flashes[`${shot.id}:${field.api_name}`],
       rejectReason: rejectReasons[`${shot.id}:${field.api_name}`],

@@ -127,6 +127,8 @@ function deriveReverseFields(table: string, projectId: string | null, extra: Rec
     for (const field of fields) {
       if (!pointsAtRecords(field) || SHARED.has(field.api_name)) continue;
       if (!targetsOf(field).includes(table)) continue;
+      // A connection table's own two links would repeat the link that made it. The API still offers them.
+      if (owner.connection && (field.api_name === owner.connection.ownerLink || field.api_name === owner.connection.targetLink)) continue;
       if (own.some((item) => item.reverseOf === `${owner.api_name}.${field.api_name}`)) continue;
       const api_name = `${owner.api_name.toLowerCase()}_${apiOf(field)}_reverse`;
       const base = shippedLabel(field.api_name, tableLabel(owner.api_name));
@@ -274,6 +276,11 @@ export function applyReverseEdit(record: AnyRecord, field: EffectiveField, ids: 
   }
   applyWrites?.(writes);
   return true;
+}
+
+/** Write link values through the page that holds this session's edits. */
+export function applyLinkWrites(writes: ReverseWrite[]) {
+  applyWrites?.(writes);
 }
 
 export function linkedRecordTable(field: EffectiveField, id: string): string | undefined {

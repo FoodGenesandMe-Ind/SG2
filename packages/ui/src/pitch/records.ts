@@ -93,10 +93,16 @@ const SOURCES: Record<string, () => unknown[]> = {
   Event: () => events.map((event) => ({ ...event, id: String(event.id) })),
 };
 
+/** Connection tables keep no records of their own: `connections.ts` reads them from the links. */
+let connectionSource: (table: string) => AnyRecord[] | undefined = () => undefined;
+
+export function setConnectionSource(read: (table: string) => AnyRecord[] | undefined) {
+  connectionSource = read;
+}
 
 /** Every record of a table, or none when the table has no records yet. */
 export function recordsOf(table: string, overrides: Partial<Record<string, AnyRecord[]>> = {}): AnyRecord[] {
-  return (overrides[table] ?? (SOURCES[table]?.() as AnyRecord[] | undefined)) ?? [];
+  return (overrides[table] ?? (SOURCES[table]?.() as AnyRecord[] | undefined)) ?? connectionSource(table) ?? [];
 }
 
 export function recordById(table: string, id: string, overrides?: Partial<Record<string, AnyRecord[]>>): AnyRecord | undefined {

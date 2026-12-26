@@ -1,5 +1,5 @@
 import { choiceOptions, people, type EffectiveField, type StatusDisplay } from '@sgp/mock-data';
-import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   isRequiredField,
   legacyValueLabel,
@@ -412,6 +412,139 @@ export function DeleteRecordsDialog({
       </div>
     </div>
   );
+}
+
+/** Asked before a link edit that ends connections: each one's record goes to Recycle bin. */
+export function UnlinkConnectionsDialog({
+  names,
+  tables,
+  onConfirm,
+  onClose,
+}: {
+  /** The connection records that would go, for example "010_0010 / Pip". */
+  names: string[];
+  tables: string[];
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const one = names.length === 1;
+  const shown = names.slice(0, 5);
+  useEscape(onClose);
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-canvas/60 pt-24" onMouseDown={onClose}>
+      <div
+        role="dialog"
+        aria-label={one ? `Unlink ${names[0]}` : `Unlink ${names.length} connections`}
+        className="flex w-[28rem] flex-col gap-3 rounded-lg border border-line-strong bg-surface-raised p-4"
+        style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <h2 className="text-lg font-semibold">{one ? `Unlink ${names[0]}?` : `Unlink ${names.length} connections?`}</h2>
+        <p className="text-sm text-fg-muted">
+          {one ? 'Unlinking sends this connection record' : `Unlinking sends these ${names.length} connection records`} in {tables.join(' and ')} to Recycle bin, with any data in{' '}
+          {one ? 'its' : 'their'} custom fields. Link {one ? 'the pair' : 'a pair'} again, or restore from Recycle bin, to bring the record and its data back.
+        </p>
+        {!one && (
+          <ul className="flex flex-col gap-0.5 text-sm">
+            {shown.map((name) => (
+              <li key={name} className="truncate">
+                {name}
+              </li>
+            ))}
+            {names.length > shown.length && <li className="text-fg-muted">and {names.length - shown.length} more</li>}
+          </ul>
+        )}
+        <div className="flex justify-end gap-2">
+          <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={rowHeight} title="Cancel. The link and its connection record stay." onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="rounded-md bg-danger px-3 text-sm font-medium text-fg-inverse"
+            style={rowHeight}
+            title={`Unlink. ${one ? 'The connection record goes' : 'The connection records go'} to Recycle bin.`}
+            onClick={onConfirm}
+          >
+            Unlink
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The stark warning before deleting a field that a connection table cannot work without. */
+export function DeleteConnectionFieldDialog({
+  label,
+  table,
+  count,
+  side,
+  onConfirm,
+  onClose,
+}: {
+  label: string;
+  /** The connection table that would stop working. */
+  table: string;
+  count: number;
+  /** The field is one of the connection's own two links, rather than the field the table was made from. */
+  side: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const records = count === 1 ? '1 record' : `${count.toLocaleString('en-US')} records`;
+  useEscape(onClose);
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-canvas/60 pt-16" onMouseDown={onClose}>
+      <div
+        role="alertdialog"
+        aria-label={`Delete the ${label} field`}
+        className="flex w-[36rem] flex-col gap-4 rounded-lg border border-danger bg-surface-raised p-5"
+        style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <h2 className="text-xl font-semibold text-danger">Delete the {label} field? This breaks {table}.</h2>
+        <p className="text-md text-fg">
+          {side
+            ? `${label} is one of the two links that make every ${table} record. Without it, no record can say what it connects.`
+            : `${table} is made from the links in ${label}. Without this field, there is nothing left to connect.`}
+        </p>
+        <p className="text-md font-semibold text-fg">
+          {count === 0 ? `${table} will stop working.` : `${table} will stop working, and its ${records} will be gone, with all data in their custom fields.`}
+        </p>
+        <p className="text-sm text-fg-muted">
+          {side ? 'The links themselves stay on the records they join. ' : `Every link in ${label} goes too. `}
+          The records do not go to Recycle bin. Only Undo, right after deleting, brings them back.
+        </p>
+        <div className="flex justify-end gap-2">
+          <button className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={rowHeight} title={`Keep ${label}. ${table} stays as it is.`} autoFocus onClick={onClose}>
+            Keep field
+          </button>
+          <button
+            className="rounded-md bg-danger px-3 text-sm font-medium text-fg-inverse"
+            style={rowHeight}
+            title={`Delete ${label}. ${table} stops working.`}
+            onClick={onConfirm}
+          >
+            Delete field and break {table}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Escape closes this dialog only, not one it opened over. */
+function useEscape(onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      close.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
 }
 
 export function DeleteProjectsDialog({

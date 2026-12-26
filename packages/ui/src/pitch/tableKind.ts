@@ -32,9 +32,14 @@ export interface TableKind {
 
 const ALL_VIEWS: TableView[] = ['table', 'card', 'thumb', 'kanban', 'gantt'];
 
+/** A table's label inside a sentence: "Shots" reads "shots". One written in PascalCase (ShotAssetsConnection) keeps its capitals. */
+export function labelInText(label: string) {
+  return /[a-z][A-Z]/.test(label) ? label.trim() : label.trim().toLowerCase();
+}
+
 /** A table's singular noun from its label: "Shots" reads "shot", "Categories" reads "category". */
 export function singular(label: string) {
-  const word = label.trim().toLowerCase();
+  const word = labelInText(label);
   if (word.endsWith('ies')) return `${word.slice(0, -3)}y`;
   if (word.endsWith('sses')) return word.slice(0, -2);
   if (word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);
@@ -75,7 +80,7 @@ export function tableKind(tableCode: string, projectId: string | null): TableKin
 
 /** A count of records in the table's words: "1 shot", "12 shots". */
 export function countLabel(kind: Pick<TableKind, 'noun' | 'label'>, count: number) {
-  return count === 1 ? `1 ${kind.noun}` : `${count} ${kind.label.toLowerCase()}`;
+  return count === 1 ? `1 ${kind.noun}` : `${count} ${labelInText(kind.label)}`;
 }
 
 /** A record's name with its table's noun, for icons and screen readers: "Shot SH010". */

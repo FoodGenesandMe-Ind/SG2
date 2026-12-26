@@ -457,9 +457,31 @@ export function tableHasProject(table: { fields: Array<{ api_name: string }> }):
   return table.fields.some((field) => field.api_name === 'project');
 }
 
-/** Connection table name: the two table API names, then Connection. Shot and Asset make ShotAssetConnection. */
-export function connectionTableApiName(owner: string, target: string) {
-  return `${owner}${target}Connection`;
+/** `assets` reads Assets, `assets_2` reads Assets2: a field's API name as it appears inside a table name. */
+function pascalFromField(apiName: string) {
+  return apiName
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+}
+
+/** The connection table one Multiple links field owns, if it has been enabled. */
+export function connectionTableOf(owner: string, field: string): TableDef | undefined {
+  return tables.find((table) => table.connection?.owner === owner && table.connection.field === field);
+}
+
+/**
+ * Connection table name: the owning table and field, then Connection. Shot.assets makes ShotAssetsConnection, and a
+ * second field, Shot.assets_2, makes ShotAssets2Connection. A name another table already has takes the next number.
+ */
+export function connectionTableApiName(owner: string, field: string) {
+  const existing = connectionTableOf(owner, field);
+  if (existing) return existing.api_name;
+  const base = `${owner}${pascalFromField(field)}Connection`;
+  let name = base;
+  for (let n = 2; tables.some((table) => table.api_name === name); n += 1) name = `${base}${n}`;
+  return name;
 }
 
 function fieldCodeFromTable(apiName: string) {
@@ -477,24 +499,28 @@ function withCatalogFields(table: TableDef): TableDef {
 }
 
 /**
- * Create the connection table for one enabled link target, if it is not already there.
- * The table is Company-owned, not system, and gets the usual system fields plus a link to each side.
+ * Create the connection table for one Multiple links field, if it is not already there. The table is Company-owned and
+ * not system, and neither are its two link fields: one to the owning table, one to the table (or tables) it links to.
  */
-export function enableConnectionTable(owner: string, target: string): TableDef | undefined {
-  const api_name = connectionTableApiName(owner, target);
-  const existing = tables.find((table) => table.api_name === api_name);
+export function enableConnectionTable(owner: string, field: { api_name: string; label: string; linkTo?: string[] }): TableDef | undefined {
+  const existing = connectionTableOf(owner, field.api_name);
   if (existing) return existing;
   const ownerTable = tables.find((table) => table.api_name === owner);
-  const targetTable = tables.find((table) => table.api_name === target);
-  if (!ownerTable || !targetTable) return undefined;
-  const taken = new Set<string>();
-  const linkField = (table: TableDef) => {
-    let code = fieldCodeFromTable(table.api_name);
-    if (taken.has(code) || code === 'name' || code === 'project') code = `${code}_link`;
-    taken.add(code);
-    return { api_name: code, label: table.label, type: 'link' as const, linkTo: [table.api_name] };
+  const targets = (field.linkTo ?? []).flatMap((code) => tables.find((table) => table.api_name === code) ?? []);
+  if (!ownerTable || !targets.length) return undefined;
+  const api_name = connectionTableApiName(owner, field.api_name);
+  const taken = new Set(['name', 'project', ...systemFields.map((item) => item.api_name)]);
+  const linkField = (code: string, label: string, linkTo: string[]): FieldDef => {
+    const free = taken.has(code) ? `${code}_link` : code;
+    taken.add(free);
+    return { api_name: free, label, type: 'link', linkTo };
   };
-  const projectBased = tableHasProject(ownerTable) && tableHasProject(targetTable);
+  const forTable = (table: TableDef) => linkField(fieldCodeFromTable(table.api_name), table.api_name.replace(/([a-z0-9])([A-Z])/g, '$1 $2'), [table.api_name]);
+  const ownerLink = forTable(ownerTable);
+  // A field that links to several tables keeps its own name on the connection, since no single table names it.
+  const targetLink = targets.length === 1 ? forTable(targets[0]!) : linkField(field.api_name, field.label, targets.map((table) => table.api_name));
+  if (targetLink.label === ownerLink.label) targetLink.label = `Linked ${targetLink.label}`;
+  const projectBased = tableHasProject(ownerTable) && targets.every(tableHasProject);
   const created = withCatalogFields({
     api_name,
     label: api_name,
@@ -502,13 +528,19 @@ export function enableConnectionTable(owner: string, target: string): TableDef |
     system: false,
     icon: 'link',
     nameField: 'name',
-    fields: [
-      ...(projectBased ? [projectLink] : []),
-      { api_name: 'name', label: `${api_name} name`, type: 'text' },
-      linkField(ownerTable),
-      linkField(targetTable),
-    ],
+    connection: { owner, field: field.api_name, ownerLink: ownerLink.api_name, targetLink: targetLink.api_name },
+    fields: [...(projectBased ? [projectLink] : []), { api_name: 'name', label: `${api_name} name`, type: 'text' }, ownerLink, targetLink],
   });
   tables.push(created);
   return created;
+}
+
+/** Tables an owning field links to after its connection table was made. Returns whether anything was added. */
+export function extendConnectionTargets(owner: string, field: string, linkTo: string[]): boolean {
+  const table = connectionTableOf(owner, field);
+  const target = table?.fields.find((item) => item.api_name === table.connection!.targetLink);
+  const missing = linkTo.filter((code) => code && !target?.linkTo?.includes(code));
+  if (!target || !missing.length) return false;
+  target.linkTo = [...(target.linkTo ?? []), ...missing];
+  return true;
 }
