@@ -54,6 +54,19 @@ export function pairFieldNote(table: string | undefined, field: string): string 
   return `This comes from the link that made the record. Change the link in ${connectionOwnerLabel(def)}.`;
 }
 
+/**
+ * Why Required is fixed on a connection table's field. Linking makes the record with no form to fill in, so its own
+ * links and name are always there and its custom fields always start empty.
+ */
+export function connectionRequiredNote(table: string | undefined, field: string): { required: boolean; reason: string } | undefined {
+  if (!connectionDef(table)) return undefined;
+  if (isPairField(table, field)) return { required: true, reason: 'This is always filled in from the link.' };
+  return {
+    required: false,
+    reason: 'Required is not available on a connection table. Linking a pair creates its record right away, with new custom fields empty, so nobody is asked for a value.',
+  };
+}
+
 /** Why a connection's own link cannot be pointed at other tables: the connection covers one pair of tables. */
 export function pairTablesNote(table: string | undefined, field: string): string | undefined {
   const def = connectionDef(table);

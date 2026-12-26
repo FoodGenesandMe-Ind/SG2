@@ -32,7 +32,7 @@ import { isShotView, withViewDisplay } from './viewDisplay';
 import { FieldViewDisplayOptions, type DisplayDefaults, type DisplayDraft } from './DisplayOptions';
 import { fieldSystemName, formulaEligible, FormulaEditor, formulaName } from './formulaEditor';
 import { fieldTypeLabel } from './fieldTypeLabel';
-import { connectionDef, connectionDeleteWarning, noteConnectionEnabled, pairTablesNote } from './connections';
+import { connectionDef, connectionDeleteWarning, connectionRequiredNote, noteConnectionEnabled, pairTablesNote } from './connections';
 import { DeleteConnectionFieldDialog } from './recordActions';
 import { hopChildren, hopLink, relatedField } from './relatedFields';
 import { reverseCodesOf, reverseFieldsFor } from './reverseLinks';
@@ -2350,37 +2350,43 @@ function SaveFlash({ n }: { n: number }) {
 function RequiredOption({
   required,
   disabled,
+  fixed,
   onChange,
 }: {
   required?: boolean;
   disabled: boolean;
+  /** Set when nobody can change Required on this field: what it is, and why. */
+  fixed?: { required: boolean; reason: string };
   onChange: (required: boolean) => void;
 }) {
   const [flash, setFlash] = useState(0);
+  const locked = fixed?.reason ?? (disabled ? 'Changing Required needs permission to manage the schema.' : undefined);
+  const on = fixed ? fixed.required : !!required;
   return (
-    <fieldset disabled={disabled} className="flex flex-col gap-2 text-sm">
-      <label className="relative flex w-fit items-center gap-2">
+    <fieldset disabled={!!locked} className="flex flex-col gap-2 text-sm">
+      <label
+        className={`relative flex w-fit items-center gap-2 ${locked ? 'text-fg-muted' : ''}`}
+        title={
+          locked ??
+          (on
+            ? 'Required is on: a new record needs a value in this field. Click to turn it off.'
+            : 'Required is off: a new record can leave this field empty. Click to turn it on.')
+        }
+      >
         <input
           type="checkbox"
-          checked={!!required}
+          checked={on}
           onChange={(event) => {
             onChange(event.target.checked);
             setFlash((n) => n + 1);
           }}
           className="accent-[var(--sgp-color-accent)]"
           aria-label="Required"
-          title={
-            disabled
-              ? 'Changing Required needs permission to manage the schema.'
-              : required
-                ? 'Required is on: a new record needs a value in this field. Click to turn it off.'
-                : 'Required is off: a new record can leave this field empty. Click to turn it on.'
-          }
         />
         Required
         <SaveFlash n={flash} />
       </label>
-      {disabled && <p className="text-xs text-fg-subtle">Changing Required needs permission to manage the schema.</p>}
+      {locked && <p className="text-xs text-fg-subtle">{locked}</p>}
     </fieldset>
   );
 }
@@ -2912,7 +2918,7 @@ function CustomFieldEditor({
       type: kind,
       linkTo: isLinkType(kind) ? linkTo : undefined,
       unique: kind === 'text' ? unique : undefined,
-      required: canMarkRequired({ type: kind, api_name: field.api_name }) ? required || undefined : undefined,
+      required: !connectionDef(ownerTable) && canMarkRequired({ type: kind, api_name: field.api_name }) ? required || undefined : undefined,
       formula: kind === 'calculated' ? (formulaDraft.formula ?? undefined) : undefined,
       query: kind === 'query' ? { ...(field.type === 'query' ? field.query : {}), ...queryFromDraft(queryDraft) } : undefined,
       ...(kind === 'list'
@@ -3206,6 +3212,7 @@ function CustomFieldEditor({
             <RequiredOption
               required={required}
               disabled={false}
+              fixed={connectionRequiredNote(ownerTable, field.api_name)}
               onChange={(next) => {
                 setRequired(next);
                 saveNow({ required: next || undefined });
@@ -3671,6 +3678,7 @@ function FieldConfig({
         <RequiredOption
           required={field.required}
           disabled={!canManage}
+          fixed={connectionRequiredNote(ownerTable, field.api_name)}
           onChange={(required) => save({ required: required || undefined })}
         />
       )}
