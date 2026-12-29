@@ -7,7 +7,7 @@ import { ContextMenu, CreatePlaceDialog, DeletePlaceDialog, MenuDivider, MenuIte
 import { RowResizeHandle } from './paneResize';
 import { queryableTableCodes, thisRecordLabel } from './queryEngine';
 import { tableLabel, type AnyRecord } from './records';
-import { readsLinked, TabPage, tabRows, type TabMenuProps } from './TabPage';
+import { TabPage, tabRows, type TabMenuProps } from './TabPage';
 import { useTabHost } from './tabHost';
 import { labelInText } from './tableKind';
 
@@ -92,21 +92,8 @@ export function DetailFrame({
   /** Who sees a change to these tabs. */
   const reach = home ? 'Only your Home page changes.' : scope.projectId ? `It applies to every ${noun} in this project.` : `It applies to every ${noun}, in every project.`;
 
-  // Events follow what the other tabs show, so those are read first.
   const pages = tabs.filter((item) => item.kind === 'records').map((item) => ({ tab: item, layout: draftLayoutOf(scope, item) }));
-  const rowsByTab = new Map<string, AnyRecord[]>();
-  for (const { tab: item, layout } of pages) if (!readsLinked(layout)) rowsByTab.set(item.id, tabRows(item, layout, record, projectId, host));
-  const linked = new Set<string>();
-  for (const { tab: item } of pages) {
-    const rows = rowsByTab.get(item.id) ?? [];
-    for (const row of rows) linked.add(row.id);
-    if (item.page!.query.table !== 'Task' || !rows.length) continue;
-    // A task's sub-tasks belong to it, so their history counts too.
-    const shown = new Set(rows.map((row) => row.id));
-    for (const task of host.recordsOf('Task')) if (typeof task.parent_task === 'string' && shown.has(task.parent_task)) linked.add(task.id);
-  }
-  const linkedIds = [...linked];
-  for (const { tab: item, layout } of pages) if (readsLinked(layout)) rowsByTab.set(item.id, tabRows(item, layout, record, projectId, host, linkedIds));
+  const rowsByTab = new Map<string, AnyRecord[]>(pages.map(({ tab: item, layout }) => [item.id, tabRows(item, layout, record, projectId, host)]));
 
   const active = tabs.find((item) => item.id === tab) ?? tabs[0];
   const menuFor = (item: DetailTab): TabMenuProps => ({
@@ -200,7 +187,6 @@ export function DetailFrame({
             record={record}
             projectId={projectId}
             rows={rowsByTab.get(active.id) ?? []}
-            linkedIds={linkedIds}
             direction={direction}
             menu={menuFor(active)}
             takenTabNames={tabs.filter((item) => item.id !== active.id).map((item) => item.label)}

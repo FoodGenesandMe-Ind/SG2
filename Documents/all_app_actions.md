@@ -330,6 +330,7 @@ Departments and Pipeline steps are no longer tables or traits. A studio builds t
 | Browse Events as a table page              | Company access → Events + Read Event                                                             | `events.find`          |
 | Cursor read after ID N                     | Read Event (integration-friendly)                                                                | `events.cursor`        |
 | Filter by table / type / actor             | Read Event                                                                                       | `events.find`          |
+| Filter by Link: the record an event happened to, or a record reached through it (Link > Versions > Task > Link) | Read Event | `events.find` |
 | Export event range (CSV / Parquet)         | Export + Read                                                                                    | `events.export`        |
 | Create or delete an event                  | Nobody. The platform writes events.                                                              | —                      |
 | Update a system Event field                | Nobody. System Event fields stay read-only, including for admins.                                | —                      |

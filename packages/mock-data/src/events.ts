@@ -1,6 +1,7 @@
-import { notes, versions } from './generate';
+import { statusValues } from './company';
+import { assets, notes, shots, tasks, versions } from './generate';
 import { people } from './people';
-import { teaserShots } from './project';
+import { sequences, teaserShots } from './project';
 import type { PipelineEvent } from './types';
 
 const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? id;
@@ -13,7 +14,7 @@ const raw: RawEvent[] = [
     who: 'p01',
     kind: 'create',
     table: 'Project',
-    record: 'prj01',
+    link: 'prj01',
     project: 'prj01',
     name: 'Nephi Sanchez created The Last Lamplighter from template 3D Animation v1',
   },
@@ -22,7 +23,7 @@ const raw: RawEvent[] = [
     who: 'p01',
     kind: 'config',
     table: 'Template',
-    record: 'tpl-3d',
+    link: 'tpl-3d',
     project: 'tprj-3d',
     field: 'current_version',
     old_value: 1,
@@ -34,7 +35,6 @@ const raw: RawEvent[] = [
     who: 'p04',
     kind: 'config',
     table: 'Sequence',
-    record: 'description',
     project: 'prj01',
     field: 'label',
     old_value: 'Description',
@@ -46,7 +46,6 @@ const raw: RawEvent[] = [
     who: 'p04',
     kind: 'config',
     table: 'Shot',
-    record: 'due_date',
     project: 'prj01',
     field: 'label',
     name: 'Grace Okafor dismissed the incoming template change "Shot due date is now Delivery due"',
@@ -56,7 +55,7 @@ const raw: RawEvent[] = [
     who: 'p01',
     kind: 'create',
     table: 'Project',
-    record: 'prj02',
+    link: 'prj02',
     project: 'prj02',
     name: 'Nephi Sanchez created Lamplighter Teaser from template Live action / VFX v1',
   },
@@ -65,7 +64,6 @@ const raw: RawEvent[] = [
     who: 'p03',
     kind: 'config',
     table: 'Shot',
-    record: 'status',
     project: 'prj01',
     field: 'validValues',
     new_value: 'adds Omitted',
@@ -76,7 +74,6 @@ const raw: RawEvent[] = [
     who: 'p01',
     kind: 'config',
     table: 'Shot',
-    record: 'frame_in',
     project: 'prj02',
     field: 'label',
     old_value: 'Cut in',
@@ -88,7 +85,6 @@ const raw: RawEvent[] = [
     who: 'p01',
     kind: 'config',
     table: 'Page',
-    record: 'pg-lmp-animation-status',
     project: 'prj01',
     field: 'filters',
     new_value: 'project is prj01',
@@ -103,7 +99,7 @@ for (const version of versions) {
     who: version.created_by,
     kind: 'create',
     table: 'Version',
-    record: version.id,
+    link: version.id,
     project: version.project,
     name: `${nameOf(version.created_by)} submitted ${version.name}`,
   });
@@ -117,7 +113,7 @@ for (const note of notes) {
     who: note.author,
     kind: 'create',
     table: 'Note',
-    record: note.id,
+    link: note.id,
     project: note.project,
     name: note.reply_to
       ? `${nameOf(note.author)} replied on ${version.name}`
@@ -129,7 +125,7 @@ for (const note of notes) {
     who: note.author,
     kind: 'update',
     table: 'Version',
-    record: version.id,
+    link: version.id,
     project: version.project,
     field: 'status',
     old_value: 'rev',
@@ -146,7 +142,7 @@ teaserShots
       who: 'p13',
       kind: 'update',
       table: 'Shot',
-      record: shot.id,
+      link: shot.id,
       project: shot.project,
       field: 'status',
       old_value: 'ip',
@@ -154,6 +150,38 @@ teaserShots
       name: `${nameOf('p13')} set ${shot.name} to Final Render Complete`,
     });
   });
+
+const statusName = (code: string) => statusValues.find((value) => value.code === code)?.label ?? code;
+const toldAbove = new Set(raw.filter((event) => event.table === 'Shot' && event.link).map((event) => event.link));
+
+for (const sequence of sequences) {
+  if (!sequence.created_at || !sequence.created_by) continue;
+  raw.push({ at: sequence.created_at, who: sequence.created_by, kind: 'create', table: 'Sequence', link: sequence.id, project: sequence.project, name: `${nameOf(sequence.created_by)} created ${sequence.name}` });
+}
+
+for (const shot of shots) {
+  raw.push({ at: shot.created_at, who: shot.created_by, kind: 'create', table: 'Shot', link: shot.id, project: shot.project, name: `${nameOf(shot.created_by)} created ${shot.name}` });
+  if (shot.updated_at === shot.created_at || toldAbove.has(shot.id)) continue;
+  raw.push({
+    at: shot.updated_at,
+    who: shot.updated_by,
+    kind: 'update',
+    table: 'Shot',
+    link: shot.id,
+    project: shot.project,
+    field: 'status',
+    old_value: 'ip',
+    new_value: shot.status,
+    name: `${nameOf(shot.updated_by)} set ${shot.name} to ${statusName(shot.status)}`,
+  });
+}
+
+// Assets and tasks do not carry who made them, so the production manager did, before the first task started.
+for (const [table, records] of [['Asset', assets], ['Task', tasks]] as const) {
+  for (const record of records) {
+    raw.push({ at: '2026-09-01T11:00:00Z', who: 'p04', kind: 'create', table, link: record.id, project: record.project, name: `${nameOf('p04')} created ${record.name}` });
+  }
+}
 
 raw.sort((a, b) => a.at.localeCompare(b.at));
 

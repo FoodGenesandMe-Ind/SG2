@@ -74,6 +74,7 @@ Rules already in force:
 | **Team**                                        | Group                                              | Named group of People used as a note alias.                                                                                                                                                              |
 | **Event**                                       | EventLogEntry (our word)                           | One row for something that happened.                                                                                                                                                                     |
 | **who**                                         | actor                                              | Event field for the person who did it.                                                                                                                                                                   |
+| **link** (Event) | `entity` (Link) | Event field for the record it happened to, in any table. Same name as Task `link`. |
 | **Action**                                      | AMI (in our product)                               | What a developer puts into the Context menu. Adding an Action creates a Context menu item.                                                                                                               |
 | **Login**                                       | Sign in                                            | Auth and Event wording, and UI copy.                                                                                                                                                                     |
 | **Follow**                                      | subscribe                                          | Follow a record or a note thread.                                                                                                                                                                        |
@@ -158,7 +159,7 @@ None. N1–N25 are closed.
 | **Team**              | Named group of People.                                |
 | **Action**            | Developer-defined command in the Context menu.        |
 | **Context menu item** | The item an Action creates.                           |
-| **Event**             | Log row. Field `who` is the person who did it.        |
+| **Event**             | Log row. Field `who` is the person who did it; `link` is the record it happened to.        |
 | **Person lock**       | A person locked this record.                          |
 
 ---
@@ -200,5 +201,6 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2026-12-26        | A lock applies everywhere. A locked record cannot be edited, linked, unlinked, or deleted from any page until it is unlocked, and other records cannot link to it or unlink from it. | Nephi |
 | 2026-12-26        | Every detail-page tab is made by a person (first in a template), never automatically. A tab lists what its query in Tab > Configure > Database says. Deleting a tab, page, or folder never deletes records. | Nephi |
 | 2026-12-26        | Menu wording: **Create new tab**, **Create new page**, **Create new folder**, **Move to**, **Delete tab** / **Delete page** / **Delete folder**. Folders can hold folders. System pages and folders cannot be deleted. | Nephi |
+| 2026-12-29        | Event field `record` (text) becomes **Link** (`link`), a read-only system link to a record in any table. A detail page's Events tab starts with "Link is This Shot" (This Asset, and so on), and a person's with "Who is This Person". This replaces the 2026-12-17 name `record` and the "This Shot and the records on its tabs" value. | Nephi |
 
 When a new naming decision is made, add it here.

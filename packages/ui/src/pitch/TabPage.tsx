@@ -50,25 +50,20 @@ export type TabMenuProps = Omit<ComponentProps<typeof PageMenu>, 'changes' | 'on
 const BOOKKEEPING = new Set(['id', 'project', 'created_at', 'created_by', 'updated_at', 'updated_by']);
 
 /** The records a tab's query finds for the open record. Shared with the tab's count. */
-export function tabRows(tab: DetailTab, layout: TabLayout, record: AnyRecord, projectId: string | null, host: TabHost, linkedIds: string[] = []): AnyRecord[] {
+export function tabRows(tab: DetailTab, layout: TabLayout, record: AnyRecord, projectId: string | null, host: TabHost): AnyRecord[] {
   const table = tab.page!.query.table;
   const fields = host.fieldsOf(table, projectId);
   return host
     .recordsOf(table)
     .filter((row) => readsInSpace(row, projectId))
-    .filter((row) => recordMatchesFilterGroups(row, layout.queryFilterGroups, layout.queryGroupMatch, { fields, projectId, thisRecord: record, linkedIds }))
+    .filter((row) => recordMatchesFilterGroups(row, layout.queryFilterGroups, layout.queryGroupMatch, { fields, projectId, thisRecord: record }))
     .filter((row) => host.canRead(table, row));
-}
-
-/** True when the tab's query follows the records its sibling tabs show, so those are read first. */
-export function readsLinked(layout: TabLayout) {
-  return flattenFilters({ filterGroups: layout.queryFilterGroups }).some((filter) => isQueryToken(filter.value) && !!filter.value.linked);
 }
 
 /** The single link a tab's query follows from the open record, when it follows just one: "assets" or "Shot.assets". */
 function linkStep(table: string, groups: FilterGroup[]): string | null {
   for (const filter of flattenFilters({ filterGroups: groups })) {
-    if (!isQueryToken(filter.value) || filter.value.linked) continue;
+    if (!isQueryToken(filter.value)) continue;
     if (filter.field === 'id' && filter.value.field) return filter.value.field;
     if (filter.field !== 'id' && !filter.field.includes('.') && !filter.value.field) return `${table}.${filter.field}`;
   }
@@ -108,11 +103,11 @@ function connectionColumns(owner: string, table: string, record: AnyRecord, grou
 }
 
 /** The tab's query with "this record" swapped for the record that is open, for a page that stands on its own. */
-function pinnedGroups(groups: FilterGroup[], record: AnyRecord, linkedIds: string[]): FilterGroup[] {
+function pinnedGroups(groups: FilterGroup[], record: AnyRecord): FilterGroup[] {
   const pin = (filter: Filter): Filter => {
     const token = filter.value;
     if (!isQueryToken(token)) return filter;
-    const ids = token.linked ? [record.id, ...linkedIds] : token.field ? idsOfValue(record[token.field]) : [record.id];
+    const ids = token.field ? idsOfValue(record[token.field]) : [record.id];
     return { ...filter, op: filter.op === 'is_not' || filter.op === 'not_in' ? 'not_in' : 'in', value: ids };
   };
   return groups.map((group) => ({ ...group, filters: group.filters.map(pin) }));
@@ -129,7 +124,6 @@ export function TabPage({
   record,
   projectId,
   rows,
-  linkedIds,
   direction,
   menu,
   takenTabNames,
@@ -142,7 +136,6 @@ export function TabPage({
   record: AnyRecord;
   projectId: string | null;
   rows: AnyRecord[];
-  linkedIds: string[];
   direction: Direction;
   menu: TabMenuProps;
   takenTabNames: string[];
@@ -264,7 +257,7 @@ export function TabPage({
     const made = pageWithLayout(page, { ...draft, columns: draft.columns.filter((code) => !own.includes(code)) }, { id: `pg-tab-${Date.now()}`, name, ownerId: host.viewerId, shared: isShared, folderId });
     const def = tables.find((item) => item.api_name === table);
     const inProject: FilterGroup[] = projectId && def && tableHasProject(def) ? [{ id: 'fg-project-scope', match: 'all', filters: [{ field: 'project', op: 'is', value: projectId }] }] : [];
-    const pinned = pinnedGroups(draft.queryFilterGroups, record, linkedIds);
+    const pinned = pinnedGroups(draft.queryFilterGroups, record);
     // The project has to hold as well as the tab's own groups, so groups that match any are kept to all when there is one.
     return { ...made, query: { ...made.query, groupMatch: inProject.length && pinned.length > 1 ? 'all' : draft.queryGroupMatch, filterGroups: [...inProject, ...pinned] } };
   };
@@ -559,7 +552,7 @@ export function TabPage({
             <ThemedPortal>
               <ManageFieldsDialog
                 surface="tab"
-                thisRecord={{ label: thisRecordLabel(ownerTable), fields: host.fieldsOf(ownerTable, projectId), idFields: table === 'Event' ? ['record'] : [] }}
+                thisRecord={{ label: thisRecordLabel(ownerTable), fields: host.fieldsOf(ownerTable, projectId) }}
                 tableLabel={tab.label}
                 fields={fields}
                 shown={draft.columns}

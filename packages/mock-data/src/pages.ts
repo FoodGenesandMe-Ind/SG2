@@ -157,7 +157,7 @@ export const pages: Page[] = [
     ownerId: 'p01',
     shared: true,
     folderId: 'f-studio',
-    query: { table: 'Event', filters: [], columns: ['id', 'at', 'who', 'kind', 'table', 'description'] },
+    query: { table: 'Event', filters: [], columns: ['id', 'at', 'who', 'kind', 'table', 'link', 'name'] },
   },
   {
     id: 'pg-projects',

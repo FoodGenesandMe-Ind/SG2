@@ -66,7 +66,6 @@ function projectName(id: string) {
 function valueLabel(field: EffectiveField | undefined, value: Filter['value'], owner?: ThisRecord): string {
   if (isQueryToken(value)) {
     const record = owner ? `this ${owner.label}` : 'this record';
-    if (value.linked) return `${record} or a record on its tabs`;
     return value.field ? `${record}'s ${owner?.fields.find((item) => item.api_name === value.field)?.label ?? value.field}` : record;
   }
   if (value == null || value === '') return 'empty';

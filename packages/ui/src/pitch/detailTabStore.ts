@@ -99,8 +99,7 @@ const THIS = { token: 'this_record' as const };
  */
 export function startQuery(owner: string, table: string): { groups: FilterGroup[]; linked: boolean } {
   if (table === 'Event') {
-    const who = owner === 'Person';
-    return { groups: [group('event', [who ? { field: 'who', op: 'is', value: THIS } : { field: 'record', op: 'in', value: { ...THIS, linked: true } }])], linked: true };
+    return { groups: [group('event', [{ field: owner === 'Person' ? 'who' : 'link', op: 'is', value: THIS }])], linked: true };
   }
   for (const def of resolveTableConfig(owner, null)?.detailTabs ?? []) {
     const query = queryFromTab(owner, def, null);

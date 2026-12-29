@@ -374,6 +374,8 @@ Flow’s integration power is not the CRUD alone—it is the **EventLogEntry str
 
 **EventLogEntry is an entity.** Every meaningful action creates a row studios can `find` / REST-search like any other type. Common fields TDs rely on: `id`, `event_type`, `attribute_name`, `meta`, `entity` (type/id/name), `user`, `created_at`, `project`, and session correlation.
 
+**How a record's history is found.** `entity` shows as **Link** in the UI. A detail page's Event Log Entries tab filters by "Link is Current Shot", so it lists only events on that Shot, not on its Tasks or Versions. When the record is deleted, `entity` goes null and its history can no longer be found by Link. Ours keeps the id and name. Sources: [History tab](https://community.shotgridsoftware.com/t/how-can-i-quickly-tell-who-changed-what-on-my-shotgun-site/8630), [Retired entity](https://community.shotgridsoftware.com/t/events-not-visible-when-entity-is-retired/3817).
+
 **Event type grammar.** Lifecycle pattern:
 
 `Shotgun_{EntityType}_{New|Change|Retirement|Revival}`
@@ -472,7 +474,7 @@ flowchart TB
 | `id` | Strictly increasing integer **per company** (cursor resume) |
 | `uuid` | Stable public id |
 | `type` | Taxonomy below |
-| `table` / `record` | Subject record (null for some auth/config events) |
+| `table` / `link` | Subject record: its table and id (`link` is null for auth events and for changes to a field or page). The id and name stay after the record is deleted |
 | `project_id` | When scoped |
 | `actor` | `{ kind: user\|api_key\|assistant, id, on_behalf_of? }` |
 | `changes` | `[{ field, old, new }]` for updates |

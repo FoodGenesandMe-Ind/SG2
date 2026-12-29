@@ -223,8 +223,6 @@ export interface TableTraits {
 export interface QueryToken {
   token: 'this_record';
   field?: string;
-  /** This record and every record its other detail tabs show, so its Events tab can follow its tasks and versions too. */
-  linked?: boolean;
 }
 
 /** What a query field shows once its filters have chosen the linked records. */
@@ -924,7 +922,8 @@ export interface PipelineEvent {
   who: string;
   kind: EventKind;
   table: string;
-  record: string;
+  /** The record it happened to. Empty for a change to a field or a page. The id stays after the record is deleted. */
+  link?: string;
   project: string | null;
   field?: string;
   old_value?: string | number | null;

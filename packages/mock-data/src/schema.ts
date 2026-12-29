@@ -155,7 +155,7 @@ const catalog: TableDef[] = [
       { api_name: 'who', label: 'Who', type: 'person', system: true },
       { api_name: 'kind', label: 'Kind', type: 'list', system: true, options: eventKindOptions, validValues: codesOf(eventKindOptions), listIcons: true },
       { api_name: 'table', label: 'Table', type: 'text', system: true },
-      { api_name: 'record', label: 'Record', type: 'text', system: true },
+      { api_name: 'link', label: 'Link', type: 'link', linkTo: [], system: true },
       { ...projectLink },
       { api_name: 'field', label: 'Field', type: 'text', system: true },
       { api_name: 'old_value', label: 'Old value', type: 'text', system: true },
@@ -452,6 +452,16 @@ export const tables: TableDef[] = catalog.map((t) => {
   };
 });
 
+/**
+ * An event's Link is the record it happened to, in any table but Event. The platform writes it. A change to a field or
+ * a page has no record, so its Link is empty.
+ */
+function linkEventsToEveryTable() {
+  const link = tables.find((table) => table.api_name === 'Event')?.fields.find((field) => field.api_name === 'link');
+  if (link) link.linkTo = tables.filter((table) => table.api_name !== 'Event').map((table) => table.api_name);
+}
+linkEventsToEveryTable();
+
 /** A table is project-based when it has the system project field. Every table is Company-owned. */
 export function tableHasProject(table: { fields: Array<{ api_name: string }> }): boolean {
   return table.fields.some((field) => field.api_name === 'project');
@@ -522,5 +532,6 @@ export function enableConnectionTable(owner: string, field: string, target: stri
     fields: [...(projectBased ? [projectLink] : []), { api_name: 'name', label: `${api_name} name`, type: 'text' }, ownerLink, targetLink],
   });
   tables.push(created);
+  linkEventsToEveryTable();
   return created;
 }

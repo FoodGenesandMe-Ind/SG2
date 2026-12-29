@@ -2498,8 +2498,12 @@ function canEditListValues(field: { type: string; api_name?: string; system?: bo
   return !(field.system && (field.api_name === 'kind' || field.api_name === 'person_type'));
 }
 
-/** Started from is written when a project is created. Its tables stay Template and Project. */
-function canChangeLinkTables(field: { type: string; api_name?: string; system?: boolean; linkTo?: string[]; linkToAll?: string[] }) {
+/**
+ * Started from is written when a project is created. Its tables stay Template and Project. An event's Link reaches every
+ * table, so none can be taken off.
+ */
+function canChangeLinkTables(field: { type: string; api_name?: string; system?: boolean; linkTo?: string[]; linkToAll?: string[] }, ownerTable?: string) {
+  if (ownerTable === 'Event') return false;
   if (!field.system || (field.type !== 'link' && field.type !== 'multi_link')) return false;
   if (field.api_name === 'started_from') return false;
   return (field.linkToAll ?? field.linkTo ?? []).length > 1;
@@ -2509,6 +2513,7 @@ const typeLabel = (type: FieldType) => TYPES.find((option) => option.value === t
 const tableList = (codes: string[]) => codes.map(tableName).join(' and ');
 /** "Shots or Assets", "Shots, Assets, or Sequences": the tables a link can point to, any one of them. */
 const tableOr = (codes: string[]) => {
+  if (codes.length >= tables.length - 1) return 'any table';
   const names = codes.map(tableName);
   return names.length <= 2 ? names.join(' or ') : `${names.slice(0, -1).join(', ')}, or ${names.at(-1)}`;
 };
@@ -3746,7 +3751,7 @@ function FieldConfig({
             : {})}
         />
       )}
-      {canChangeLinkTables(field) && (
+      {canChangeLinkTables(field, ownerTable) && (
         <LinkTables
           field={field}
           canManage={canManage}
@@ -3759,7 +3764,7 @@ function FieldConfig({
           onChange={(linkTo, linkToAll) => save({ linkTo, linkToAll })}
         />
       )}
-      {!canChangeLinkTables(field) && ownerTable && showsConnectionTables(field, ownerTable) && (
+      {!canChangeLinkTables(field, ownerTable) && ownerTable && showsConnectionTables(field, ownerTable) && (
         <FixedLinkTables ownerTable={ownerTable} field={field} canManage={canManage} />
       )}
       {field.type === 'query' && ownerTable && queryDraft && onQueryDraft && (
@@ -3810,7 +3815,7 @@ function FieldConfig({
         !canEditListValues(field) &&
         field.type !== 'query' &&
         field.api_name !== 'locked' &&
-        !canChangeLinkTables(field) &&
+        !canChangeLinkTables(field, ownerTable) &&
         !showsConnectionTables(field, ownerTable) && (
         <p className="text-sm text-fg-muted">
           {field.system ? 'This system field keeps the settings the table defines. Its name and permissions can still change.' : 'Nothing else to configure for this type of field.'}

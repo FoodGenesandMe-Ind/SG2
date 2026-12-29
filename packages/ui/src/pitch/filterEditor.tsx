@@ -78,7 +78,6 @@ function newGroupId() {
 export function tokenText(value: Filter['value'], thisLabel?: string): string | undefined {
   if (!isQueryToken(value)) return undefined;
   const who = thisLabel ? `This ${thisLabel}` : 'This record';
-  if (value.linked) return `${who} and the records on its tabs`;
   return value.field ? `${who}'s ${value.field}` : who;
 }
 
@@ -86,8 +85,6 @@ export function tokenText(value: Filter['value'], thisLabel?: string): string | 
 export interface ThisRecord {
   label: string;
   fields: EffectiveField[];
-  /** Text fields that hold a record's id, such as an Event's Record, so they can compare with this record too. */
-  idFields?: string[];
 }
 
 /**
@@ -325,7 +322,7 @@ export function FilterGroupsEditor({
                         pending={guided && filter.value === undefined}
                         flash={flashOf(`value:${key}`)}
                         onChange={(value) => {
-                          if (isQueryToken(value) && (value.field || value.linked)) setFilter(groupIndex, filterIndex, { value, op: 'in' });
+                          if (isQueryToken(value) && value.field) setFilter(groupIndex, filterIndex, { value, op: 'in' });
                           else if (isQueryToken(value)) setFilter(groupIndex, filterIndex, { value, op: field?.type === 'multi_link' ? 'in' : 'is' });
                           else setFilter(groupIndex, filterIndex, { value });
                           mark(`value:${key}`);
@@ -384,10 +381,9 @@ function FilterValue({
   const title = `Value for ${label}`;
   const multi = filter.op === 'in' || filter.op === 'not_in';
   const linkish = field?.type === 'link' || field?.type === 'person' || field?.type === 'multi_link' || field?.api_name === 'id';
-  const holdsId = !!field && !!thisRecord?.idFields?.includes(field.api_name);
-  if (thisRecord && (linkish || holdsId)) {
+  if (thisRecord && linkish) {
     const token = isQueryToken(filter.value) ? filter.value : undefined;
-    const tokenKey = pending ? '__unset' : token ? (token.linked ? 'linked' : token.field ? `field:${token.field}` : 'this') : '';
+    const tokenKey = pending ? '__unset' : token ? (token.field ? `field:${token.field}` : 'this') : '';
     const links = field?.api_name === 'id' ? thisRecord.fields.filter((item) => (item.type === 'link' || item.type === 'multi_link' || item.type === 'person') && !item.related) : [];
     return (
       <span className="flex min-w-0 flex-wrap items-center gap-1">
@@ -402,7 +398,6 @@ function FilterValue({
           onChange={(event) => {
             const next = event.target.value;
             if (next === 'this') onChange({ token: 'this_record' });
-            else if (next === 'linked') onChange({ token: 'this_record', linked: true });
             else if (next.startsWith('field:')) onChange({ token: 'this_record', field: next.slice('field:'.length) });
             else if (next === '__unset') onChange(undefined);
             else onChange(pending ? '' : defaultFilterValue(field, projectId));
@@ -411,7 +406,6 @@ function FilterValue({
           {pending && <option value="__unset">Pick what it compares with…</option>}
           <option value="">A value</option>
           <option value="this">This {thisRecord.label}</option>
-          {holdsId && <option value="linked">This {thisRecord.label} and the records on its tabs</option>}
           {links.map((item) => (
             <option key={item.api_name} value={`field:${item.api_name}`}>
               This {thisRecord.label}&apos;s {item.label}

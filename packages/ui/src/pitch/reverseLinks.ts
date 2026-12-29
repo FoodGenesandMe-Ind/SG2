@@ -127,6 +127,8 @@ function deriveReverseFields(table: string, projectId: string | null, extra: Rec
     for (const field of fields) {
       if (!pointsAtRecords(field) || SHARED.has(field.api_name)) continue;
       if (!targetsOf(field).includes(table)) continue;
+      // An event's Link points at every table, so its reverse would add an Events field to all of them.
+      if (owner.api_name === 'Event' && field.api_name === 'link') continue;
       // A connection table's own two links would repeat the link that made it. The API still offers them.
       if (owner.connection && (field.api_name === owner.connection.ownerLink || field.api_name === owner.connection.targetLink)) continue;
       if (own.some((item) => item.reverseOf === `${owner.api_name}.${field.api_name}`)) continue;

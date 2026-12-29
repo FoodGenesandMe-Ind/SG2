@@ -316,6 +316,7 @@ Guarantees:
 
 - **Written in the same database transaction as the change.** If the change happened, the event exists. If the event exists, the change happened.
 - **Strictly increasing event IDs per company,** so consumers can resume from the last ID they processed.
+- **Link names the record.** Each event's Link points at the record it happened to, in any table, and keeps its id and name after that record is deleted. A change to a field or page has no Link.
 - **Immutable system fields.** The platform writes events. Nobody can create or delete an event. System Event fields stay read-only to everyone, including admins. A Company admin can add custom fields on Events, and only those custom fields can be updated.
 
 How clients consume it:
@@ -770,3 +771,4 @@ Record decisions here as they are made: date, decision, reasoning, and who decid
 | 2026-12-20 | Every input is validated in the client and again on the server. The server is the authority. | A bad value must be refused even when the request skips the UI. | Nephi |
 | 2026-12-23 | System fields `created_at` and `updated_at` are `TIMESTAMPTZ`. When Postgres is used, each defaults to `DEFAULT now()`. | A created or updated time needs a time zone, and the database can stamp it. | Nephi |
 | 2026-12-24 | Line in the sand, open for debate: public record ids are UUIDs, stored as Postgres `uuid`, preferably UUIDv7. The event cursor id is an integer, so a consumer can resume. Event `uuid`, session, correlation, and webhook delivery ids are UUIDs. `api_name` and `ListValue.code` stay readable names. Flow integer ids stay in a migration map only. A UUID is not a permission. The other coherent alternative is Flow-style integer public ids. | A UUID is hard to guess and can stay stable when an import would otherwise renumber records. An integer cursor lets a consumer resume the event stream. Readable catalog names and short list codes stay cheap to store. Permissions still decide access. | Open for debate |
+| 2026-12-29 | Event Link is a system link to a record in any table. A detail page's Events tab lists events whose Link is the open record; events on its Tasks, Versions, or Notes are added with ordinary conditions. | Same model as Flow, and the query can be read and edited | Nephi |
