@@ -173,12 +173,12 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
     },
     gantt: {
       zoom: 19,
-      render: (zoom, grouping, onColumnContextMenu) => (
+      render: (zoom, grouping, onColumnContextMenu, rows) => (
         <TasksGantt
           direction={ctx.direction}
           statusDisplay={ctx.statusDisplay}
           zoom={zoom}
-          taskList={list}
+          taskList={rows}
           levels={grouping}
           onColumnContextMenu={
             onColumnContextMenu
@@ -380,12 +380,12 @@ export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
       separate: true,
       zoom: 30,
       taskFields: taskGroupFields('Asset', PROJECT_ID),
-      render: (zoom, grouping, onColumnContextMenu) => (
+      render: (zoom, grouping, onColumnContextMenu, rows) => (
         <TasksGantt
           direction={ctx.direction}
           statusDisplay={ctx.statusDisplay}
           zoom={zoom}
-          taskList={allTasks.filter((task) => task.link_table === 'Asset' && list.some((asset) => asset.id === task.link))}
+          taskList={allTasks.filter((task) => task.link_table === 'Asset' && rows.some((asset) => asset.id === task.link))}
           levels={grouping}
           onColumnContextMenu={
             onColumnContextMenu

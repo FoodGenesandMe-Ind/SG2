@@ -123,16 +123,26 @@ export function CardColumnsPicker({
 export const clampColumns = (n: number) => Math.min(CARD_COLUMNS.max, Math.max(CARD_COLUMNS.min, n));
 export const clampKanbanColumns = (n: number) => Math.min(KANBAN_COLUMNS.max, Math.max(KANBAN_COLUMNS.min, n));
 
-export function SearchField({ label }: { label: string }) {
+/** A page's own search. It narrows what the page shows as the person types and is not saved with the page. */
+export function SearchField({ label, title, value, onChange }: { label: string; title: string; value: string; onChange: (value: string) => void }) {
   return (
     <label
       className="flex w-56 min-w-0 max-w-full items-center gap-2 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg-subtle focus-within:border-accent"
       style={rowHeight}
+      title={title}
     >
       <Icon name="search" className="shrink-0" />
       <input
         aria-label={label}
         placeholder={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !value) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onChange('');
+        }}
         className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-fg-subtle"
       />
     </label>

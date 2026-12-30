@@ -84,6 +84,7 @@ import { NewRecordContext, type NewRecordSignal } from './recordPages';
 import { getProjectRoles, setProjectRoles, useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { noteSubject } from './notes';
+import { PAGE_SEARCH_TITLE, searchRecords } from './pageSearch';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
 import {
   applyLegacyReplacement,
@@ -208,6 +209,8 @@ function PageHeader({
   pageMenu,
   summary,
   searchLabel,
+  search,
+  onSearch,
   addLabel,
   onAdd,
   addDisabledReason,
@@ -229,6 +232,8 @@ function PageHeader({
   /** Changes when the record count changes after a notice, to flash it green. */
   summaryFlash?: number;
   searchLabel: string;
+  search: string;
+  onSearch: (value: string) => void;
   addLabel: string;
   onAdd?: () => void;
   addDisabledReason?: string;
@@ -267,7 +272,7 @@ function PageHeader({
       </nav>
       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         <span className="flex items-center">{controls}</span>
-        <SearchField label={searchLabel} />
+        <SearchField label={searchLabel} title={PAGE_SEARCH_TITLE} value={search} onChange={onSearch} />
         {onFilters && (
           <button
             type="button"
@@ -415,6 +420,7 @@ export function Specimen({
   const [fieldPatchesBy, setFieldPatchesBy] = useState<PerTable<Record<string, Partial<EffectiveField>>>>({});
   const [projectFormatsBy, setProjectFormatsBy] = useState<PerTable<ConditionalFormat[]>>({});
   const [quickFilterOpen, setQuickFilterOpen] = useState(false);
+  const [pageSearch, setPageSearch] = useState('');
   const [quickFilter, setQuickFilter] = useState<QuickFilterState>(() => emptyQuickFilter());
   const [fieldsOpen, setFieldsOpen] = useState(initialFieldsOpen);
   const [fieldsStart, setFieldsStart] = useState<string | undefined>(undefined);
@@ -760,9 +766,14 @@ export function Specimen({
     () => applyQuickFilter(queried, quickFilterSections, quickFilter, sortFields),
     [queried, quickFilterSections, quickFilter, sortFields],
   );
+  /** The search box narrows what the Filters panel leaves. */
+  const found = searchRecords(afterQuickFilter, pageSearch, kind.nameField, draft.columns ?? dataPage.query.columns ?? [], sortFields, (code, id) => {
+    const linked = liveRecordsOf(code).find((record) => record.id === id);
+    return !!linked && canReadRecord(projectRoles, viewerId, code, linked, [...(resolveTableConfig(code, projectId)?.fields ?? []), ...(extraByTable[code] ?? [])]);
+  });
   const pageBase: TablePageModel = {
     ...patchedPage,
-    allRecords: afterQuickFilter,
+    allRecords: found,
     fields: patchedFields,
     fieldByCode: (code: string) => {
       const field =
@@ -773,6 +784,7 @@ export function Specimen({
   };
   const model = withGrouping(withSort(pageBase, pageSort, sortFields), draft.grouping);
   const filtersAreActive = quickFilterActive(quickFilter);
+  const narrowed = filtersAreActive || !!pageSearch.trim();
   const page: 'table' | 'dashboard' | 'wiki' = current ? 'table' : wikiPage(pageId) ? 'wiki' : 'dashboard';
   const statusDisplay = draft.statusDisplay;
   const setStatusDisplay = (value: StatusDisplay) => update(() => ({ statusDisplay: value }));
@@ -911,7 +923,8 @@ export function Specimen({
   const moveHiddenStatuses = (field: DraftField) => {
     const replacements = field.statusReplacements;
     if (!replacements) return;
-    const moves = model.allRecords
+    // Every record the page's query finds, including those the search box or Filters leave out right now.
+    const moves = queried
       .map((record) => {
         const from = String(record[field.api_name] ?? '');
         return replacements[from] ? { id: record.id, to: resolveReplacement(from, replacements) } : null;
@@ -1157,6 +1170,7 @@ export function Specimen({
     const go = () => {
       setPageId(id);
       setQuickFilter(emptyQuickFilter());
+      setPageSearch('');
       closeDetail();
     };
     go();
@@ -1503,8 +1517,8 @@ export function Specimen({
     // While the notice about a new record is open, the count still reads as before; it changes, with a flash, on OK.
     const held = offPageNotice && createdRecord ? (createdRecord.ids?.length ?? 1) : 0;
     const shown = model.allRecords.length - (model.allRecords.some((record) => record.id === createdRecord?.id) ? held : 0);
-    const counted = filtersAreActive ? `${shown} of ${countLabel(kind, queried.length - held)}` : countLabel(kind, shown);
-    const grouped = currentGrouping.length ? `${counted}, grouped by ${groupingLabel(currentGrouping, fieldLabel)}` : `${counted}${filtersAreActive ? '' : ', not grouped'}`;
+    const counted = narrowed ? `${shown} of ${countLabel(kind, queried.length - held)}` : countLabel(kind, shown);
+    const grouped = currentGrouping.length ? `${counted}, grouped by ${groupingLabel(currentGrouping, fieldLabel)}` : `${counted}${narrowed ? '' : ', not grouped'}`;
     const excluded =
       restrictedCount > 0
         ? ` Excludes ${restrictedCount} restricted ${restrictedCount === 1 ? kind.noun : kind.label}.`
@@ -1520,6 +1534,8 @@ export function Specimen({
           summary={excluded ? `${grouped}.${excluded}` : grouped}
           summaryFlash={countFlash}
           searchLabel={`Search ${labelInText(kind.label)}`}
+          search={pageSearch}
+          onSearch={setPageSearch}
           addLabel={Noun}
           onAdd={table === 'Project' ? () => setCreateProjectOpen(true) : () => setCreateRecordOpen(true)}
           addDisabledReason={addDisabledReason}
@@ -1823,7 +1839,7 @@ export function Specimen({
               state={quickFilter}
               onChange={setQuickFilter}
               pillStyle={direction.pillStyle}
-              matchedCount={afterQuickFilter.length}
+              matchedCount={found.length}
             />
           )}
         </main>
@@ -2039,7 +2055,7 @@ export function Specimen({
       )}
       {recordConfirm?.kind === 'paste' && copiedRecords && (
         <PasteRecordsDialog
-          preview={planPaste(copiedRecords.records, model.allRecords, model, viewerId, manageFields).preview}
+          preview={planPaste(copiedRecords.records, queried, model, viewerId, manageFields).preview}
           noun={kind.noun}
           uniqueLabels={manageFields.filter((f) => f.unique).map((f) => f.label)}
           onClose={() => setRecordConfirm(null)}
@@ -2048,8 +2064,8 @@ export function Specimen({
               setRecordConfirm(null);
               return;
             }
-            const pasted = planPaste(copiedRecords.records, model.allRecords, model, viewerId, manageFields).shots;
-            const issues = legacyPasteIssues(pasted, manageFields, model.allRecords, basePage.projectId ?? null);
+            const pasted = planPaste(copiedRecords.records, queried, model, viewerId, manageFields).shots;
+            const issues = legacyPasteIssues(pasted, manageFields, queried, basePage.projectId ?? null);
             setRecordConfirm(null);
             if (issues.length) setLegacyPaste({ shots: pasted, issues, index: 0 });
             else showAdded(pasted);
@@ -2064,7 +2080,7 @@ export function Specimen({
           onPick={(value) => {
             const issue = legacyPaste.issues[legacyPaste.index]!;
             const shots = applyLegacyReplacement(legacyPaste.shots, issue, value);
-            const issues = legacyPasteIssues(shots, manageFields, model.allRecords, basePage.projectId ?? null);
+            const issues = legacyPasteIssues(shots, manageFields, queried, basePage.projectId ?? null);
             if (issues.length) setLegacyPaste({ shots, issues, index: 0 });
             else {
               showAdded(shots);
@@ -2084,7 +2100,7 @@ export function Specimen({
           taskHasData={(code) => fieldHasValue(allTasks, code)}
           linkCount={(code, linked) => linksTo(patchedPage.allRecords, code, linked)}
           taskLinkCount={(code, linked) => linksTo(allTasks, code, linked)}
-          usage={(code, value) => valueCount(model.allRecords, code, value)}
+          usage={(code, value) => valueCount(queried, code, value)}
           taskUsage={(code, value) => valueCount(allTasks, code, value)}
           fieldPlaces={(code) => {
             const places: string[] = [];

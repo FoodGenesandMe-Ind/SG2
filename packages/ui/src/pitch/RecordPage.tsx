@@ -15,8 +15,9 @@ import { Icon } from './Icon';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
 import { ChoicePill } from './StatusPill';
 import type { ChoiceFieldDef } from './projectFields';
+import { PAGE_SEARCH_TITLE, searchRecords } from './pageSearch';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
-import { tableLabel } from './records';
+import { tableLabel, type AnyRecord } from './records';
 import { tableKind } from './tableKind';
 import { VIEW_LABEL } from './tablePage';
 import { toggleWrap } from './wrap';
@@ -150,7 +151,9 @@ export interface RecordSpec<T> {
         render: (
           zoom: number,
           grouping: GroupLevel[],
-          onColumnContextMenu?: (event: MouseEvent, column: { key: string; label: string }) => void,
+          onColumnContextMenu: ((event: MouseEvent, column: { key: string; label: string }) => void) | undefined,
+          /** The records showing now, which a search may have narrowed. */
+          rows: T[],
         ) => ReactNode;
         zoom?: number;
         separate?: boolean;
@@ -693,7 +696,7 @@ export function RecordThumbs<T>({ spec, size, grouping = [] }: { spec: RecordSpe
  * A page: the same toolbar and views whether it fills the screen or sits inside a detail-page tab.
  */
 export function RecordPage<T>({
-  spec,
+  spec: whole,
   direction,
   grouping: groupingProp,
   onGrouping,
@@ -711,6 +714,22 @@ export function RecordPage<T>({
   onTaskGrouping?: (levels: GroupLevel[]) => void;
   groupNote?: string;
 }) {
+  const linkRead = useContext(LinkReadContext);
+  const [search, setSearch] = useState('');
+  const [recordColumns, setRecordColumns] = useState<string[] | undefined>(undefined);
+  const searched = (): RecordSpec<T> => {
+    if (!search.trim()) return whole;
+    const all = schemaFieldsFor(whole.table);
+    const codes = whole.columns
+      .filter((column) => !recordColumns || recordColumns.includes(column.key))
+      .map((column) => fieldCodeForColumn(whole.table, column.key, column.label, all));
+    const nameField = (whole.table && tableKind(whole.table, projectIdFor(whole.table))?.nameField) || 'name';
+    // A record the viewer cannot read shows as restricted, so a search must not reveal what is in it.
+    const readable = whole.rows.filter((row) => !whole.table || !linkRead || linkRead(whole.table, whole.rowId(row)));
+    const ids = new Set(searchRecords(readable as unknown as AnyRecord[], search, nameField, codes, all, linkRead).map((row) => row.id));
+    return { ...whole, rows: readable.filter((row) => ids.has(whole.rowId(row))), emptyMessage: 'Nothing matches.' };
+  };
+  const spec = searched();
   const [view, setView] = useState<TableView>(spec.defaultView);
   const [columns, setColumns] = useState(spec.card.columns ?? 3);
   const [thumbSize, setThumbSize] = useState(192);
@@ -732,7 +751,6 @@ export function RecordPage<T>({
   const [fieldsStart, setFieldsStart] = useState<string | undefined>(undefined);
   const [fieldsSection, setFieldsSection] = useState<'fields' | 'data'>('fields');
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; key: string; label: string } | null>(null);
-  const [recordColumns, setRecordColumns] = useState<string[] | undefined>(undefined);
   const shownColumns = recordColumns ?? spec.columns.map((column) => column.key);
   const configureFields = schemaFieldsFor(spec.table);
   const listFields =
@@ -803,8 +821,11 @@ export function RecordPage<T>({
   else if (view === 'kanban')
     body = <RecordKanban spec={spec} field={kanbanField} visibleColumns={kanbanColumns} direction={direction} grouping={grouping} />;
   else if (spec.gantt && 'render' in spec.gantt) {
-    body = spec.gantt.render(zoom, ganttSeparate ? taskGrouping : grouping, (event, column) =>
-      setHeaderMenu({ x: event.clientX, y: event.clientY, key: column.key, label: column.label }),
+    body = spec.gantt.render(
+      zoom,
+      ganttSeparate ? taskGrouping : grouping,
+      (event, column) => setHeaderMenu({ x: event.clientX, y: event.clientY, key: column.key, label: column.label }),
+      spec.rows,
     );
   } else if (spec.gantt) {
     body = (
@@ -822,10 +843,11 @@ export function RecordPage<T>({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2">
         <span className="text-sm text-fg-subtle">
-          {spec.rows.length} {spec.rows.length === 1 ? spec.noun : spec.plural}
+          {search.trim() ? `${spec.rows.length} of ` : ''}
+          {whole.rows.length} {whole.rows.length === 1 ? spec.noun : spec.plural}
         </span>
         <span className="ml-auto flex items-center">{controls}</span>
-        <SearchField label={`Search ${spec.plural}`} />
+        <SearchField label={`Search ${spec.plural}`} title={PAGE_SEARCH_TITLE} value={search} onChange={setSearch} />
         <button
           className="flex size-7 items-center justify-center rounded-md border border-line-strong text-fg-muted enabled:hover:bg-row-hover enabled:hover:text-fg disabled:cursor-default disabled:opacity-40"
           style={rowHeight}
@@ -874,7 +896,7 @@ export function RecordPage<T>({
           canEditProject={permissionsFor('p01').manages_schema}
           projectId={projectIdFor(spec.table)}
           pageProjectId={projectIdFor(spec.table)}
-          records={spec.rows as Array<Record<string, unknown>>}
+          records={whole.rows as Array<Record<string, unknown>>}
           onSave={(shown, _fields, views) => {
             if (views) setViewFields(views);
             const next = shown

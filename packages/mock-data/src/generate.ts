@@ -253,7 +253,8 @@ function buildLinked(record: LinkedRecord, seeds: TaskSeed[]): string[] {
       const code = `${record.code}_${seed.code}_v${String(n).padStart(3, '0')}`;
       const submittedOffset = dueOffset - (versionCount - n) * 2 - 3;
       const version: Version = {
-        id: `v-${code.toLowerCase()}`,
+        // Two assets can share a code (Pip in the film and in the teaser), so a taken id also names the asset.
+        id: versions.some((item) => item.id === `v-${code.toLowerCase()}`) ? `v-${code.toLowerCase()}-${record.id}` : `v-${code.toLowerCase()}`,
         project: ANIMATION_PROJECT_ID,
         name: code,
         task: task.id,

@@ -16,13 +16,14 @@ import { nextSort } from './columns';
 import { connectionRecordFor, connectionsThrough, isPairField } from './connections';
 import { clearTabDraft, draftLayoutOf, saveTab, savedLayoutOf, setTabDraft, type DetailTab, type TabLayout, type TabScope } from './detailTabStore';
 import type { Direction } from './directions';
-import { EditBlockContext } from './editRules';
+import { EditBlockContext, LinkReadContext } from './editRules';
 import { isQueryToken, recordMatchesFilterGroups } from './filterMatch';
 import { GanttZoomSlider, type GanttLayout } from './Gantt';
 import { groupingLabel, taskGroupFields } from './grouping';
 import { ManageFieldsDialog, type ViewFields } from './ManageFieldsDialog';
 import { PageMenu } from './PageMenu';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
+import { PAGE_SEARCH_TITLE, searchRecords } from './pageSearch';
 import { completeLayout, layoutChanges, pageWithLayout } from './pageLayout';
 import { ThemedPortal } from './Popover';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
@@ -143,6 +144,8 @@ export function TabPage({
   const host = useTabHost();
   const nav = useRecordNav();
   const outerQuery = useContext(QuerySourceContext);
+  const linkRead = useContext(LinkReadContext);
+  const [search, setSearch] = useState('');
   const [configure, setConfigure] = useState<{ field?: string; section: 'fields' | 'formats' | 'data' | 'summary' } | null>(null);
   const [columnMenu, setColumnMenu] = useState<{ x: number; y: number; field: string; label: string } | null>(null);
 
@@ -183,6 +186,8 @@ export function TabPage({
   const related = [...codes].map((code) => relatedField(code, ownFields, projectId)).filter((field): field is EffectiveField => !!field);
   const fields = [...ownFields, ...connection.fields, ...related];
   const records = rows.map((row) => withRelatedValues({ ...row, ...connection.valuesFor(row) }, related));
+  /** The rows the search box leaves. The tab's own count stays the whole tab's. */
+  const found = searchRecords(records, search, kind.nameField, draft.columns, fields, linkRead);
   const fieldByCode = (code: string) => {
     const field = fields.find((item) => item.api_name === code);
     return field?.hidden ? undefined : field;
@@ -197,7 +202,7 @@ export function TabPage({
     settings: page.columnSettings ?? {},
     grouping: [],
     groups: [],
-    allRecords: records,
+    allRecords: found,
   };
 
   const view: TableView = kind.views.includes(draft.view) ? draft.view : 'table';
@@ -226,8 +231,8 @@ export function TabPage({
   };
 
   const taskFields = kind.gantt ? host.fieldsOf('Task', projectId).map((field) => (field.reverseOf ? field : { ...field, hidden: false })) : [];
-  const rowIds = new Set(records.map((row) => row.id));
-  const ganttTasks = (kind.gantt === 'records' ? records : kind.gantt === 'tasks' ? host.recordsOf('Task').filter((task) => rowIds.has(String(task.link))) : []) as unknown as Task[];
+  const rowIds = new Set(found.map((row) => row.id));
+  const ganttTasks = (kind.gantt === 'records' ? found : kind.gantt === 'tasks' ? host.recordsOf('Task').filter((task) => rowIds.has(String(task.link))) : []) as unknown as Task[];
 
   const labelOf = (code: string) => fields.find((field) => field.api_name === code)?.label ?? taskFields.find((field) => field.api_name === code)?.label ?? code;
   const enabled = draft.enabledViews ? kind.views.filter((item) => draft.enabledViews!.includes(item)) : kind.views;
@@ -283,7 +288,7 @@ export function TabPage({
     ) : null;
 
   const levels = view === 'gantt' ? draft.taskGrouping : groupingFor(shotView ?? 'table');
-  const count = countLabel(kind, records.length);
+  const count = search.trim() ? `${found.length} of ${countLabel(kind, records.length)}` : countLabel(kind, records.length);
   const Noun = `${kind.noun.charAt(0).toUpperCase()}${kind.noun.slice(1)}`;
   const querySource: QuerySource | null = outerQuery && {
     ...outerQuery,
@@ -388,7 +393,7 @@ export function TabPage({
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2">
               <span className="text-sm text-fg-subtle">{levels.length ? `${count}, grouped by ${groupingLabel(levels, labelOf)}` : count}</span>
               <span className="ml-auto flex items-center">{controls}</span>
-              <SearchField label={`Search ${kind.label.toLowerCase()}`} />
+              <SearchField label={`Search ${kind.label.toLowerCase()}`} title={PAGE_SEARCH_TITLE} value={search} onChange={setSearch} />
               <ViewSwitcher views={enabled} view={view} onView={(next) => update({ view: next })} />
               <AddButton label={Noun} disabledReason={writeLock(table, 'create') ?? `Records cannot be added from a tab yet. Add the ${kind.noun} on a ${kind.label} page.`} />
               <PageMenu
@@ -586,7 +591,7 @@ export function TabPage({
                 pageProjectId={projectId}
                 takenPageNames={takenTabNames}
                 takenTableNames={tables.filter((item) => item.api_name !== table).map((item) => tableLabel(item.api_name))}
-                viewPreview={{ direction, model: base, kanbanField: draft.kanbanField, kanbanOrder: draft.kanbanOrder, taskList: ganttTasks, zoom: draft.zoom }}
+                viewPreview={{ direction, model: { ...base, allRecords: records }, kanbanField: draft.kanbanField, kanbanOrder: draft.kanbanOrder, taskList: ganttTasks, zoom: draft.zoom }}
                 onSave={saveConfigure}
                 onSaveTaskFields={(next, describe) => host.undoableSave(tableLabel('Task'), () => host.saveFields('Task', next), describe)}
                 onRolesChange={host.onRolesChange}
