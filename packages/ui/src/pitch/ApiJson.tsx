@@ -11,6 +11,7 @@ export function ApiJson({
   toggleLabel,
   hideTitle,
   showTitle,
+  note,
   className = '',
 }: {
   value: unknown;
@@ -20,6 +21,8 @@ export function ApiJson({
   toggleLabel: string;
   hideTitle: string;
   showTitle: string;
+  /** One line above the JSON, when it needs explaining. */
+  note?: string;
   /** Extra classes on the outer wrapper (e.g. border-t, shrink-0, padding). */
   className?: string;
 }) {
@@ -57,6 +60,7 @@ export function ApiJson({
         <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
         {toggleLabel}
       </button>
+      {open && note && <p className="mt-2 text-sm text-fg-muted">{note}</p>}
       {open && (
         <div className="relative mt-2">
           <button

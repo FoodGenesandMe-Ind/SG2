@@ -270,7 +270,7 @@ Drawn from architecture and fundamentals; restated as API law:
 3. **Schema, pages, formulas, conditional formatting, and query fields are data** — readable and writable under permission.
 4. **Events are transactional with the change** — if it happened, the event exists; strictly increasing IDs per company; immutable system fields. The Event table is a system table. Nobody can create or delete an event. System Event fields stay read-only to everyone, including admins. A Company admin can add custom Event fields, and only those custom fields can be updated.
 5. **Query fields and calculated fields evaluate on the server** and are returnable/exportable (fundamentals §29) — clients must not re-implement the query. `schema.fields.evaluate` takes the parent ids on the page and returns every query field's values in one grouped query. A query per row is the Flow performance bug. Evaluation uses the same permission filters as reading records.
-6. **Tokens** (`current_person`, `today`, `assigned_to`, …) work in filters, permissions, and formulas the same way in API and UI.
+6. **Tokens** (`current_person`, `today`, `assigned_to`, …) work in filters, permissions, and formulas the same way in API and UI. `this_record` is the exception: it lives in saved queries (a detail-page tab, a query field), where the app knows which record is meant. A script sends the record's ID. A request that sends `this_record` without saying which record is refused with an error that says so.
 7. **UUIDs strategically** for public IDs where renumbering/merge would hurt; integer cursors fine for event streaming.
 8. **Versioned REST + OpenAPI**; Python SDK is the TD-facing primary; TypeScript client generated for the web app.
 9. **Cloud and on-prem same codebase** — no API that only works in Autodesk’s cloud.
@@ -590,6 +590,26 @@ Compatibility shim (Later): optional `shotgun_api3`-like adapter for migration t
 ### 10.4 Query shape (shared with UI)
 
 Align with architecture / design registry: one structured `PageQuery` (table, filters, fields, sort, group, summaries, include). The Configure Data builder, saved pages, dashboards, Python `find`, and REST search all serialize the same object. That is the structural one-up over Flow’s split between UI page JSON and API3 filters.
+
+#### Query format (decided 2026-12-30)
+
+What Query (API) shows in Configure > Database is a query a script can send as it is.
+
+1. **Only what the API reads.** No ids of ours for filter groups, no empty groups. One group that matches all is a plain `filters` list. `filterGroups`, each with its `match`, appears for an `any` group or for several groups; `groupMatch` appears only when there are several.
+2. **Real IDs.** Where the saved query says `this_record`, the API query has the open record's ID. "ID is any of This Shot's Assets" becomes the Asset field that lists its Shots (`shot_assets_reverse`) with the Shot's ID, so the answer follows the links.
+3. **A link that can point at several tables names the table with the ID**, as Flow does: `{ "table": "Shot", "id": "…" }`. A link to one table takes the ID alone. Table and ID stay in one value because a separate table filter would return every Shot's records in a group that matches any.
+4. **`is_type` asks for any record in one table**: `{ "field": "link", "op": "is_type", "value": "Shot" }`. It is for links that can point at several tables, and is "is a record in" in the filter builder.
+5. **An ID is not a name.** To query by name, go through the link, which also names the table, and add the project, because names can repeat across projects: `link.Shot.name` is `010_0010`.
+6. A filter that ties a page to one project always applies, whatever `groupMatch` says.
+
+```json
+{
+  "table": "Event",
+  "filters": [
+    { "field": "link", "op": "is", "value": { "table": "Shot", "id": "sh010_10" } }
+  ]
+}
+```
 
 ---
 

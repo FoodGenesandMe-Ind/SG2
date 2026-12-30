@@ -8,11 +8,12 @@ import {
   type FilterMatch,
   type FilterOp,
 } from '@sgp/mock-data';
+import { linksSeveralTables } from './apiQuery';
 import { isQueryToken } from './filterMatch';
 import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
 import { relatedField } from './relatedFields';
-import { recordsOf } from './records';
+import { recordsOf, tableLabel, type AnyRecord } from './records';
 import { recycledProjectIds } from './recycleStore';
 import { useState, type ReactNode } from 'react';
 
@@ -39,15 +40,21 @@ function FlashBox({ n, className, children }: { n: number; className?: string; c
   );
 }
 
-const OPS: Array<{ value: FilterOp; label: string }> = [
+export const OPS: Array<{ value: FilterOp; label: string }> = [
   { value: 'is', label: 'is' },
   { value: 'is_not', label: 'is not' },
   { value: 'in', label: 'is any of' },
   { value: 'not_in', label: 'is none of' },
+  { value: 'is_type', label: 'is a record in' },
   { value: 'is_null', label: 'is empty' },
   { value: 'lt', label: 'is less than' },
   { value: 'gt', label: 'is greater than' },
 ];
+
+/** The tables a link can point at, by label. */
+function tablesOf(field: EffectiveField | undefined): string[] {
+  return [...(field?.linkTo ?? [])].sort((a, b) => tableLabel(a).localeCompare(tableLabel(b)));
+}
 
 export function filterOpLabel(op: FilterOp) {
   return OPS.find((item) => item.value === op)?.label ?? op;
@@ -85,6 +92,8 @@ export function tokenText(value: Filter['value'], thisLabel?: string): string | 
 export interface ThisRecord {
   label: string;
   fields: EffectiveField[];
+  /** The record that is open, on a detail page. A query field is read for many records, so it has none. */
+  open?: { table: string; name: string; record: AnyRecord };
 }
 
 /**
@@ -292,8 +301,10 @@ export function FilterGroupsEditor({
                             value:
                               op === 'is_null'
                                 ? undefined
+                                : op === 'is_type'
+                                  ? tablesOf(field)[0]
                                 : keepValue
-                                  ? (filter.value ?? defaultFilterValue(field, projectId))
+                                  ? ((filter.op === 'is_type' ? undefined : filter.value) ?? defaultFilterValue(field, projectId))
                                   : undefined,
                           });
                         }}
@@ -303,7 +314,7 @@ export function FilterGroupsEditor({
                             Pick how it compares…
                           </option>
                         )}
-                        {OPS.map((item) => (
+                        {OPS.filter((item) => item.value !== 'is_type' || linksSeveralTables(field)).map((item) => (
                           <option key={item.value} value={item.value}>
                             {item.label}
                           </option>
@@ -379,6 +390,27 @@ function FilterValue({
   onChange: (value: Filter['value']) => void;
 }) {
   const title = `Value for ${label}`;
+  if (filter.op === 'is_type') {
+    return (
+      <FlashBox n={flash} className="inline-flex w-[12rem]">
+        <select
+          className={`${filterControl} w-[12rem]`}
+          style={height}
+          value={typeof filter.value === 'string' ? filter.value : ''}
+          disabled={locked}
+          aria-label={`${label} table`}
+          title={`Matches when ${field?.label ?? 'the link'} points at any record in this table.`}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {tablesOf(field).map((code) => (
+            <option key={code} value={code}>
+              {tableLabel(code)}
+            </option>
+          ))}
+        </select>
+      </FlashBox>
+    );
+  }
   const multi = filter.op === 'in' || filter.op === 'not_in';
   const linkish = field?.type === 'link' || field?.type === 'person' || field?.type === 'multi_link' || field?.api_name === 'id';
   if (thisRecord && linkish) {

@@ -1,7 +1,7 @@
 import type { EffectiveField, Filter, FilterGroup, FilterMatch, QueryToken } from '@sgp/mock-data';
 import { readHop, relatedField } from './relatedFields';
 import { idsOfValue, type AnyRecord } from './records';
-import { reverseFieldByCode, reverseIdsOf } from './reverseLinks';
+import { reverseFieldByCode, reverseIdsOf, tableHolds } from './reverseLinks';
 
 export function isQueryToken(value: unknown): value is QueryToken {
   return !!value && typeof value === 'object' && !Array.isArray(value) && (value as QueryToken).token === 'this_record';
@@ -46,6 +46,7 @@ export function recordMatchesFilter(record: AnyRecord, filter: Filter, ctx?: Mat
     if (filter.op === 'is_not' || filter.op === 'not_in') return have.every((id) => !ids.has(id));
     return false;
   }
+  if (filter.op === 'is_type') return typeof value === 'string' && !!value && idsOfValue(raw).some((id) => tableHolds(value, id));
   if (filter.op === 'is_null') {
     if (Array.isArray(raw)) return raw.length === 0;
     return raw == null || raw === '';

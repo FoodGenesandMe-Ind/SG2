@@ -202,5 +202,6 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2026-12-26        | Every detail-page tab is made by a person (first in a template), never automatically. A tab lists what its query in Tab > Configure > Database says. Deleting a tab, page, or folder never deletes records. | Nephi |
 | 2026-12-26        | Menu wording: **Create new tab**, **Create new page**, **Create new folder**, **Move to**, **Delete tab** / **Delete page** / **Delete folder**. Folders can hold folders. System pages and folders cannot be deleted. | Nephi |
 | 2026-12-29        | Event field `record` (text) becomes **Link** (`link`), a read-only system link to a record in any table. A detail page's Events tab starts with "Link is This Shot" (This Asset, and so on), and a person's with "Who is This Person". This replaces the 2026-12-17 name `record` and the "This Shot and the records on its tabs" value. | Nephi |
+| 2026-12-30        | Query (API) shows a query that can be sent as it is: real record IDs, no ids of ours for groups. A link that can point at several tables takes `{ table, id }`. `is_type` ("is a record in") matches any record in one table. `this_record` stays in saved queries only. See api_plan.md §10.4. | Nephi |
 
 When a new naming decision is made, add it here.

@@ -10,26 +10,16 @@ import {
   type Filter,
   type FilterGroup,
   type FilterMatch,
-  type FilterOp,
 } from '@sgp/mock-data';
 import { ApiJson } from './ApiJson';
-import { FilterGroupsEditor, type ThisRecord } from './filterEditor';
+import { listsLinkedNow, toApiQuery } from './apiQuery';
+import { FilterGroupsEditor, OPS, type ThisRecord } from './filterEditor';
 import { isQueryToken } from './filterMatch';
 import { Icon } from './Icon';
 import { relatedField } from './relatedFields';
 
 const height = { height: 'var(--sgp-row-compact)' };
 const control = 'min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent disabled:cursor-default disabled:opacity-60';
-
-const OPS: Array<{ value: FilterOp; label: string }> = [
-  { value: 'is', label: 'is' },
-  { value: 'is_not', label: 'is not' },
-  { value: 'in', label: 'is any of' },
-  { value: 'not_in', label: 'is none of' },
-  { value: 'is_null', label: 'is empty' },
-  { value: 'lt', label: 'is less than' },
-  { value: 'gt', label: 'is greater than' },
-];
 
 const LOCK_MESSAGE =
   'This page is saved inside a project, so its project filter cannot change here. Save the page into another project, or as a company-level or multi-project page, first.';
@@ -84,6 +74,7 @@ function describeFilter(table: string, filter: Filter, projectId: string | null,
   const label = field?.label ?? filter.field;
   const op = OPS.find((item) => item.value === filter.op)?.label ?? filter.op;
   if (filter.op === 'is_null') return `${label} ${op}`;
+  if (filter.op === 'is_type') return `${label} ${op} ${tableLabel(String(filter.value ?? ''))}`;
   return `${label} ${op} ${valueLabel(field, filter.value, owner)}`;
 }
 
@@ -195,7 +186,9 @@ export function QueryBuilder({
   const match = groupMatch === 'any' ? 'any' : 'all';
   const projectId = projectIdFrom(stored);
   const fields = filterFields(table, projectId).filter((field) => !(projectLocked && field.api_name === 'project'));
-  const apiQuery = { table, groupMatch: match, filterGroups: assembleGroups(scope, userGroups) };
+  const allGroups = assembleGroups(scope, userGroups);
+  const apiQuery = toApiQuery({ table, groupMatch: match, groups: allGroups, fieldOf: (code) => fieldOf(table, code, projectId), thisRecord });
+  const open = flattenFilters({ filterGroups: allGroups }).some((filter) => isQueryToken(filter.value)) ? thisRecord?.open : undefined;
 
   const emit = (next: { table?: string; groupMatch?: FilterMatch; userGroups?: FilterGroup[]; scope?: Filter | null }) => {
     const nextScope = next.scope !== undefined ? next.scope : scope;
@@ -262,6 +255,12 @@ export function QueryBuilder({
         toggleLabel="Query (API)"
         hideTitle="Hide the API query JSON"
         showTitle="Show the read-only API query JSON"
+        note={
+          open &&
+          (listsLinkedNow(table, allGroups, open.table)
+            ? `This query is for ${open.name}. It lists the records linked to it now.`
+            : `This query is for ${open.name}. To run it for another ${thisRecord!.label}, change the ID.`)
+        }
       />
     </div>
   );

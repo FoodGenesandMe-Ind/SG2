@@ -165,6 +165,11 @@ export function withReverseFields(table: string, projectId: string | null, field
   return [...kept, ...derived];
 }
 
+/** Whether a table holds this record, counting records added in this session. */
+export function tableHolds(table: string, id: string): boolean {
+  return liveRecords(table).some((record) => record.id === id);
+}
+
 function ownerRecords(table: string) {
   return liveRecords(table);
 }

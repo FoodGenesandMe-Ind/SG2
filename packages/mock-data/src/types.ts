@@ -616,7 +616,8 @@ export interface Reel {
 // Pages and navigation
 // ---------------------------------------------------------------------------
 
-export type FilterOp = 'is' | 'is_not' | 'in' | 'not_in' | 'is_null' | 'lt' | 'gt';
+/** `is_type` asks which table a link's record is in; its value is that table's API name. */
+export type FilterOp = 'is' | 'is_not' | 'in' | 'not_in' | 'is_type' | 'is_null' | 'lt' | 'gt';
 
 export interface Filter {
   field: string;

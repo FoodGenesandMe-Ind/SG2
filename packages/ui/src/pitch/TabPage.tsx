@@ -30,7 +30,7 @@ import { thisRecordLabel } from './queryEngine';
 import { KanbanFieldSelect } from './RecordPage';
 import { NewRecordContext } from './recordPages';
 import { useRecordNav } from './recordNav';
-import { idsOfValue, readsInSpace, tableIcon, tableLabel, type AnyRecord } from './records';
+import { idsOfValue, readsInSpace, recordName, tableIcon, tableLabel, type AnyRecord } from './records';
 import { CardsView, KanbanView, kanbanFields, ThumbsView } from './RecordViews';
 import { relatedField, withRelatedValues } from './relatedFields';
 import { writeLock } from './roles';
@@ -552,7 +552,7 @@ export function TabPage({
             <ThemedPortal>
               <ManageFieldsDialog
                 surface="tab"
-                thisRecord={{ label: thisRecordLabel(ownerTable), fields: host.fieldsOf(ownerTable, projectId) }}
+                thisRecord={{ label: thisRecordLabel(ownerTable), fields: host.fieldsOf(ownerTable, projectId), open: { table: ownerTable, name: recordName(ownerTable, record), record } }}
                 tableLabel={tab.label}
                 fields={fields}
                 shown={draft.columns}
