@@ -54,7 +54,6 @@ function isoAt(offsetDays: number): string {
   return new Date(BASE_DATE + offsetDays * DAY_MS).toISOString();
 }
 
-const ANIMATION_PROJECT_ID = 'prj01';
 const DIRECTOR_ID = 'p02';
 
 const assigneeByTask: Record<string, string> = {
@@ -198,6 +197,8 @@ function reviewerFor(seedCode: string, assignee: string): string {
 interface LinkedRecord {
   type: 'Shot' | 'Asset';
   id: string;
+  /** Its tasks, versions, and notes belong to the same project. */
+  project: string;
   code: string;
   progress: number;
   frame_in: number;
@@ -228,7 +229,7 @@ function buildLinked(record: LinkedRecord, seeds: TaskSeed[]): string[] {
     const taskId = `t-${record.id}-${seed.code.toLowerCase()}`;
     const task: Task = {
       id: taskId,
-      project: ANIMATION_PROJECT_ID,
+      project: record.project,
       name: seed.name,
       link_table: record.type,
       link: record.id,
@@ -255,7 +256,7 @@ function buildLinked(record: LinkedRecord, seeds: TaskSeed[]): string[] {
       const version: Version = {
         // Two assets can share a code (Pip in the film and in the teaser), so a taken id also names the asset.
         id: versions.some((item) => item.id === `v-${code.toLowerCase()}`) ? `v-${code.toLowerCase()}-${record.id}` : `v-${code.toLowerCase()}`,
-        project: ANIMATION_PROJECT_ID,
+        project: record.project,
         name: code,
         task: task.id,
         created_by: assignee,
@@ -278,7 +279,7 @@ function buildLinked(record: LinkedRecord, seeds: TaskSeed[]): string[] {
         const addressed = !isLatest;
         notes.push({
           id: `n-${version.id}`,
-          project: ANIMATION_PROJECT_ID,
+          project: record.project,
           status: addressed ? 'closed' : 'open',
           version: version.id,
           author: reviewerId,
@@ -291,7 +292,7 @@ function buildLinked(record: LinkedRecord, seeds: TaskSeed[]): string[] {
         if (addressed) {
           notes.push({
             id: `n-${version.id}-reply`,
-            project: ANIMATION_PROJECT_ID,
+            project: record.project,
             reply_to: `n-${version.id}`,
             status: 'closed',
             version: version.id,
@@ -305,7 +306,7 @@ function buildLinked(record: LinkedRecord, seeds: TaskSeed[]): string[] {
       } else if (versionStatus === 'apr') {
         notes.push({
           id: `n-${version.id}`,
-          project: ANIMATION_PROJECT_ID,
+          project: record.project,
           status: 'closed',
           version: version.id,
           author: reviewerId,
@@ -327,6 +328,7 @@ export const assets: Asset[] = assetSeeds.map((seed) => {
     {
       type: 'Asset',
       id: seed.id,
+      project: seed.project,
       code: seed.code,
       progress: assetProgress[seed.id],
       frame_in: 1001,
@@ -344,6 +346,7 @@ const animationShots: Shot[] = animationShotSeeds.map((seed) => {
     {
       type: 'Shot',
       id: seed.id,
+      project: seed.project,
       code: seed.name,
       progress: shotProgress[seed.id],
       frame_in: seed.frame_in,

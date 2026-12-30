@@ -52,7 +52,7 @@ export const projects: Project[] = [
     is_template: false,
     started_from: 'tpl-live',
     started_from_version: 1,
-    member_ids: ['p01', 'p02', 'p03', 'p10', 'p13', 'p14', 'p15'],
+    member_ids: ['p01', 'p02', 'p03', 'p05', 'p07', 'p08', 'p10', 'p11', 'p13', 'p14', 'p15'],
     fps: 24,
     resolution: { width: 3840, height: 1608 },
     start_date: '2026-10-01',
