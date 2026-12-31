@@ -568,6 +568,7 @@ export function TabPage({
                 linkCount={(code, linked) => linksTo(host.recordsOf(table), code, linked)}
                 taskLinkCount={(code, linked) => linksTo(host.recordsOf('Task'), code, linked)}
                 usage={(code, value) => valueCount(host.recordsOf(table), code, value)}
+                onRunQuery={(query) => tabRows(tab, { ...draft, queryGroupMatch: query.groupMatch, queryFilterGroups: query.filterGroups }, record, projectId, host).length}
                 taskUsage={(code, value) => valueCount(host.recordsOf('Task'), code, value)}
                 noun={kind.noun}
                 view={view}

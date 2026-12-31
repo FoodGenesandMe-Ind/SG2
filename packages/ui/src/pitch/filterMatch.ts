@@ -37,7 +37,10 @@ function list(raw: unknown): unknown[] {
 
 /** Prototype filter match for one filter against a record. A to-many hop matches when any linked value matches. */
 export function recordMatchesFilter(record: AnyRecord, filter: Filter, ctx?: MatchContext): boolean {
-  const raw = rawOf(record, filter, ctx);
+  const stored = rawOf(record, filter, ctx);
+  // A filter names a checkbox's value as text, and a box nobody ticked has no stored value.
+  const box = typeof stored === 'boolean' || (!Array.isArray(stored) && ctx?.fields?.some((field) => field.api_name === filter.field && field.type === 'checkbox'));
+  const raw = box ? String(!!stored) : stored;
   const value = filter.value;
   if (isQueryToken(value)) {
     const ids = new Set(tokenIds(value, ctx));

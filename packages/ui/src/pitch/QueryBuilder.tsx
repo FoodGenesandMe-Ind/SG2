@@ -11,11 +11,13 @@ import {
   type FilterGroup,
   type FilterMatch,
 } from '@sgp/mock-data';
+import { useEffect, useRef, useState } from 'react';
 import { ApiJson } from './ApiJson';
 import { listsLinkedNow, toApiQuery } from './apiQuery';
 import { FilterGroupsEditor, OPS, type ThisRecord } from './filterEditor';
 import { isQueryToken, lacksValue } from './filterMatch';
 import { Icon } from './Icon';
+import { queryProblem, queryResultText, queryWarning, type QueryWarning } from './queryCheck';
 import { relatedField } from './relatedFields';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -135,7 +137,8 @@ function splitProjectScope(groups: FilterGroup[], projectLocked: boolean): { sco
   if (!projectLocked) {
     return {
       scope: null,
-      userGroups: source.map((group) => ({ ...group, filters: [...group.filters] })),
+      // A saved query with no filters holds one empty group; showing it would make the first real group "group 2".
+      userGroups: source.filter((group) => group.filters.length).map((group) => ({ ...group, filters: [...group.filters] })),
     };
   }
   const scope = flattenFilters({ filterGroups: source }).find(isProjectBindingFilter) ?? null;
@@ -155,11 +158,29 @@ function assembleGroups(scope: Filter | null, userGroups: FilterGroup[]): Filter
   return [{ id: SCOPE_GROUP_ID, match: 'all', filters: [scope] }, ...users];
 }
 
+/** What the groups ask for, without the ids that only the editor uses. */
+function queryShape(groupMatch: FilterMatch, groups: FilterGroup[]): string {
+  return JSON.stringify([groupMatch, groups.filter((group) => group.filters.length).map((group) => [group.match, group.filters.map(({ field, op, value }) => [field, op, value])])]);
+}
+
+/** Changes to the query that are not saved yet, for the dialog to ask about before it closes over them. */
+export interface PendingQuery {
+  label: string;
+  changes: string[];
+  keep: () => void;
+  discard: () => void;
+  /** Why the changes cannot be kept as they are. */
+  cannotKeep?: string;
+}
+
+type Run = { state: 'running' } | { state: 'failed' } | { state: 'done'; count: number; ms: number };
+
 /**
  * Visual editor for a page's structured query (table + filter groups). No raw SQL.
  * The table is fixed: a Shot page stays a Shot page.
  * Groups combine with groupMatch (all/any, default all); each group matches all or any of its filters.
  * On a project-scoped page the project binding sits under Table, outside user groups, and is locked.
+ * Changes wait here until Update query saves them; Cancel goes back to the saved query.
  */
 export function QueryBuilder({
   table,
@@ -169,6 +190,8 @@ export function QueryBuilder({
   onChange,
   thisRecord,
   surface = 'page',
+  onRun,
+  onPending,
 }: {
   table: string;
   /** How groups combine: every group or any group. Default all. */
@@ -180,11 +203,22 @@ export function QueryBuilder({
   /** On a detail page's tab, filters can point at the record that is open. */
   thisRecord?: ThisRecord;
   surface?: 'page' | 'tab';
+  /** Runs a query and gives the number of records it returns. Absent: no result line. */
+  onRun?: (query: { groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => number | Promise<number>;
+  /** Told about changes that are not saved yet, and null when there are none. */
+  onPending?: (pending: PendingQuery | null) => void;
 }) {
+  const [draft, setDraft] = useState<{ groupMatch: FilterMatch; userGroups: FilterGroup[] } | null>(null);
+  const [asking, setAsking] = useState<QueryWarning | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const [flash, setFlash] = useState(0);
   const stored = filterGroups.length ? filterGroups : normalizeFilterGroups({ filters: [] });
-  const { scope, userGroups } = splitProjectScope(stored, projectLocked);
-  const match = groupMatch === 'any' ? 'any' : 'all';
-  const projectId = projectIdFrom(stored);
+  const savedMatch = groupMatch === 'any' ? 'any' : 'all';
+  const { scope, userGroups: savedGroups } = splitProjectScope(stored, projectLocked);
+  const userGroups = draft?.userGroups ?? savedGroups;
+  const match = draft?.groupMatch ?? savedMatch;
+  const changed = !!draft && queryShape(match, userGroups) !== queryShape(savedMatch, savedGroups);
+  const projectId = projectIdFrom(assembleGroups(scope, userGroups));
   const fields = filterFields(table, projectId).filter((field) => !(projectLocked && field.api_name === 'project'));
   const allGroups = assembleGroups(scope, userGroups);
   const apiQuery = toApiQuery({ table, groupMatch: match, groups: allGroups, fieldOf: (code) => fieldOf(table, code, projectId), thisRecord });
@@ -199,20 +233,80 @@ export function QueryBuilder({
     unfinished > 0 && (unfinished === 1 ? '1 filter has no value yet, so it is left out.' : `${unfinished} filters have no value yet, so they are left out.`),
   ].filter(Boolean);
 
-  const emit = (next: { table?: string; groupMatch?: FilterMatch; userGroups?: FilterGroup[]; scope?: Filter | null }) => {
-    const nextScope = next.scope !== undefined ? next.scope : scope;
-    const nextUsers = next.userGroups ?? userGroups;
-    onChange({
-      groupMatch: next.groupMatch ?? match,
-      filterGroups: assembleGroups(nextScope, nextUsers),
-    });
+  const fieldFor = (code: string) => fieldOf(table, code, projectId);
+  const problem = changed ? queryProblem(userGroups, fieldFor) : undefined;
+  const warning =
+    changed && !problem
+      ? queryWarning({ table, groups: allGroups, groupMatch: match, fieldOf: fieldFor, describe: (filter) => describeFilter(table, filter, projectId, thisRecord) })
+      : undefined;
+
+  const cancel = () => {
+    setDraft(null);
+    setAsking(null);
   };
+  const save = () => {
+    onChange({ groupMatch: match, filterGroups: assembleGroups(scope, userGroups.filter((group) => group.filters.length)) });
+    cancel();
+    setFlash((n) => n + 1);
+  };
+
+  // The saved query runs when the builder opens and each time it changes, so the line is always about what is saved.
+  const runRef = useRef(onRun);
+  runRef.current = onRun;
+  const runKey = `${table}:${queryShape(savedMatch, filterGroups)}`;
+  useEffect(() => {
+    if (!runRef.current) return;
+    let current = true;
+    const started = performance.now();
+    setRun({ state: 'running' });
+    Promise.resolve()
+      .then(() => runRef.current!({ groupMatch: savedMatch, filterGroups: stored }))
+      .then(
+        (count) => current && setRun({ state: 'done', count, ms: performance.now() - started }),
+        () => current && setRun({ state: 'failed' }),
+      );
+    return () => {
+      current = false;
+    };
+    // The key stands for the saved query; `stored` is a new list on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runKey]);
+
+  useEffect(() => {
+    onPending?.(
+      changed
+        ? {
+            label: 'the query',
+            changes: [
+              'You changed its filters.',
+              ...(problem ? [`It is not finished. ${problem}`] : []),
+              ...(warning ? [warning.kind === 'slow' ? 'It is expected to take an unusually long time.' : "It can't match any records."] : []),
+            ],
+            keep: save,
+            discard: cancel,
+            cannotKeep: problem,
+          }
+        : null,
+    );
+  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => () => onPending?.(null), []);
 
   const projectField = fieldOf(table, 'project', projectId);
 
   return (
     <div className="flex flex-col gap-4 p-4">
       <p className="text-sm text-fg">{projectLocked ? `${tableLabel(table)} where Project is current_project` : querySummary(table, assembleGroups(scope, userGroups), match, thisRecord)}</p>
+      {run && (
+        <p role="status" className="relative -mt-2 w-fit text-sm text-fg-muted" title={changed ? 'This is for the saved query. Update query runs the new one.' : 'How many records the saved query returns to you, and how long it took.'}>
+          {run.state === 'running'
+            ? 'Running query…'
+            : run.state === 'failed'
+              ? 'The query did not finish.'
+              : `${changed ? 'Before your changes, the query' : 'Query'} ${queryResultText(run.count, run.ms)}`}
+          {flash > 0 && run.state === 'done' && <span key={flash} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />}
+        </p>
+      )}
 
       <div className="flex flex-col gap-2">
         <p className="flex flex-col gap-1 text-sm">
@@ -253,10 +347,29 @@ export function QueryBuilder({
         projectId={projectId}
         groupMatch={match}
         groups={userGroups}
-        onChange={(next) => emit({ groupMatch: next.groupMatch, userGroups: next.groups })}
+        onChange={(next) => setDraft({ groupMatch: next.groupMatch, userGroups: next.groups })}
         thisRecord={thisRecord}
-        flashOnSave
+        guided
       />
+      {changed && (
+        <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-3 border-t border-line bg-surface-raised px-4 py-2">
+          <button
+            type="button"
+            className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${problem ? 'cursor-default bg-accent opacity-40' : 'bg-accent hover:bg-accent-hover'}`}
+            style={height}
+            disabled={!!problem}
+            title={problem ?? `Save this query and show its records on the ${surface}`}
+            onClick={() => (warning ? setAsking(warning) : save())}
+          >
+            Update query
+          </button>
+          <button type="button" className="text-sm text-accent hover:underline" title="Drop these changes and go back to the saved query" onClick={cancel}>
+            Cancel
+          </button>
+          {problem && <span className="text-xs text-fg-subtle">{problem}</span>}
+        </div>
+      )}
+      {asking && <QueryWarningAsk warning={asking} onYes={save} onNo={() => setAsking(null)} />}
       <ApiJson
         className="border-t border-line pt-3"
         value={apiQuery}
@@ -266,6 +379,40 @@ export function QueryBuilder({
         showTitle="Show the read-only API query JSON"
         note={notes.join(' ') || undefined}
       />
+    </div>
+  );
+}
+
+/** Asks before saving a query that cannot find anything, or is likely to be slow. Escape and No go back to the query. */
+function QueryWarningAsk({ warning, onYes, onNo }: { warning: QueryWarning; onYes: () => void; onNo: () => void }) {
+  return (
+    <div data-leave-ask className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/70 p-4" role="presentation" onClick={onNo}>
+      <div
+        role="dialog"
+        aria-label={warning.question}
+        className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-warning bg-surface-raised p-4 text-fg"
+        style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Escape') onNo();
+        }}
+      >
+        <h2 className="text-lg font-semibold">{warning.question}</h2>
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg">
+          {warning.reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+        <div className="flex justify-end gap-2">
+          <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title="Go back to the query without saving it" autoFocus onClick={onNo}>
+            No
+          </button>
+          <button type="button" className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover" style={height} title="Save this query and run it" onClick={onYes}>
+            Yes
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

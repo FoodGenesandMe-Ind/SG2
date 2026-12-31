@@ -25,7 +25,7 @@ import { FieldRow, PlaceList, type ListPlace, type Placement } from './fieldRows
 import { RulesBoard } from './FieldFormats';
 import { CompactGroupSort, type GroupField } from './GroupDialog';
 import { ConfigureViewPreview, type ConfigurePreview } from './ConfigureViewPreview';
-import { isProjectScopedPage, QueryBuilder } from './QueryBuilder';
+import { isProjectScopedPage, QueryBuilder, type PendingQuery } from './QueryBuilder';
 import type { ThisRecord } from './filterEditor';
 import { VIEW_ICON, VIEW_LABEL } from './tablePage';
 import { tableKind } from './tableKind';
@@ -240,6 +240,7 @@ export function ManageFieldsDialog({
   onSchemaTable,
   surface = 'page',
   thisRecord,
+  onRunQuery,
 }: {
   tableLabel: string;
   fields: EffectiveField[];
@@ -332,6 +333,8 @@ export function ManageFieldsDialog({
   surface?: 'page' | 'tab';
   /** On a tab, its query can point at the record that is open. */
   thisRecord?: ThisRecord;
+  /** Runs a page or tab query and gives the number of records it returns, for the line in the first pane. */
+  onRunQuery?: (query: { groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => number | Promise<number>;
 }) {
   const Surface = surface === 'tab' ? 'Tab' : 'Page';
   const [draftFields, setDraftFields] = useState<EffectiveField[]>(() => fields.map((field) => ({ ...field })));
@@ -572,12 +575,14 @@ export function ManageFieldsDialog({
   };
   /** A field form with changes not yet updated; leaving it asks whether to keep them. */
   const pendingEdit = useRef<PendingEdit | null>(null);
-  const [leaveAsk, setLeaveAsk] = useState<{ edit: PendingEdit; then: () => void } | null>(null);
+  /** Query changes waiting for Update query. They outlast a click elsewhere in Database, so only leaving it asks. */
+  const pendingQuery = useRef<PendingQuery | null>(null);
+  const [leaveAsk, setLeaveAsk] = useState<{ edit: PendingEdit; source: 'field' | 'query'; then: () => void } | null>(null);
   const replaying = useRef(false);
   const leave = (then: () => void) => {
-    const edit = pendingEdit.current;
+    const edit = pendingEdit.current ?? pendingQuery.current;
     if (edit) {
-      setLeaveAsk({ edit, then });
+      setLeaveAsk({ edit, source: pendingEdit.current ? 'field' : 'query', then });
       return;
     }
     then();
@@ -604,8 +609,9 @@ export function ManageFieldsDialog({
   };
   const answerLeave = (keep: boolean) => {
     if (!leaveAsk) return;
-    const { edit, then } = leaveAsk;
-    pendingEdit.current = null;
+    const { edit, source, then } = leaveAsk;
+    if (source === 'field') pendingEdit.current = null;
+    else pendingQuery.current = null;
     setLeaveAsk(null);
     // Apply keep/discard before asking again, so a kept field form can still hit the Save warning.
     flushSync(() => {
@@ -1494,10 +1500,13 @@ export function ManageFieldsDialog({
                         style={height}
                         title={title}
                         onClick={() => {
-                          setDataSchemaTable(item.id);
-                          setCreating(null);
-                          setTableNaming(false);
-                          setTableRenameConfirm(null);
+                          if (selected) return;
+                          leave(() => {
+                            setDataSchemaTable(item.id);
+                            setCreating(null);
+                            setTableNaming(false);
+                            setTableRenameConfirm(null);
+                          });
                         }}
                       >
                         {item.label}
@@ -1515,6 +1524,10 @@ export function ManageFieldsDialog({
                   projectLocked={projectLocked}
                   surface={surface}
                   thisRecord={thisRecord}
+                  onRun={onRunQuery}
+                  onPending={(pending) => {
+                    pendingQuery.current = pending;
+                  }}
                   onChange={({ groupMatch: queryGroupMatch, filterGroups: queryFilterGroups }) => {
                     setView(() => ({ queryGroupMatch, queryFilterGroups }));
                   }}
@@ -2098,7 +2111,7 @@ export function ManageFieldsDialog({
                   role="tab"
                   aria-selected={topTab === id}
                   title={`${label}${topTab === id ? ' (open)' : ''}: ${about}`}
-                  onClick={() => setTopTab(id)}
+                  onClick={() => topTab !== id && leave(() => setTopTab(id))}
                   className={fileTab(topTab === id)}
                   style={{ height: 'calc(var(--sgp-row-compact) + 0.5rem)' }}
                 >
@@ -2239,7 +2252,7 @@ export function ManageFieldsDialog({
             <button
               className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
               style={height}
-              title="Close. A field form with unsaved typing asks whether to keep it."
+              title="Close. A field form or query with unsaved changes asks whether to keep them."
               onClick={requestClose}
             >
               Close
@@ -2252,8 +2265,8 @@ export function ManageFieldsDialog({
   );
 }
 
-/** A field form left with changes not yet updated. */
-type PendingEdit = { label: string; changes: string[]; keep: () => void; discard: () => void };
+/** A field form or query left with changes not yet updated. */
+type PendingEdit = { label: string; changes: string[]; keep: () => void; discard: () => void; cannotKeep?: string };
 
 /** Asks whether to keep the changes in a field form that is being left. Escape goes back to the form. */
 function LeaveFieldAsk({ edit, onAnswer, onStay }: { edit: PendingEdit; onAnswer: (keep: boolean) => void; onStay: () => void }) {
@@ -2281,17 +2294,19 @@ function LeaveFieldAsk({ edit, onAnswer, onStay }: { edit: PendingEdit; onAnswer
             type="button"
             className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
             style={height}
-            title={`Drop these changes. ${edit.label} stays as it was.`}
+            title={`Drop these changes and leave ${edit.label} as it was`}
+            autoFocus={!!edit.cannotKeep}
             onClick={() => onAnswer(false)}
           >
             No
           </button>
           <button
             type="button"
-            className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover"
+            className={`rounded-md px-3 text-sm font-medium text-fg-inverse ${edit.cannotKeep ? 'cursor-default bg-accent opacity-40' : 'bg-accent hover:bg-accent-hover'}`}
             style={height}
-            title={`Keep the changes to ${edit.label}.`}
-            autoFocus
+            disabled={!!edit.cannotKeep}
+            title={edit.cannotKeep ? `These changes can't be kept yet. ${edit.cannotKeep}` : `Keep the changes to ${edit.label}.`}
+            autoFocus={!edit.cannotKeep}
             onClick={() => onAnswer(true)}
           >
             Yes

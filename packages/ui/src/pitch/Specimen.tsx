@@ -744,10 +744,11 @@ export function Specimen({
   const patchedPage = withRecordPatches(recordsEdited, recordPatches[table] ?? {});
   const queryGroups = draft.queryFilterGroups ?? normalizeFilterGroups(dataPage.query);
   const groupMatch = draft.queryGroupMatch ?? normalizeGroupMatch(dataPage.query);
-  const matched = patchedPage.allRecords.filter((record) =>
-    recordMatchesFilterGroups(record, queryGroups, groupMatch, { fields: patchedFields, projectId }),
-  );
-  const readable = matched.filter((record) => canReadRecord(projectRoles, viewerId, table, record, patchedFields));
+  const matchedBy = (groups: typeof queryGroups, how: typeof groupMatch) =>
+    patchedPage.allRecords.filter((record) => recordMatchesFilterGroups(record, groups, how, { fields: patchedFields, projectId }));
+  const readableOf = (records: AnyRecord[]) => records.filter((record) => canReadRecord(projectRoles, viewerId, table, record, patchedFields));
+  const matched = matchedBy(queryGroups, groupMatch);
+  const readable = readableOf(matched);
   const restrictedCount = matched.length - readable.length;
   const queried = readable.map((record) => withRelatedValues(record, relatedUsed));
   const quickFilterColumns = useMemo(() => {
@@ -2102,6 +2103,7 @@ export function Specimen({
           linkCount={(code, linked) => linksTo(liveRecordsOf(table), code, linked)}
           taskLinkCount={(code, linked) => linksTo(liveRecordsOf('Task'), code, linked)}
           usage={(code, value) => valueCount(liveRecordsOf(table), code, value)}
+          onRunQuery={(query) => readableOf(matchedBy(query.filterGroups, query.groupMatch)).length}
           taskUsage={(code, value) => valueCount(liveRecordsOf('Task'), code, value)}
           fieldPlaces={(code) => {
             const places: string[] = [];

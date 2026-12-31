@@ -10,7 +10,7 @@ export interface ApiRecordRef {
   id: string;
 }
 
-type ApiValue = string | number | null | ApiRecordRef | Array<string | ApiRecordRef>;
+type ApiValue = string | number | boolean | null | ApiRecordRef | Array<string | boolean | ApiRecordRef>;
 
 export interface ApiFilter {
   field: string;
@@ -88,6 +88,7 @@ export function toApiQuery({
       const ids = idsOfValue(open.record[value.field]);
       return { field: code, op: negative ? 'not_in' : 'in', value: ids.map((id) => ref(id, findRecord(from?.linkTo ?? [], id)?.table)) };
     }
+    if (field?.type === 'checkbox' && value != null) return { field: code, op, value: Array.isArray(value) ? value.map((item) => item === 'true') : value === 'true' };
     if (Array.isArray(value)) return { field: code, op, value: value.map((id) => ref(id)) };
     if (typeof value === 'string' && value) return { field: code, op, value: ref(value) };
     return { field: code, op, value };

@@ -343,6 +343,7 @@ See **§9** for the fully baked contract (schema, ordering, webhooks, AMIs, auto
 
 - Sparse fieldsets; related-entity payloads lean by default (Flow’s optimization as env flag → our default).
 - Explain / estimate endpoint for expensive queries and query fields.
+- The query builder already warns before saving a query that can't match anything or looks slow, from its shape alone (`queryCheck.ts`). `records.explain_query` should replace those guesses, and the query response should carry its record count and duration for "Query returned 30 records in 2.1 seconds".
 - Strict error model: `code`, `message`, `field`, `legal` — never 500 for authz.
 - Bulk export jobs for “download the show” instead of paging 5000 forever.
 
