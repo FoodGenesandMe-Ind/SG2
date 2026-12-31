@@ -41,6 +41,8 @@ export interface QuerySource {
   table: string;
   projectId: string | null;
   records?: (table: string) => AnyRecord[];
+  /** Every record of a table, whatever this page's filters and search show. Unique values are checked against these. */
+  allOf?: (table: string) => AnyRecord[];
   fieldsOf?: (table: string) => EffectiveField[] | undefined;
   onOpen?: (table: string, id: string) => void;
 }
@@ -486,7 +488,7 @@ export function QueryOptions({
           projectId={projectId}
           groupMatch={query.groupMatch ?? 'all'}
           groups={query.filterGroups ?? []}
-          thisRecord={{ label: who, fields: ownerFields }}
+          thisRecord={{ label: who, table, fields: ownerFields }}
           locked={!!locked}
           onChange={(next) => onChange({ ...query, filterGroups: next.groups, groupMatch: next.groupMatch })}
         />

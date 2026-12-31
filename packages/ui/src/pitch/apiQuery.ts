@@ -1,6 +1,6 @@
 import type { EffectiveField, Filter, FilterGroup, FilterMatch, QueryToken } from '@sgp/mock-data';
 import type { ThisRecord } from './filterEditor';
-import { isQueryToken } from './filterMatch';
+import { isQueryToken, lacksValue } from './filterMatch';
 import { findRecord, idsOfValue } from './records';
 import { reverseFieldsFor } from './reverseLinks';
 
@@ -93,7 +93,9 @@ export function toApiQuery({
     return { field: code, op, value };
   };
 
-  const used = groups.filter((group) => group.filters.length).map((group) => ({ match: group.match, filters: group.filters.map(toFilter) }));
+  const used = groups
+    .map((group) => ({ match: group.match, filters: group.filters.filter((filter) => !lacksValue(filter)).map(toFilter) }))
+    .filter((group) => group.filters.length);
   if (!used.length) return { table, filters: [] };
   if (used.length === 1) {
     const only = used[0]!;

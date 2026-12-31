@@ -49,6 +49,8 @@ export function singular(label: string) {
 export function singularLabel(label: string) {
   const word = label.trim();
   if (word.includes('_')) return word;
+  const people = /(^|\s)(p)eople$/i.exec(word);
+  if (people) return `${word.slice(0, -'people'.length)}${people[2]}erson`;
   if (word.endsWith('ies')) return `${word.slice(0, -3)}y`;
   if (word.endsWith('sses')) return word.slice(0, -2);
   if (word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);

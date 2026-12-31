@@ -17,6 +17,7 @@ import { readHop, relatedField } from './relatedFields';
 import { reverseFieldsFor } from './reverseLinks';
 import { readsInSpace, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 import { computeSummary, summaryOptions, type SummaryResult } from './summaries';
+import { singularLabel } from './tableKind';
 
 /** Enough of a query's surroundings to read linked records. The page's QuerySource satisfies this. */
 export interface QueryRead {
@@ -47,8 +48,7 @@ function nextGroupId() {
 
 /** This record, singular: Shots → Shot. */
 export function thisRecordLabel(table: string) {
-  const label = tableLabel(table);
-  return label.endsWith('s') ? label.slice(0, -1) : label;
+  return singularLabel(tableLabel(table));
 }
 
 /** Every table a query field can read. */

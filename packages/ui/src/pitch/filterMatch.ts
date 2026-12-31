@@ -69,6 +69,14 @@ export function recordMatchesFilter(record: AnyRecord, filter: Filter, ctx?: Mat
   return true;
 }
 
+/**
+ * A filter still being made: it has a field and an operator but no value. It is left out until it has one, so a list
+ * does not empty while someone is choosing. "Is empty" needs no value, and an empty list of ids is a real answer.
+ */
+export function lacksValue(filter: Filter): boolean {
+  return !filter.field || (filter.op !== 'is_null' && (filter.value === undefined || filter.value === ''));
+}
+
 /** True when this filter is the single-project binding that places a page. */
 export function isProjectBinding(filter: Filter): boolean {
   if (filter.field !== 'project') return false;
@@ -84,7 +92,7 @@ export function recordMatchesFilterGroups(record: AnyRecord, groups: FilterGroup
   const bindings = groups.flatMap((group) => group.filters.filter(isProjectBinding));
   if (!bindings.every((filter) => recordMatchesFilter(record, filter, ctx))) return false;
   const stripped = groups
-    .map((group) => ({ ...group, filters: group.filters.filter((filter) => !isProjectBinding(filter)) }))
+    .map((group) => ({ ...group, filters: group.filters.filter((filter) => !isProjectBinding(filter) && !lacksValue(filter)) }))
     .filter((group) => group.filters.length);
   if (!stripped.length) return true;
   const groupOk = (group: FilterGroup) =>

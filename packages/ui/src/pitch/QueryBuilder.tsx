@@ -14,7 +14,7 @@ import {
 import { ApiJson } from './ApiJson';
 import { listsLinkedNow, toApiQuery } from './apiQuery';
 import { FilterGroupsEditor, OPS, type ThisRecord } from './filterEditor';
-import { isQueryToken } from './filterMatch';
+import { isQueryToken, lacksValue } from './filterMatch';
 import { Icon } from './Icon';
 import { relatedField } from './relatedFields';
 
@@ -99,7 +99,7 @@ export function querySummary(table: string, groups: FilterGroup[], groupMatch: F
   const rest = groups
     .map((group) => ({
       ...group,
-      filters: group.filters.filter((filter) => !isProjectBindingFilter(filter)),
+      filters: group.filters.filter((filter) => !isProjectBindingFilter(filter) && !lacksValue(filter)),
     }))
     .filter((group) => group.filters.length)
     .map((group) => describeGroup(table, group, projectId, owner))
@@ -190,6 +190,15 @@ export function QueryBuilder({
   const apiQuery = toApiQuery({ table, groupMatch: match, groups: allGroups, fieldOf: (code) => fieldOf(table, code, projectId), thisRecord });
   const open = flattenFilters({ filterGroups: allGroups }).some((filter) => isQueryToken(filter.value)) ? thisRecord?.open : undefined;
 
+  const unfinished = flattenFilters({ filterGroups: allGroups }).filter(lacksValue).length;
+  const notes = [
+    open &&
+      (listsLinkedNow(table, allGroups, open.table)
+        ? `This query is for ${open.name}. It lists the records linked to it now.`
+        : `This query is for ${open.name}. To run it for another ${thisRecord!.label}, change the ID.`),
+    unfinished > 0 && (unfinished === 1 ? '1 filter has no value yet, so it is left out.' : `${unfinished} filters have no value yet, so they are left out.`),
+  ].filter(Boolean);
+
   const emit = (next: { table?: string; groupMatch?: FilterMatch; userGroups?: FilterGroup[]; scope?: Filter | null }) => {
     const nextScope = next.scope !== undefined ? next.scope : scope;
     const nextUsers = next.userGroups ?? userGroups;
@@ -255,12 +264,7 @@ export function QueryBuilder({
         toggleLabel="Query (API)"
         hideTitle="Hide the API query JSON"
         showTitle="Show the read-only API query JSON"
-        note={
-          open &&
-          (listsLinkedNow(table, allGroups, open.table)
-            ? `This query is for ${open.name}. It lists the records linked to it now.`
-            : `This query is for ${open.name}. To run it for another ${thisRecord!.label}, change the ID.`)
-        }
+        note={notes.join(' ') || undefined}
       />
     </div>
   );

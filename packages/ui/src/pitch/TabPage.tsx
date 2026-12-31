@@ -557,7 +557,7 @@ export function TabPage({
             <ThemedPortal>
               <ManageFieldsDialog
                 surface="tab"
-                thisRecord={{ label: thisRecordLabel(ownerTable), fields: host.fieldsOf(ownerTable, projectId), open: { table: ownerTable, name: recordName(ownerTable, record), record } }}
+                thisRecord={{ label: thisRecordLabel(ownerTable), table: ownerTable, fields: host.fieldsOf(ownerTable, projectId), open: { table: ownerTable, name: recordName(ownerTable, record), record } }}
                 tableLabel={tab.label}
                 fields={fields}
                 shown={draft.columns}

@@ -923,8 +923,8 @@ export function Specimen({
   const moveHiddenStatuses = (field: DraftField) => {
     const replacements = field.statusReplacements;
     if (!replacements) return;
-    // Every record the page's query finds, including those the search box or Filters leave out right now.
-    const moves = queried
+    // The list belongs to the table, so every record that holds the value moves, not just the ones on this page.
+    const moves = liveRecordsOf(table)
       .map((record) => {
         const from = String(record[field.api_name] ?? '');
         return replacements[from] ? { id: record.id, to: resolveReplacement(from, replacements) } : null;
@@ -1280,6 +1280,7 @@ export function Specimen({
     projectId,
     records: (code) =>
       code === table ? patchedPage.allRecords : recordsOf(code).map((record) => ({ ...record, ...recordPatches[code]?.[record.id] })),
+    allOf: liveRecordsOf,
     fieldsOf: (code) => (code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : undefined),
     onOpen: recordNav.openRecord,
   };
@@ -2055,7 +2056,7 @@ export function Specimen({
       )}
       {recordConfirm?.kind === 'paste' && copiedRecords && (
         <PasteRecordsDialog
-          preview={planPaste(copiedRecords.records, queried, model, viewerId, manageFields).preview}
+          preview={planPaste(copiedRecords.records, liveRecordsOf(table), model, viewerId, manageFields).preview}
           noun={kind.noun}
           uniqueLabels={manageFields.filter((f) => f.unique).map((f) => f.label)}
           onClose={() => setRecordConfirm(null)}
@@ -2064,8 +2065,8 @@ export function Specimen({
               setRecordConfirm(null);
               return;
             }
-            const pasted = planPaste(copiedRecords.records, queried, model, viewerId, manageFields).shots;
-            const issues = legacyPasteIssues(pasted, manageFields, queried, basePage.projectId ?? null);
+            const pasted = planPaste(copiedRecords.records, liveRecordsOf(table), model, viewerId, manageFields).shots;
+            const issues = legacyPasteIssues(pasted, manageFields, liveRecordsOf(table), basePage.projectId ?? null);
             setRecordConfirm(null);
             if (issues.length) setLegacyPaste({ shots: pasted, issues, index: 0 });
             else showAdded(pasted);
@@ -2080,7 +2081,7 @@ export function Specimen({
           onPick={(value) => {
             const issue = legacyPaste.issues[legacyPaste.index]!;
             const shots = applyLegacyReplacement(legacyPaste.shots, issue, value);
-            const issues = legacyPasteIssues(shots, manageFields, queried, basePage.projectId ?? null);
+            const issues = legacyPasteIssues(shots, manageFields, liveRecordsOf(table), basePage.projectId ?? null);
             if (issues.length) setLegacyPaste({ shots, issues, index: 0 });
             else {
               showAdded(shots);
@@ -2096,12 +2097,12 @@ export function Specimen({
           shown={draft.columns}
           savedShown={savedLayout.columns}
           canManage={canManageSchema}
-          hasData={(code) => fieldHasValue(patchedPage.allRecords, code)}
-          taskHasData={(code) => fieldHasValue(allTasks, code)}
-          linkCount={(code, linked) => linksTo(patchedPage.allRecords, code, linked)}
-          taskLinkCount={(code, linked) => linksTo(allTasks, code, linked)}
-          usage={(code, value) => valueCount(queried, code, value)}
-          taskUsage={(code, value) => valueCount(allTasks, code, value)}
+          hasData={(code) => fieldHasValue(liveRecordsOf(table), code)}
+          taskHasData={(code) => fieldHasValue(liveRecordsOf('Task'), code)}
+          linkCount={(code, linked) => linksTo(liveRecordsOf(table), code, linked)}
+          taskLinkCount={(code, linked) => linksTo(liveRecordsOf('Task'), code, linked)}
+          usage={(code, value) => valueCount(liveRecordsOf(table), code, value)}
+          taskUsage={(code, value) => valueCount(liveRecordsOf('Task'), code, value)}
           fieldPlaces={(code) => {
             const places: string[] = [];
             const tablePages = [...pages.filter((item): item is typeof dataPage => item.type === 'table'), ...extraPages];
@@ -2182,40 +2183,7 @@ export function Specimen({
           takenPageNames={namesInSpace(currentSpace, pageId)}
           pageSpace={currentSpace === 'company' ? 'company' : 'project'}
           takenTableNames={tables.filter((item) => item.api_name !== (draft.queryTable ?? current?.query.table)).map((item) => tableLabels[item.api_name] ?? item.label)}
-          onSaveTaskFields={(fields, describe) => undoableSave(tableLabel('Task'), () => {
-            setFieldPatchesBy((all) => ({
-              ...all,
-              [scoped('Task')]: {
-                ...all[scoped('Task')],
-                ...Object.fromEntries(
-                  fields
-                    .filter((field) => !field.createdByUser && !field.api_name.startsWith('cf-') && !field.related && !field.reverseOf)
-                    .map((field) => [
-                      field.api_name,
-                      {
-                        label: field.label,
-                        api_name: field.api_name,
-                        unique: field.unique,
-                        required: field.required,
-                        formula: field.formula,
-                        display: field.display,
-                        validValues: field.validValues,
-                        companyValues: field.companyValues,
-                        hiddenValues: field.hiddenValues,
-                        projectValues: field.projectValues,
-                        options: field.options,
-                        query: field.query,
-                        ...(field.linkTo ? { linkTo: field.linkTo, linkToAll: field.linkToAll ?? field.linkTo } : {}),
-                      },
-                    ]),
-                ),
-              },
-            }));
-            setCustomFieldsBy((all) => ({
-              ...all,
-              [scoped('Task')]: fields.filter((field) => field.createdByUser || field.api_name.startsWith('cf-')).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field),
-            }));
-          }, describe)}
+          onSaveTaskFields={(fields, describe) => undoableSave(tableLabel('Task'), () => saveTableFields('Task', fields), describe)}
           onRolesChange={undoableRoles}
           projectId={projectId}
           pageProjectId={statusProjectId}

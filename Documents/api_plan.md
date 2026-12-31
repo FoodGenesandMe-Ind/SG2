@@ -601,6 +601,7 @@ What Query (API) shows in Configure > Database is a query a script can send as i
 4. **`is_type` asks for any record in one table**: `{ "field": "link", "op": "is_type", "value": "Shot" }`. It is for links that can point at several tables, and is "is a record in" in the filter builder.
 5. **An ID is not a name.** To query by name, go through the link, which also names the table, and add the project, because names can repeat across projects: `link.Shot.name` is `010_0010`.
 6. A filter that ties a page to one project always applies, whatever `groupMatch` says.
+7. **A filter with no value yet is left out**, on the page and in the query, until it has one. The line above the query says how many are left out. "Is empty" needs no value.
 
 ```json
 {

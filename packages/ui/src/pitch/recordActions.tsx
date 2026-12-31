@@ -6,6 +6,7 @@ import {
   requiredValueIsValid,
 } from './createRecordFields';
 import { Icon } from './Icon';
+import { uniquePeers } from './cellEdit';
 import { cellText, uniqueCopy, type TablePageModel } from './tablePage';
 import { linkableRecords, recordName, type AnyRecord } from './records';
 
@@ -80,11 +81,15 @@ export function planPaste(
   viewerId: string,
   fields: EffectiveField[] = page.fields,
 ): { shots: AnyRecord[]; preview: PastePreview[] } {
-  const taken: Record<string, Set<string>> = {};
-  for (const field of fields) {
-    if (!field.unique) continue;
-    taken[field.api_name] = new Set(existing.map((s) => String(s[field.api_name] ?? '')));
-  }
+  const uniqueFields = fields.filter((field) => field.unique);
+  // One set of used values per field, or per field and project when it is unique within a project.
+  const taken = new Map<string, Set<string>>();
+  const takenFor = (field: EffectiveField, source: AnyRecord) => {
+    const key = field.unique === 'project' ? `${field.api_name}:${source.project ?? ''}` : field.api_name;
+    const used = taken.get(key) ?? new Set(uniquePeers(field, source, existing).map((s) => String(s[field.api_name] ?? '')));
+    taken.set(key, used);
+    return used;
+  };
   const now = new Date().toISOString();
   const preview: PastePreview[] = [];
   const shots = records.map((source, i) => {
@@ -97,8 +102,9 @@ export function planPaste(
       updated_at: now,
       updated_by: viewerId,
     };
-    for (const code of Object.keys(taken)) {
-      const next = uniqueCopy(String(source[code] ?? ''), taken[code]);
+    for (const field of uniqueFields) {
+      const code = field.api_name;
+      const next = uniqueCopy(String(source[code] ?? ''), takenFor(field, source));
       renamed[code] = next;
       (shot as unknown as Record<string, unknown>)[code] = next;
     }

@@ -91,6 +91,8 @@ export function tokenText(value: Filter['value'], thisLabel?: string): string | 
 /** The record a filter can point at. */
 export interface ThisRecord {
   label: string;
+  /** The table that record is in. */
+  table: string;
   fields: EffectiveField[];
   /** The record that is open, on a detail page. A query field is read for many records, so it has none. */
   open?: { table: string; name: string; record: AnyRecord };
@@ -129,6 +131,8 @@ export function FilterGroupsEditor({
 }) {
   const match = groupMatch === 'any' ? 'any' : 'all';
   const [opChosen, setOpChosen] = useState<Record<string, true>>({});
+  /** What a field was compared with before "is a record in" or "is empty", so going back does not lose it. */
+  const [beforeSwitch, setBeforeSwitch] = useState<Record<string, { field: string; value: Filter['value'] }>>({});
   const [flash, setFlash] = useState<string | null>(null);
   const [flashN, setFlashN] = useState(0);
   const mark = (key: string) => {
@@ -138,6 +142,29 @@ export function FilterGroupsEditor({
   };
   const flashOf = (key: string) => (flashOnSave && flash === key ? flashN : 0);
   const opKey = (groupId: string, index: number) => `${groupId}:${index}`;
+  /** These operators do not compare with a value of the field. */
+  const holdsNoValue = (op: FilterOp) => op === 'is_type' || op === 'is_null';
+  /** The value a filter keeps when its operator changes: a table for "is a record in", a list for "is any of", else one value. */
+  const valueForOp = (op: FilterOp, filter: Filter, field: EffectiveField | undefined, key: string): Filter['value'] => {
+    if (op === 'is_null') return undefined;
+    const owner = thisRecord?.table;
+    if (op === 'is_type') {
+      if (filter.op === 'is_type') return filter.value;
+      const choices = tablesOf(field);
+      return owner && isQueryToken(filter.value) && choices.includes(owner) ? owner : choices[0];
+    }
+    let value = filter.value;
+    if (holdsNoValue(filter.op)) {
+      const before = beforeSwitch[key];
+      if (before && before.field === filter.field && before.value !== undefined && before.value !== '') value = before.value;
+      else value = owner && field?.linkTo?.includes(owner) ? { token: 'this_record' } : undefined;
+    }
+    value ??= defaultFilterValue(field, projectId);
+    if (isQueryToken(value) || value === '' || value === undefined) return value;
+    const several = op === 'in' || op === 'not_in';
+    if (several) return Array.isArray(value) ? value : [String(value)];
+    return Array.isArray(value) ? (value[0] ?? '') : value;
+  };
   const blankFilter = (): Filter => ({ field: '', op: 'is' });
   const roots = [
     ...(fields.some((field) => field.api_name === 'id') ? [] : [{ api_name: 'id', label: 'Id', type: 'text' as const, hidden: false }]),
@@ -295,17 +322,12 @@ export function FilterGroupsEditor({
                           mark(`op:${key}`);
                           // Guided blank filters clear the value until the user picks one. Do not wipe a seeded value
                           // (saved query or This-record link-back) when the operator changes — that blocked Update field.
-                          const keepValue = !guided || filter.value !== undefined;
+                          const before = beforeSwitch[key];
+                          const keepValue = !guided || filter.value !== undefined || (before?.field === filter.field && before.value !== undefined);
+                          if (holdsNoValue(op) && !holdsNoValue(filter.op)) setBeforeSwitch((current) => ({ ...current, [key]: { field: filter.field, value: filter.value } }));
                           setFilter(groupIndex, filterIndex, {
                             op,
-                            value:
-                              op === 'is_null'
-                                ? undefined
-                                : op === 'is_type'
-                                  ? tablesOf(field)[0]
-                                : keepValue
-                                  ? ((filter.op === 'is_type' ? undefined : filter.value) ?? defaultFilterValue(field, projectId))
-                                  : undefined,
+                            value: keepValue || op === 'is_type' ? valueForOp(op, filter, field, key) : undefined,
                           });
                         }}
                       >
@@ -476,11 +498,13 @@ function ScalarValue({
   onChange: (value: Filter['value']) => void;
 }) {
   const leafCode = field?.related?.field || field?.api_name;
+  const first = Array.isArray(filter.value) ? filter.value[0] : filter.value;
+  const oneValue = typeof first === 'string' ? first : '';
   if (leafCode === 'project') {
     const list = liveProjects();
     return (
       <FlashBox n={flash} className="inline-flex w-[14rem]">
-      <select className={`${filterControl} w-[14rem]`} style={height} value={typeof filter.value === 'string' ? filter.value : ''} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(multi ? [event.target.value] : event.target.value)}>
+      <select className={`${filterControl} w-[14rem]`} style={height} value={oneValue} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(multi ? [event.target.value] : event.target.value)}>
         {list.map((item) => (
           <option key={item.id} value={item.id}>
             {String(item.name ?? item.id)}
@@ -494,7 +518,7 @@ function ScalarValue({
     const list = sequences.filter((item) => !projectId || item.project === projectId);
     return (
       <FlashBox n={flash} className="inline-flex w-[14rem]">
-      <select className={`${filterControl} w-[14rem]`} style={height} value={typeof filter.value === 'string' ? filter.value : ''} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(multi ? [event.target.value] : event.target.value)}>
+      <select className={`${filterControl} w-[14rem]`} style={height} value={oneValue} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(multi ? [event.target.value] : event.target.value)}>
         {list.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name} — {item.full_name}

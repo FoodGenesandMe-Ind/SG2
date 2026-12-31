@@ -558,9 +558,9 @@ export function ManageFieldsDialog({
     if (next?.shown !== undefined) setVisible(next.shown);
     if (next?.views !== undefined || next?.pageName !== undefined) setViews(outViews);
     if (next?.taskFields !== undefined) {
-      const stored = next.taskFields.map(stripTransient);
-      onSaveTaskFields?.(stored, note);
-      setDraftTaskFields(stored);
+      // The save needs the moves, so tasks on a removed value go to the one picked; the draft forgets them after.
+      onSaveTaskFields?.(next.taskFields, note);
+      setDraftTaskFields(next.taskFields.map(stripTransient));
     }
     if (next?.roles !== undefined) {
       setDraftRoles(next.roles);

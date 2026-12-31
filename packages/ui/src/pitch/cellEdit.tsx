@@ -97,6 +97,12 @@ export interface FieldChange {
   reverse?: { record: AnyRecord; field: EffectiveField; ids: string[] };
 }
 
+/** The records a unique value may not repeat: the same project's, or the whole table's. */
+export function uniquePeers(field: EffectiveField, record: AnyRecord, records: AnyRecord[]) {
+  if (field.unique !== 'project') return records;
+  return records.filter((item) => (item.project ?? null) === (record.project ?? null));
+}
+
 export function commitField(
   field: EffectiveField,
   input: string | string[],
@@ -152,7 +158,7 @@ export function commitField(
     stored = trimmed;
   } else if (field.type === 'text') {
     if (field.unique && trimmed === '') return { ok: false, reason: `${field.label} cannot be empty.` };
-    if (field.unique && shots.some((item) => item.id !== shot.id && String(item[field.api_name] ?? '').toLowerCase() === trimmed.toLowerCase())) {
+    if (field.unique && uniquePeers(field, shot, shots).some((item) => item.id !== shot.id && String(item[field.api_name] ?? '').toLowerCase() === trimmed.toLowerCase())) {
       return { ok: false, reason: `Another record already has this ${field.label}.` };
     }
     stored = trimmed;

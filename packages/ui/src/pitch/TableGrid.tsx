@@ -418,6 +418,9 @@ export function useInlineEdit({
   const [lockedNotice, setLockedNotice] = useState<{ shotId: string; n: number; message?: string } | null>(null);
   const toast = useToast();
   const pageEditBlock = useContext(EditBlockContext);
+  const allOf = useContext(QuerySourceContext)?.allOf;
+  // A unique value is checked against the whole table, not just the records a search or filter leaves showing.
+  const allRecordsHere = () => (table ? allOf?.(table) : undefined) ?? shots;
   const editBlock = editBlockOverride === undefined ? pageEditBlock : editBlockOverride;
   const isLocked = (shotId: string) => (lockOf?.(shotId) ?? 'open') !== 'open';
   const blockOf = (shotId: string, field: EffectiveField) => {
@@ -528,7 +531,7 @@ export function useInlineEdit({
     }
     const targets = editing?.ids?.length ? editing.ids : [shot.id];
     if (targets.length > 1) {
-      let peers = shots;
+      let peers = allRecordsHere();
       const edits: Array<{ id: string; result: FieldChange }> = [];
       for (const id of targets) {
         const record = peers.find((item) => item.id === id);
@@ -553,7 +556,7 @@ export function useInlineEdit({
       });
       return;
     }
-    const result = commitField(field, value, shot, shots, lockOf?.(shot.id) ?? 'open', table);
+    const result = commitField(field, value, shot, allRecordsHere(), lockOf?.(shot.id) ?? 'open', table);
     if (!result.ok) {
       markFlash(key, 'bad', result.reason);
       setEditing(null);

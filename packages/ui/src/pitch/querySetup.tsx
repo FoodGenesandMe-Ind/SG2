@@ -504,7 +504,7 @@ export function QuerySetup({
             projectId={projectId}
             groupMatch={draft.groupMatch}
             groups={draft.filterGroups}
-            thisRecord={{ label: who, fields: ownerFields }}
+            thisRecord={{ label: who, table: ownerTable, fields: ownerFields }}
             // Guided step-by-step ops only while building blank filters. Saved queries and link-back defaults already
             // have operators and values; treating them as guided hid "is" behind "Pick how it compares…".
             guided={draft.path === 'scratch' && !draft.filterGroups.some((group) => group.filters.some((filter) => filter.field && filter.value !== undefined))}
