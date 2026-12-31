@@ -26,6 +26,7 @@ import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode
 import { recordMatchesFilterGroups } from './filterMatch';
 import { relatedField, withRelatedValues } from './relatedFields';
 import { ColumnMenu } from './ColumnMenu';
+import { requestIndex } from './queryCheck';
 import { ManageFieldsDialog, type DraftField, type ViewFields } from './ManageFieldsDialog';
 import { resolveReplacement } from './StatusConfig';
 import { ConditionalFormatDialog } from './ConditionalFormatDialog';
@@ -2103,6 +2104,7 @@ export function Specimen({
           linkCount={(code, linked) => linksTo(liveRecordsOf(table), code, linked)}
           taskLinkCount={(code, linked) => linksTo(liveRecordsOf('Task'), code, linked)}
           usage={(code, value) => valueCount(liveRecordsOf(table), code, value)}
+          onIndexQuery={requestIndex}
           onRunQuery={(query) => readableOf(matchedBy(query.filterGroups, query.groupMatch)).length}
           taskUsage={(code, value) => valueCount(liveRecordsOf('Task'), code, value)}
           fieldPlaces={(code) => {

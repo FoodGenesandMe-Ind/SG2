@@ -222,6 +222,8 @@ Physical columns are company-wide. A field exists once on the Shots table, wheth
 
 The application watches its own queries and page loads. A filter that is used often, such as Events by actor for a person's Activity tab, or records by `created_by` or `updated_by`, gets an index without an admin asking for one. The platform records how long each query and page load takes. When a query or page load is slower than the acceptable threshold, it acts: add or rebuild the index, narrow the query, page the result, or materialize a costly derived list. If the load stays unacceptable after that, it files an issue with HQ, with the query shape, the table, the duration, and the company, so the platform team can fix the cause.
 
+A person can also ask for an index. When someone saves a page or tab query that is expected to be slow, and an index would help, the app offers one. This is a head start, not a requirement: the platform still indexes what is used often, and drops a requested index that goes unused, because every index makes saving records a little slower.
+
 Person Activity is the same kind of cost as a Created or Updated reverse list: both filter a large set by a person. An index on the Event actor, and on `created_by` and `updated_by`, turns that scan into a lookup. The reverse lists stay hidden by default because they are rarely needed, not because an indexed lookup would be too expensive to offer.
 
 ### 4.4 Layered configuration

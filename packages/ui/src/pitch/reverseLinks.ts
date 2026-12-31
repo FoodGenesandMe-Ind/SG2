@@ -33,6 +33,11 @@ export function setLinkContext(
   reverseFieldCache.clear();
 }
 
+/** A table's records with this session's changes: added ones in, deleted ones out, renames applied. */
+export function liveRecordsFor(table: string): AnyRecord[] {
+  return liveRecords(table);
+}
+
 function pointsAtRecords(field: EffectiveField) {
   return !field.reverseOf && !field.related && (field.type === 'link' || field.type === 'multi_link' || field.type === 'person');
 }

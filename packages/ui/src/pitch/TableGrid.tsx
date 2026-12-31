@@ -9,7 +9,7 @@ import {
 } from '@sgp/mock-data';
 import { formatNumber } from './numberDisplay';
 import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
-import { CellEditor, choiceKind, choiceOptions, choiceValue, commitField, fieldEditable, fieldEditText, type FieldChange } from './cellEdit';
+import { canClear, CellEditor, choiceKind, choiceOptions, choiceValue, commitField, fieldEditable, fieldEditText, type FieldChange } from './cellEdit';
 import { ChoiceEditor } from './ChoiceEditor';
 import { IconCellEditor } from './IconCellEditor';
 import { onShotSurfaceContextMenu } from './recordActions';
@@ -450,7 +450,7 @@ export function useInlineEdit({
   /** Whether a record (or one field of it) can change now; otherwise the toast says why. */
   const canChange = (shotId: string, field?: EffectiveField) => {
     if (!onEditRecord) {
-      toast.show('You can view these records but not edit them.', 'eye');
+      toast.show(VIEW_ONLY, 'eye');
       return false;
     }
     if (isLocked(shotId)) {
@@ -670,10 +670,15 @@ export function LockedNotice({
       {/* A wide row can scroll sideways, so its message stays at the visible left edge. */}
       <span className={`flex items-center gap-1.5 ${wide ? 'sticky left-10' : ''}`}>
         <Icon name={icon} size={13} className="shrink-0" />
-        {message ?? (system ? 'System-locked records are read-only.' : 'Record is locked. Contact your admin to unlock it.')}
+        {message ?? lockedMessage(system)}
       </span>
     </span>
   );
+}
+
+/** What a locked record says when someone tries to change it, and beside its fields on a detail page. */
+export function lockedMessage(system: boolean) {
+  return system ? 'System-locked records are read-only.' : 'Record is locked. Contact your admin to unlock it.';
 }
 
 /** The Locked field's value as text. A lock the system set reads System lock, so it is told apart from a person's. */
@@ -802,6 +807,8 @@ export function EditableCell({
             options={options()}
             value={isLock ? [lock && lock !== 'open' ? 'locked' : 'open'] : choiceValue(field, shot)}
             multiple={kind === 'multi'}
+            chip={field.type === 'link' || field.type === 'person'}
+            canRemove={kind === 'multi' || canClear(field)}
             heading={heading}
             onCommit={onCommit}
           />
@@ -837,6 +844,8 @@ export function EditableCell({
     </span>
   );
 }
+
+export const VIEW_ONLY = 'You can view these records but not edit them.';
 
 /** The Locked field's pick list: a double-click opens it, so a stray click never changes a lock. */
 const LOCK_CHOICES = [

@@ -13,6 +13,19 @@ const EDITABLE = new Set(['text', 'number', 'date', 'datetime', 'status', 'list'
 /** Tables the platform keeps for itself; nothing links to their records from a cell. */
 const NOT_LINKABLE = new Set(tables.filter((table) => table.linkable === false).map((table) => table.api_name));
 
+/** Person fields that say who did something. The platform writes them, so nobody can put another name on it. */
+const WHO_DID_IT = new Set(['created_by', 'updated_by', 'who', 'author', 'reviewed_by']);
+
+/** The tables a link or person field points at. */
+function linkTables(field: EffectiveField): string[] {
+  return field.type === 'person' ? ['Person'] : (field.linkTo ?? []);
+}
+
+/** Whether a field that holds one record can be left empty. The app's own links, such as a Shot's Sequence, cannot. */
+export function canClear(field: EffectiveField) {
+  return !field.required && (field.type === 'person' || (field.type === 'link' && !field.system));
+}
+
 export function fieldEditable(field: EffectiveField, table?: string) {
   if (field.related || field.api_name === 'project') return false;
   if (field.reverseOf && reverseReadOnly(field)) return false;
@@ -23,6 +36,7 @@ export function fieldEditable(field: EffectiveField, table?: string) {
   if (field.type === 'link' || field.type === 'multi_link') {
     return (field.linkTo ?? []).some((code) => !NOT_LINKABLE.has(code) && recordsOf(code).length > 0);
   }
+  if (field.type === 'person') return !WHO_DID_IT.has(field.api_name);
   if (field.type === 'checkbox') return true;
   return EDITABLE.has(field.type);
 }
@@ -31,7 +45,7 @@ export function fieldEditable(field: EffectiveField, table?: string) {
 export function choiceKind(field: EffectiveField, table?: string): 'single' | 'multi' | null {
   if (!fieldEditable(field, table)) return null;
   if (field.type === 'multi_link') return 'multi';
-  if (field.type === 'status' || field.type === 'list' || field.type === 'link' || field.type === 'checkbox') return 'single';
+  if (field.type === 'status' || field.type === 'list' || field.type === 'link' || field.type === 'person' || field.type === 'checkbox') return 'single';
   return null;
 }
 
@@ -46,7 +60,7 @@ export function choiceOptions(field: EffectiveField, shot: AnyRecord): ChoiceOpt
       { id: 'false', label: 'No', keywords: 'no false off' },
     ];
   }
-  const tables = field.linkTo ?? [];
+  const tables = linkTables(field);
   const options: ChoiceOption[] = [];
   for (const table of tables.filter((code) => !NOT_LINKABLE.has(code))) {
     for (const record of linkableRecords(table, shot.project ?? null)) {
@@ -122,17 +136,18 @@ export function commitField(
     if (lock !== 'open') return { ok: false, reason: locked };
     return { ok: true, changed: true, patch: { [field.api_name]: stored } as Partial<AnyRecord> };
   }
-  if (field.type === 'link' || field.type === 'multi_link') {
+  if (field.type === 'link' || field.type === 'person' || field.type === 'multi_link') {
     const allowed = new Set(choiceOptions(field, shot).map((option) => option.id));
     const ids = (Array.isArray(input) ? input : [input]).filter(Boolean);
     if (ids.some((id) => !allowed.has(id))) return { ok: false, reason: 'Pick a record this field can link to.' };
-    if (field.type === 'link' && ids.length !== 1) return { ok: false, reason: 'Pick one record.' };
-    const stored = field.type === 'link' ? ids[0]! : ids;
-    const changed = JSON.stringify(choiceValue(field, shot)) !== JSON.stringify(field.type === 'link' ? [stored] : stored);
+    const one = field.type !== 'multi_link';
+    if (one && ids.length !== 1 && !(ids.length === 0 && canClear(field))) return { ok: false, reason: field.type === 'person' ? 'Pick a person.' : 'Pick one record.' };
+    const stored = one ? (ids[0] ?? null) : ids;
+    const changed = JSON.stringify(choiceValue(field, shot)) !== JSON.stringify(ids);
     if (!changed) return { ok: true, changed: false, patch: {} };
     if (lock !== 'open') return { ok: false, reason: locked };
-    if (field.reverseOf) return { ok: true, changed: true, patch: {}, reverse: { record: shot, field, ids: Array.isArray(stored) ? stored : [stored] } };
-    return { ok: true, changed: true, patch: { [field.api_name]: stored } as Partial<AnyRecord> };
+    if (field.reverseOf) return { ok: true, changed: true, patch: {}, reverse: { record: shot, field, ids } };
+    return { ok: true, changed: true, patch: { [field.api_name]: stored } as unknown as Partial<AnyRecord> };
   }
   const text = Array.isArray(input) ? (input[0] ?? '') : input;
   const trimmed = text.trim();

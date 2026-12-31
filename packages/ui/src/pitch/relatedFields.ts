@@ -2,7 +2,8 @@ import { resolveTableConfig, type EffectiveField } from '@sgp/mock-data';
 import { findRecord, idsOfValue, tableLabel, type AnyRecord } from './records';
 import { reverseFieldByCode, reverseFieldsFor, reverseIdsOf } from './reverseLinks';
 
-function fieldsOf(table: string, projectId: string | null): EffectiveField[] {
+/** A table's fields with the links other tables make to it, such as a Shot's Tasks. */
+export function fieldsWithReverse(table: string, projectId: string | null): EffectiveField[] {
   const scoped = table === 'Person' || table === 'Project' ? null : projectId;
   const fields = resolveTableConfig(table, scoped)?.fields ?? [];
   const derived = reverseFieldsFor(table, scoped).filter((field) => !field.hidden && !fields.some((item) => item.api_name === field.api_name));
@@ -51,7 +52,7 @@ type RelatedSteps = NonNullable<EffectiveField['related']>['steps'];
 export function hopChildren(field: EffectiveField, projectId: string | null): EffectiveField[] {
   if (field.related?.field === '') {
     const many = !!field.related.many;
-    return fieldsOf(field.related.table, projectId).map((child) => leaf(field, child, field.related!.table, many || child.type === 'multi_link', field.related!.steps));
+    return fieldsWithReverse(field.related.table, projectId).map((child) => leaf(field, child, field.related!.table, many || child.type === 'multi_link', field.related!.steps));
   }
   const hop = hopLink(field);
   if (!hop) return [];
@@ -78,7 +79,7 @@ export function hopChildren(field: EffectiveField, projectId: string | null): Ef
   }
   const table = hop.tables[0]!;
   const steps: RelatedSteps = [...(field.related?.steps ?? []), { field: field.related?.field || field.api_name, table, many }];
-  return fieldsOf(table, projectId).map((child) => leaf(field, child, table, many || child.type === 'multi_link', steps));
+  return fieldsWithReverse(table, projectId).map((child) => leaf(field, child, table, many || child.type === 'multi_link', steps));
 }
 
 /** One hop, the fields directly through this link. */

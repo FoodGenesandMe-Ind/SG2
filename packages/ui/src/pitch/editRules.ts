@@ -89,20 +89,24 @@ export type EditBlock = (record: AnyRecord, field: EffectiveField) => string | n
 export const EditBlockContext = createContext<EditBlock | null>(null);
 
 /**
- * The viewer's project permission may allow Edit on a field only under a condition, as the Permissions page sets it
+ * The viewer's permission may let them only read a field, or may allow Edit only under a condition, as the Permissions page sets it
  * ("Edit only when 'Assigned to' is the current person"). A record that does not meet it reads only, and the reason is
  * that condition. Conditions this check cannot read do not block.
  */
 export function conditionBlock(
   roles: RoleDraft[],
   viewerId: string,
-  _projectId: string,
+  projectId: string | null,
   table: string,
   record: AnyRecord,
   field: EffectiveField,
   fields: EffectiveField[],
 ): string | null {
-  const role = roleForRecord(roles, viewerId, table, record);
+  // A reverse field writes to the records that link here (a person's Tasks set Assigned to), so that field's permission counts.
+  const [ownerTable, ownerField] = field.reverseOf?.split('.') ?? [];
+  const role = field.reverseOf ? roleForRecord(roles, viewerId, ownerTable!, { id: '', project: record.project ?? projectId } as AnyRecord) : roleForRecord(roles, viewerId, table, record);
+  const access = role?.tables[ownerTable ?? table]?.[ownerField ?? field.api_name];
+  if (role && access && !(access.kind === 'write' && access.edit)) return `${field.label}: Read only (your permission: ${role.name}).`;
   const condition = role ? conditionOf(role, table, field.api_name) : undefined;
   if (!role || !condition || condition.column !== 'edit') return null;
   const named = (label: string) => fields.find((item) => item.label === label);

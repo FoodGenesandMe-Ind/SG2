@@ -27,7 +27,7 @@ import { findRecord, idsOfValue, nameKey, recordById, recordName, recordNameLabe
 import { DetailFrame } from './DetailFrame';
 import { HeaderButton } from './detailParts';
 import type { TabMenuProps } from './TabPage';
-import { EditableCell, MultiLinkCell, useInlineEdit } from './TableGrid';
+import { EditableCell, lockedMessage, MultiLinkCell, useInlineEdit, VIEW_ONLY } from './TableGrid';
 import { fieldEditable } from './cellEdit';
 import { EditBlockContext, type EditBlock } from './editRules';
 import { linkedNameList, linkIdsOf, projectPermissionLinks, viewsFor } from './tablePage';
@@ -92,7 +92,8 @@ function DetailValue({
       direction={ctx.direction}
       statusDisplay={ctx.statusDisplay}
       fields={fields}
-      inline
+      // On the Info tab the whole row takes the double-click, so an empty value is as easy to edit as a long one.
+      inline={slot !== 'info'}
       {...edit.cellProps(record, field, slot)}
     >
       {shown}
@@ -272,6 +273,7 @@ export function RecordInfo({
   ctx,
   name,
   edit,
+  readOnly,
   menu,
   savedHidden,
   onSaveHidden,
@@ -282,6 +284,8 @@ export function RecordInfo({
   ctx: Ctx;
   name: string;
   edit: DetailEdit | null;
+  /** Why none of these fields can be edited now. */
+  readOnly?: { icon: string; text: string };
   menu: TabMenuProps;
   /** Whether the tab was saved with hidden fields showing. */
   savedHidden: boolean;
@@ -313,6 +317,12 @@ export function RecordInfo({
         <span className="text-fg-subtle">
           {shown.length} fields on this {singular(tableLabel(table))}
         </span>
+        {readOnly && (
+          <span className="flex items-center gap-1.5 text-fg-muted" title={readOnly.text}>
+            <Icon name={readOnly.icon} size={13} className="shrink-0" />
+            {readOnly.text}
+          </span>
+        )}
         {hiddenCount > 0 && (
           <label className="ml-auto flex items-center gap-1.5 text-fg-muted">
             <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} className="accent-[var(--sgp-color-accent)]" />
@@ -434,6 +444,8 @@ export function RecordDetail({
   const kind = tableKind(table, record.project ?? PROJECT_ID);
   const name = recordName(table, record);
   const label = tableLabel(table);
+  const lock = source.lockOf?.(table, record.id) ?? 'open';
+  const readOnly = !source.onEditRecord ? { icon: 'eye', text: VIEW_ONLY } : lock !== 'open' ? { icon: 'lock', text: lockedMessage(lock === 'system') } : undefined;
   const siblings = recordsOf(table, source.overrides).filter((row) => row.project == null || row.project === record.project);
   const index = siblings.findIndex((row) => row.id === record.id);
   const status = fields.find((f) => f.type === 'status' && record[f.api_name]);
@@ -471,6 +483,7 @@ export function RecordDetail({
             ctx={ctx}
             name={name}
             edit={edit}
+            readOnly={readOnly}
             menu={menu}
             savedHidden={!!item.showHidden}
             onSaveHidden={onSaveHidden}

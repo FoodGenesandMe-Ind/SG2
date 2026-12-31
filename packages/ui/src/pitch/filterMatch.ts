@@ -54,6 +54,10 @@ export function recordMatchesFilter(record: AnyRecord, filter: Filter, ctx?: Mat
     if (Array.isArray(raw)) return raw.length === 0;
     return raw == null || raw === '';
   }
+  if (filter.op === 'contains') {
+    const needle = String(value ?? '').trim().toLowerCase();
+    return list(raw).some((item) => String(item).toLowerCase().includes(needle));
+  }
   if (!Array.isArray(raw)) {
     if (filter.op === 'is') return raw === value;
     if (filter.op === 'is_not') return raw !== value;

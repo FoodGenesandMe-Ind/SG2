@@ -21,7 +21,7 @@ import { nextSort } from './columns';
 import type { Direction } from './directions';
 import { Gantt, type GanttColumn, type GanttLabelOption, type GanttLayout, type GanttRow } from './Gantt';
 import { Icon } from './Icon';
-import { Avatar, personName } from './people';
+import { PersonLink, personName } from './people';
 import { relatedField, withRelatedValues } from './relatedFields';
 import { findRecord, recordName, type AnyRecord } from './records';
 import { EditableCell, RecordCell, RecordNameLink, useInlineEdit } from './TableGrid';
@@ -175,8 +175,9 @@ export function taskBucket(task: Task, field: string, statusDisplay: StatusDispl
     return { key: task.link || 'none', label, detail: '', sort: label };
   }
   if (field === 'assigned_to') {
+    if (!task.assigned_to) return { key: 'none', label: 'None', detail: '', sort: '\uffff' };
     const label = personName(task.assigned_to);
-    return { key: task.assigned_to || 'none', label, detail: '', sort: label };
+    return { key: task.assigned_to, label, detail: '', sort: label };
   }
   const all = fields ?? resolveTableConfig('Task', task.project)?.fields;
   const def = all?.find((item) => item.api_name === field);
@@ -197,8 +198,7 @@ export function taskBucket(task: Task, field: string, statusDisplay: StatusDispl
 /** Task columns to the left of the chart when a page has not chosen its own. */
 export const DEFAULT_GANTT_COLUMNS = ['name', 'assigned_to', 'status', 'todos'];
 
-const GANTT_WIDTH: Record<string, string> = { name: '12rem', assigned_to: '4.5rem', todos: '7rem', start_date: '6.5rem', due_date: '6.5rem', bid_days: '4rem', logged_days: '4.5rem' };
-const GANTT_LABEL: Record<string, string> = { assigned_to: 'Assigned' };
+const GANTT_WIDTH: Record<string, string> = { name: '12rem', assigned_to: '10rem', todos: '7rem', start_date: '6.5rem', due_date: '6.5rem', bid_days: '4rem', logged_days: '4.5rem' };
 
 /** Any Task field as plain text, for a gantt column. */
 function taskFieldText(task: Task, code: string, statusDisplay: StatusDisplay, fields: EffectiveField[]): string {
@@ -265,7 +265,7 @@ export function TasksGantt({
     .filter((field): field is NonNullable<typeof field> => !!field)
     .map((field) => ({
       key: field.api_name,
-      label: GANTT_LABEL[field.api_name] ?? field.label,
+      label: field.label,
       width: field.api_name === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : field.type === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : GANTT_WIDTH[field.api_name] ?? '8rem',
     }));
 
@@ -282,7 +282,7 @@ export function TasksGantt({
         ? { name: RESTRICTED_LINK, assignee: '', status: '', dates: '', bid: '' }
         : {
             name: task.name,
-            assignee: personName(task.assigned_to),
+            assignee: task.assigned_to ? personName(task.assigned_to) : '',
             status: choiceLabel(statusField, task.status),
             dates: `${formatDate(task.start_date)} to ${formatDate(task.due_date)}`,
             bid: `${task.bid_days}d`,
@@ -313,7 +313,7 @@ export function TasksGantt({
               )}
             </span>
           );
-        } else if (column.key === 'assigned_to') value = <Avatar personId={task.assigned_to} />;
+        } else if (column.key === 'assigned_to') value = task.assigned_to ? <PersonLink personId={task.assigned_to} /> : <span className="text-fg-subtle">-</span>;
         else if (column.key === 'todos') value = <TodoSummary task={task} />;
         else if (def.type === 'list' || def.type === 'status') {
           value = <ChoicePill field={def} code={String(task[column.key as keyof Task] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;

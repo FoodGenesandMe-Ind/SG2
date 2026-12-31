@@ -500,6 +500,7 @@ export function QuerySetup({
       {draft.path && draft.table && (
         <Step number={next()} stepKey="where" who={who} ownerTable={ownerTable} projectId={projectId}>
           <FilterGroupsEditor
+            table={draft.table}
             fields={linked}
             projectId={projectId}
             groupMatch={draft.groupMatch}

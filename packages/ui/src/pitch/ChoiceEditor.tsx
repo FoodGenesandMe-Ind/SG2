@@ -28,13 +28,14 @@ export function matchesChoice(option: ChoiceOption, query: string) {
 
 /**
  * Edits a pick-list cell: a status or list value, a link, or several links.
- * Multiple values show as chips; the list shows ten at a time and loads ten more as it scrolls.
+ * Linked records show as chips, one or several. The list shows ten at a time and loads ten more as it scrolls.
  */
 export function ChoiceEditor({
   anchorRef,
   options,
   value,
   multiple,
+  chip = false,
   canRemove = true,
   heading,
   onCommit,
@@ -44,6 +45,8 @@ export function ChoiceEditor({
   /** Chosen ids. A single pick has at most one. */
   value: string[];
   multiple: boolean;
+  /** A single pick shows its value as a chip too. Picking another replaces it. */
+  chip?: boolean;
   /** Removing chips needs permission; without it, chips stay and only additions are allowed. */
   canRemove?: boolean;
   /** Shown above the list when the pick applies to more than one record. */
@@ -53,13 +56,16 @@ export function ChoiceEditor({
   const [chosen, setChosen] = useState<string[]>(value);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(PAGE);
-  const [active, setActive] = useState(() => (multiple ? 0 : Math.max(0, options.findIndex((option) => option.id === value[0]))));
+  const [active, setActive] = useState(() => (multiple || chip ? 0 : Math.max(0, options.findIndex((option) => option.id === value[0]))));
   const [chipFocus, setChipFocus] = useState<string | null>(null);
   const [place, setPlace] = useState<{ left: number; top: number; width: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const done = useRef(false);
+  /** An arrow key moved the highlight, so Enter means that row. */
+  const moved = useRef(false);
+  const chips = multiple || chip;
 
   const byId = useMemo(() => new Map(options.map((option) => [option.id, option])), [options]);
   const matches = options.filter((option) => (!multiple || !chosen.includes(option.id)) && matchesChoice(option, query));
@@ -157,7 +163,7 @@ export function ChoiceEditor({
     >
       {heading && <p className="border-b border-line px-2 py-1 text-xs font-semibold text-fg">{heading}</p>}
       <div className="flex min-h-7 flex-wrap items-center gap-1 border-b border-line p-1">
-        {multiple &&
+        {chips &&
           chosen.map((id) => {
             const option = byId.get(id);
             const focused = chipFocus === id;
@@ -167,6 +173,7 @@ export function ChoiceEditor({
                 data-chip-id={id}
                 className={`inline-flex max-w-full items-center gap-1 rounded-sm bg-accent-subtle pr-0.5 pl-1.5 text-sm ${focused ? 'outline outline-2 outline-accent' : ''}`}
                 style={row}
+                title={chip && !canRemove ? 'This cannot be left empty. Pick another record to replace it.' : undefined}
                 onClick={() => {
                   setChipFocus(focused ? null : id);
                   inputRef.current?.focus();
@@ -195,7 +202,7 @@ export function ChoiceEditor({
           ref={inputRef}
           aria-label="Edit cell"
           value={query}
-          placeholder={multiple ? (chosen.length ? 'Add' : 'Type to find') : byId.get(value[0] ?? '')?.label ?? 'Type to find'}
+          placeholder={chips ? (chosen.length ? (multiple ? 'Add' : 'Replace') : 'Type to find') : byId.get(value[0] ?? '')?.label ?? 'Type to find'}
           className="min-w-16 flex-1 bg-transparent px-1 text-sm text-fg outline-none placeholder:text-fg-subtle"
           style={row}
           onChange={(event) => {
@@ -219,22 +226,24 @@ export function ChoiceEditor({
               event.preventDefault();
               const next = Math.min(active + 1, matches.length - 1);
               if (next >= limit) setLimit((current) => current + PAGE);
+              moved.current = true;
               setActive(Math.max(0, next));
               return;
             }
             if (event.key === 'ArrowUp') {
               event.preventDefault();
+              moved.current = true;
               setActive((current) => Math.max(0, current - 1));
               return;
             }
             if (event.key === 'Enter') {
               event.preventDefault();
               const option = matches[active];
-              if (option && (query || !multiple)) pick(option);
+              if (option && (query || !chips || (chip && moved.current))) pick(option);
               else finish('save');
               return;
             }
-            if ((event.key === 'Backspace' || event.key === 'Delete') && query === '' && multiple && canRemove) {
+            if ((event.key === 'Backspace' || event.key === 'Delete') && query === '' && chips && canRemove) {
               event.preventDefault();
               if (chipFocus) {
                 remove(chipFocus);
@@ -243,7 +252,7 @@ export function ChoiceEditor({
               if (event.key === 'Backspace') setChipFocus(chosen[chosen.length - 1] ?? null);
               return;
             }
-            if (event.key === 'ArrowLeft' && query === '' && multiple && chosen.length) {
+            if (event.key === 'ArrowLeft' && query === '' && chips && chosen.length) {
               event.preventDefault();
               const index = chipFocus ? chosen.indexOf(chipFocus) : chosen.length;
               setChipFocus(chosen[Math.max(0, index - 1)] ?? null);
@@ -259,7 +268,7 @@ export function ChoiceEditor({
       </div>
       <div ref={listRef} role="listbox" aria-label="Options" className="max-h-44 overflow-y-auto p-1" onScroll={loadMore}>
         {visible.map((option, index) => {
-          const current = !multiple && option.id === value[0];
+          const current = !multiple && option.id === (chip ? chosen[0] : value[0]);
           return (
             <div
               key={option.id}

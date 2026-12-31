@@ -78,7 +78,7 @@ function clash(filters: Filter[], fieldOf: FieldOf): { filters: Filter[]; notNum
     const refused = own.filter((filter) => filter.op === 'is_not' || filter.op === 'not_in');
     const inTable = own.filter((filter) => filter.op === 'is_type');
     const empty = own.find((filter) => filter.op === 'is_null');
-    const holds = wanted[0] ?? inTable[0] ?? compared[0];
+    const holds = wanted[0] ?? inTable[0] ?? compared[0] ?? own.find((filter) => filter.op === 'contains');
     if (empty && holds) return { filters: [empty, holds] };
 
     for (const want of wanted) {
@@ -116,12 +116,23 @@ function narrows(filter: Filter, fieldOf: FieldOf): boolean {
   return filter.field === 'id' || type === 'link' || type === 'multi_link' || type === 'person';
 }
 
-function queryNarrows(groups: FilterGroup[], groupMatch: FilterMatch, fieldOf: FieldOf): boolean {
+/** Fields with few different values. An index on one still leaves most of the table to read. */
+const FEW_VALUES = new Set(['checkbox', 'status', 'list']);
+
+/** True when an index would let the database go straight to this filter's records. It cannot for "is not" or "contains". */
+function indexHelps(filter: Filter, fieldOf: FieldOf): boolean {
+  if (!['is', 'in', 'lt', 'gt'].includes(filter.op)) return false;
+  const type = fieldOf(filter.field)?.type;
+  return !!type && !COMPUTED.has(type) && !FEW_VALUES.has(type);
+}
+
+/** True when the filters that pass `helps` are enough to keep the query from reading the whole table. */
+function queryNarrows(groups: FilterGroup[], groupMatch: FilterMatch, helps: (filter: Filter) => boolean): boolean {
   if (groups.some((group) => group.filters.some(isProjectBinding))) return true;
   const used = groups.map((group) => ({ ...group, filters: group.filters.filter((filter) => !lacksValue(filter)) })).filter((group) => group.filters.length);
   if (!used.length) return false;
   const ok = (group: FilterGroup) =>
-    group.match === 'any' ? group.filters.every((filter) => narrows(filter, fieldOf)) : group.filters.some((filter) => narrows(filter, fieldOf));
+    group.match === 'any' ? group.filters.every(helps) : group.filters.some(helps);
   return groupMatch === 'any' ? used.every(ok) : used.some(ok);
 }
 
@@ -140,6 +151,8 @@ export interface QueryWarning {
   /** The question to ask before saving. */
   question: string;
   reasons: string[];
+  /** The fields an index would cover. Set only when an index would fix everything that makes the query slow. */
+  indexFields?: string[];
 }
 
 /** A warning for a complete query that cannot find anything, or that is likely to be slow. */
@@ -169,7 +182,12 @@ export function queryWarning({
   }
 
   const slow: string[] = [];
-  if ((table === 'Event' || recordsOf(table).length >= LARGE_TABLE) && !queryNarrows(groups, groupMatch, fieldOf)) {
+  const indexFields = new Set<string>();
+  let indexFixes = true;
+  const helps = (filter: Filter) => !lacksValue(filter) && indexHelps(filter, fieldOf);
+  if ((table === 'Event' || recordsOf(table).length >= LARGE_TABLE) && !queryNarrows(groups, groupMatch, (filter) => narrows(filter, fieldOf))) {
+    if (queryNarrows(groups, groupMatch, helps)) for (const filter of groups.flatMap((group) => group.filters).filter(helps)) indexFields.add(filter.field);
+    else indexFixes = false;
     slow.push(`It reads every record in ${tableLabel(table)}. Add a filter for a project, a person, or a linked record.`);
   }
   for (const filter of groups.flatMap((group) => group.filters)) {
@@ -179,9 +197,30 @@ export function queryWarning({
     const many = manyLinks(table, field);
     if (steps.length >= LONG_PATH) slow.push(`"${describe(filter)}" follows ${steps.length} links for every record.`);
     else if (many >= MANY_PATHS) slow.push(`"${describe(filter)}" follows ${many} links that each lead to many records.`);
+    else continue;
+    if (helps(filter)) indexFields.add(filter.field);
+    else indexFixes = false;
   }
   if (!slow.length) return undefined;
-  return { kind: 'slow', question: 'This query is expected to take an unusually long time. Continue?', reasons: [...new Set(slow)].slice(0, 5) };
+  return { kind: 'slow', question: 'This query is expected to take an unusually long time. Continue?', reasons: [...new Set(slow)].slice(0, 5), indexFields: indexFixes && indexFields.size ? [...indexFields] : undefined };
+}
+
+/** An index someone agreed to. The database builds it; the prototype has none, so it only remembers the request. */
+export interface IndexRequest {
+  table: string;
+  fields: string[];
+}
+
+const requested = new Set<string>();
+const indexKey = ({ table, fields }: IndexRequest) => `${table}:${[...fields].sort().join(',')}`;
+
+export function requestIndex(request: IndexRequest) {
+  requested.add(indexKey(request));
+}
+
+/** True once someone has agreed to this index, so nobody is asked twice. */
+export function indexRequested(request: IndexRequest): boolean {
+  return requested.has(indexKey(request));
 }
 
 /** "Query returned 30 records in 2.1 seconds". */

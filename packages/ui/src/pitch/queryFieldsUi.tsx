@@ -484,6 +484,7 @@ export function QueryOptions({
       <div className="flex flex-col gap-1">
         <span className="text-sm text-fg-muted">Where</span>
         <FilterGroupsEditor
+          table={query.table}
           fields={linkedFields}
           projectId={projectId}
           groupMatch={query.groupMatch ?? 'all'}

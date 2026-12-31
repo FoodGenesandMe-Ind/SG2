@@ -26,6 +26,7 @@ import { RulesBoard } from './FieldFormats';
 import { CompactGroupSort, type GroupField } from './GroupDialog';
 import { ConfigureViewPreview, type ConfigurePreview } from './ConfigureViewPreview';
 import { isProjectScopedPage, QueryBuilder, type PendingQuery } from './QueryBuilder';
+import type { IndexRequest } from './queryCheck';
 import type { ThisRecord } from './filterEditor';
 import { VIEW_ICON, VIEW_LABEL } from './tablePage';
 import { tableKind } from './tableKind';
@@ -241,6 +242,7 @@ export function ManageFieldsDialog({
   surface = 'page',
   thisRecord,
   onRunQuery,
+  onIndexQuery,
 }: {
   tableLabel: string;
   fields: EffectiveField[];
@@ -333,6 +335,8 @@ export function ManageFieldsDialog({
   surface?: 'page' | 'tab';
   /** On a tab, its query can point at the record that is open. */
   thisRecord?: ThisRecord;
+  /** Asks the database to index the page's or tab's query, once someone agrees. */
+  onIndexQuery?: (request: IndexRequest) => void;
   /** Runs a page or tab query and gives the number of records it returns, for the line in the first pane. */
   onRunQuery?: (query: { groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => number | Promise<number>;
 }) {
@@ -1525,6 +1529,7 @@ export function ManageFieldsDialog({
                   surface={surface}
                   thisRecord={thisRecord}
                   onRun={onRunQuery}
+                  onIndex={onIndexQuery}
                   onPending={(pending) => {
                     pendingQuery.current = pending;
                   }}

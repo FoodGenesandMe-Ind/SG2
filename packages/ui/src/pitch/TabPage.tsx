@@ -20,6 +20,7 @@ import { EditBlockContext, LinkReadContext } from './editRules';
 import { isQueryToken, recordMatchesFilterGroups } from './filterMatch';
 import { GanttZoomSlider, type GanttLayout } from './Gantt';
 import { groupingLabel, taskGroupFields } from './grouping';
+import { requestIndex } from './queryCheck';
 import { ManageFieldsDialog, type ViewFields } from './ManageFieldsDialog';
 import { PageMenu } from './PageMenu';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
@@ -568,6 +569,7 @@ export function TabPage({
                 linkCount={(code, linked) => linksTo(host.recordsOf(table), code, linked)}
                 taskLinkCount={(code, linked) => linksTo(host.recordsOf('Task'), code, linked)}
                 usage={(code, value) => valueCount(host.recordsOf(table), code, value)}
+                onIndexQuery={requestIndex}
                 onRunQuery={(query) => tabRows(tab, { ...draft, queryGroupMatch: query.groupMatch, queryFilterGroups: query.filterGroups }, record, projectId, host).length}
                 taskUsage={(code, value) => valueCount(host.recordsOf('Task'), code, value)}
                 noun={kind.noun}

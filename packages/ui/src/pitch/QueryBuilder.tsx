@@ -3,7 +3,6 @@ import {
   normalizeFilterGroups,
   projects,
   resolveTableConfig,
-  sequences,
   choiceLabel,
   tables,
   type EffectiveField,
@@ -11,14 +10,17 @@ import {
   type FilterGroup,
   type FilterMatch,
 } from '@sgp/mock-data';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { ApiJson } from './ApiJson';
 import { listsLinkedNow, toApiQuery } from './apiQuery';
-import { FilterGroupsEditor, OPS, type ThisRecord } from './filterEditor';
+import { LinkReadContext, type LinkRead } from './editRules';
+import { FilterGroupsEditor, OPS, pickedLabel, pickSource, type ThisRecord } from './filterEditor';
 import { isQueryToken, lacksValue } from './filterMatch';
 import { Icon } from './Icon';
-import { queryProblem, queryResultText, queryWarning, type QueryWarning } from './queryCheck';
-import { relatedField } from './relatedFields';
+import { ThemedPortal } from './Popover';
+import { indexRequested, queryProblem, queryResultText, queryWarning, type IndexRequest, type QueryWarning } from './queryCheck';
+import { fieldsWithReverse, relatedField } from './relatedFields';
+import { useToast } from './Toast';
 
 const height = { height: 'var(--sgp-row-compact)' };
 const control = 'min-w-0 rounded-md border border-line-strong bg-surface-sunken px-2 text-sm text-fg outline-none focus:border-accent disabled:cursor-default disabled:opacity-60';
@@ -46,7 +48,7 @@ function tableLabel(code: string) {
 }
 
 function fieldOf(table: string, code: string, projectId: string | null): EffectiveField | undefined {
-  const fields = resolveTableConfig(table, projectId)?.fields ?? [];
+  const fields = fieldsWithReverse(table, projectId);
   if (code.includes('.')) return relatedField(code, fields, projectId);
   return fields.find((field) => field.api_name === code && !field.hidden);
 }
@@ -55,40 +57,38 @@ function projectName(id: string) {
   return projects.find((item) => item.id === id)?.name ?? id;
 }
 
-function valueLabel(field: EffectiveField | undefined, value: Filter['value'], owner?: ThisRecord): string {
+function valueLabel(table: string, field: EffectiveField | undefined, value: Filter['value'], owner?: ThisRecord, linkRead?: LinkRead | null): string {
   if (isQueryToken(value)) {
     const record = owner ? `this ${owner.label}` : 'this record';
     return value.field ? `${record}'s ${owner?.fields.find((item) => item.api_name === value.field)?.label ?? value.field}` : record;
   }
   if (value == null || value === '') return 'empty';
-  if (Array.isArray(value)) return value.map((item) => valueLabel(field, item)).join(', ');
+  if (Array.isArray(value)) return value.map((item) => valueLabel(table, field, item, owner, linkRead)).join(', ');
   if (field?.api_name === 'project') return projectName(String(value));
-  if (field?.api_name === 'sequence') {
-    const seq = sequences.find((item) => item.id === value);
-    return seq ? `${seq.name} (${seq.full_name})` : String(value);
-  }
+  const source = pickSource(field, table);
+  if (source) return pickedLabel(source, String(value), linkRead);
   if (field?.type === 'status' || field?.type === 'list') return choiceLabel(field, String(value)) || String(value);
   return String(value);
 }
 
-function describeFilter(table: string, filter: Filter, projectId: string | null, owner?: ThisRecord): string {
+function describeFilter(table: string, filter: Filter, projectId: string | null, owner?: ThisRecord, linkRead?: LinkRead | null): string {
   const field = fieldOf(table, filter.field, projectId);
   const label = field?.label ?? filter.field;
   const op = OPS.find((item) => item.value === filter.op)?.label ?? filter.op;
   if (filter.op === 'is_null') return `${label} ${op}`;
   if (filter.op === 'is_type') return `${label} ${op} ${tableLabel(String(filter.value ?? ''))}`;
-  return `${label} ${op} ${valueLabel(field, filter.value, owner)}`;
+  return `${label} ${op} ${valueLabel(table, field, filter.value, owner, linkRead)}`;
 }
 
-function describeGroup(table: string, group: FilterGroup, projectId: string | null, owner?: ThisRecord): string {
-  const parts = group.filters.map((filter) => describeFilter(table, filter, projectId, owner));
+function describeGroup(table: string, group: FilterGroup, projectId: string | null, owner?: ThisRecord, linkRead?: LinkRead | null): string {
+  const parts = group.filters.map((filter) => describeFilter(table, filter, projectId, owner, linkRead));
   if (!parts.length) return '';
   const join = group.match === 'any' ? ' or ' : ' and ';
   return parts.length === 1 ? parts[0]! : `(${parts.join(join)})`;
 }
 
 /** Plain-language line for the current table and filter groups. */
-export function querySummary(table: string, groups: FilterGroup[], groupMatch: FilterMatch = 'all', owner?: ThisRecord): string {
+export function querySummary(table: string, groups: FilterGroup[], groupMatch: FilterMatch = 'all', owner?: ThisRecord, linkRead?: LinkRead | null): string {
   const flat = flattenFilters({ filterGroups: groups });
   const project = flat.find(isProjectBindingFilter);
   const projectId =
@@ -104,7 +104,7 @@ export function querySummary(table: string, groups: FilterGroup[], groupMatch: F
       filters: group.filters.filter((filter) => !isProjectBindingFilter(filter) && !lacksValue(filter)),
     }))
     .filter((group) => group.filters.length)
-    .map((group) => describeGroup(table, group, projectId, owner))
+    .map((group) => describeGroup(table, group, projectId, owner, linkRead))
     .filter(Boolean);
   if (!rest.length) return base;
   const join = groupMatch === 'any' ? ' or ' : ' and ';
@@ -112,9 +112,7 @@ export function querySummary(table: string, groups: FilterGroup[], groupMatch: F
 }
 
 function filterFields(table: string, projectId: string | null): EffectiveField[] {
-  const config = resolveTableConfig(table, projectId);
-  if (!config) return [];
-  return config.fields;
+  return resolveTableConfig(table, projectId) ? fieldsWithReverse(table, projectId) : [];
 }
 
 function projectIdFrom(groups: FilterGroup[]): string | null {
@@ -191,6 +189,7 @@ export function QueryBuilder({
   thisRecord,
   surface = 'page',
   onRun,
+  onIndex,
   onPending,
 }: {
   table: string;
@@ -205,11 +204,15 @@ export function QueryBuilder({
   surface?: 'page' | 'tab';
   /** Runs a query and gives the number of records it returns. Absent: no result line. */
   onRun?: (query: { groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => number | Promise<number>;
+  /** Asks the database to index a slow query, once someone agrees. Absent: the index is never offered. */
+  onIndex?: (request: IndexRequest) => void;
   /** Told about changes that are not saved yet, and null when there are none. */
   onPending?: (pending: PendingQuery | null) => void;
 }) {
   const [draft, setDraft] = useState<{ groupMatch: FilterMatch; userGroups: FilterGroup[] } | null>(null);
-  const [asking, setAsking] = useState<QueryWarning | null>(null);
+  const linkRead = useContext(LinkReadContext);
+  const toast = useToast();
+  const [asking, setAsking] = useState<{ warning: QueryWarning; step: 'continue' | 'index' } | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [flash, setFlash] = useState(0);
   const stored = filterGroups.length ? filterGroups : normalizeFilterGroups({ filters: [] });
@@ -237,8 +240,11 @@ export function QueryBuilder({
   const problem = changed ? queryProblem(userGroups, fieldFor) : undefined;
   const warning =
     changed && !problem
-      ? queryWarning({ table, groups: allGroups, groupMatch: match, fieldOf: fieldFor, describe: (filter) => describeFilter(table, filter, projectId, thisRecord) })
+      ? queryWarning({ table, groups: allGroups, groupMatch: match, fieldOf: fieldFor, describe: (filter) => describeFilter(table, filter, projectId, thisRecord, linkRead) })
       : undefined;
+
+  const index: IndexRequest | undefined = warning?.indexFields && { table, fields: warning.indexFields };
+  const offerIndex = !!onIndex && !!index && !indexRequested(index);
 
   const cancel = () => {
     setDraft(null);
@@ -296,7 +302,7 @@ export function QueryBuilder({
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <p className="text-sm text-fg">{projectLocked ? `${tableLabel(table)} where Project is current_project` : querySummary(table, assembleGroups(scope, userGroups), match, thisRecord)}</p>
+      <p className="text-sm text-fg">{projectLocked ? `${tableLabel(table)} where Project is current_project` : querySummary(table, assembleGroups(scope, userGroups), match, thisRecord, linkRead)}</p>
       {run && (
         <p role="status" className="relative -mt-2 w-fit text-sm text-fg-muted" title={changed ? 'This is for the saved query. Update query runs the new one.' : 'How many records the saved query returns to you, and how long it took.'}>
           {run.state === 'running'
@@ -343,6 +349,7 @@ export function QueryBuilder({
       </div>
 
       <FilterGroupsEditor
+        table={table}
         fields={fields}
         projectId={projectId}
         groupMatch={match}
@@ -359,7 +366,7 @@ export function QueryBuilder({
             style={height}
             disabled={!!problem}
             title={problem ?? `Save this query and show its records on the ${surface}`}
-            onClick={() => (warning ? setAsking(warning) : save())}
+            onClick={() => (warning ? setAsking({ warning, step: 'continue' }) : save())}
           >
             Update query
           </button>
@@ -369,7 +376,35 @@ export function QueryBuilder({
           {problem && <span className="text-xs text-fg-subtle">{problem}</span>}
         </div>
       )}
-      {asking && <QueryWarningAsk warning={asking} onYes={save} onNo={() => setAsking(null)} />}
+      {toast.element && <ThemedPortal>{toast.element}</ThemedPortal>}
+      {asking?.step === 'continue' && (
+        <QueryAsk
+          key="continue"
+          question={asking.warning.question}
+          reasons={asking.warning.reasons}
+          noTitle="Go back to the query without saving it"
+          yesTitle={offerIndex ? 'Continue. Next, choose whether to index this query.' : 'Save this query and run it'}
+          onNo={() => setAsking(null)}
+          onYes={() => (offerIndex ? setAsking({ ...asking, step: 'index' }) : save())}
+          onLeave={() => setAsking(null)}
+        />
+      )}
+      {asking?.step === 'index' && index && (
+        <QueryAsk
+          key="index"
+          question="Index this query?"
+          reasons={['If this query will be frequently used, indexing could speed it up.']}
+          noTitle="Save and run this query without an index"
+          yesTitle="Save and run this query, and index it"
+          onNo={save}
+          onYes={() => {
+            onIndex?.(index);
+            toast.show('Index requested for this query.', 'check');
+            save();
+          }}
+          onLeave={() => setAsking(null)}
+        />
+      )}
       <ApiJson
         className="border-t border-line pt-3"
         value={apiQuery}
@@ -383,32 +418,52 @@ export function QueryBuilder({
   );
 }
 
-/** Asks before saving a query that cannot find anything, or is likely to be slow. Escape and No go back to the query. */
-function QueryWarningAsk({ warning, onYes, onNo }: { warning: QueryWarning; onYes: () => void; onNo: () => void }) {
+/** A yes or no question before a query saves. Escape, or a click outside, goes back to the query without saving. */
+function QueryAsk({
+  question,
+  reasons,
+  noTitle,
+  yesTitle,
+  onNo,
+  onYes,
+  onLeave,
+}: {
+  question: string;
+  reasons: string[];
+  noTitle: string;
+  yesTitle: string;
+  onNo: () => void;
+  onYes: () => void;
+  onLeave: () => void;
+}) {
   return (
-    <div data-leave-ask className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/70 p-4" role="presentation" onClick={onNo}>
+    <div data-leave-ask className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/70 p-4" role="presentation" onClick={onLeave}>
       <div
         role="dialog"
-        aria-label={warning.question}
+        aria-label={question}
         className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-warning bg-surface-raised p-4 text-fg"
         style={{ boxShadow: 'var(--sgp-shadow-overlay)' }}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
-          if (event.key === 'Escape') onNo();
+          if (event.key === 'Escape') onLeave();
         }}
       >
-        <h2 className="text-lg font-semibold">{warning.question}</h2>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg">
-          {warning.reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
+        <h2 className="text-lg font-semibold">{question}</h2>
+        {reasons.length === 1 ? (
+          <p className="text-sm text-fg">{reasons[0]}</p>
+        ) : (
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg">
+            {reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        )}
         <div className="flex justify-end gap-2">
-          <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title="Go back to the query without saving it" autoFocus onClick={onNo}>
+          <button type="button" className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title={noTitle} autoFocus onClick={onNo}>
             No
           </button>
-          <button type="button" className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover" style={height} title="Save this query and run it" onClick={onYes}>
+          <button type="button" className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover" style={height} title={yesTitle} onClick={onYes}>
             Yes
           </button>
         </div>

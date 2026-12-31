@@ -13,9 +13,12 @@ import { isQueryToken } from './filterMatch';
 import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
 import { relatedField } from './relatedFields';
-import { recordsOf, tableLabel, type AnyRecord } from './records';
+import { idsOfValue, nameKey, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 import { recycledProjectIds } from './recycleStore';
-import { useState } from 'react';
+import { ChoiceEditor, type ChoiceOption } from './ChoiceEditor';
+import { LinkReadContext, RESTRICTED_LINK, type LinkRead } from './editRules';
+import { liveRecordsFor } from './reverseLinks';
+import { useContext, useRef, useState } from 'react';
 
 function liveProjects() {
   const deleted = new Set(recycledProjectIds());
@@ -28,6 +31,7 @@ export const filterControl = 'min-w-0 rounded-md border border-line-strong bg-su
 export const OPS: Array<{ value: FilterOp; label: string }> = [
   { value: 'is', label: 'is' },
   { value: 'is_not', label: 'is not' },
+  { value: 'contains', label: 'contains' },
   { value: 'in', label: 'is any of' },
   { value: 'not_in', label: 'is none of' },
   { value: 'is_type', label: 'is a record in' },
@@ -39,6 +43,52 @@ export const OPS: Array<{ value: FilterOp; label: string }> = [
 /** The tables a link can point at, by label. */
 function tablesOf(field: EffectiveField | undefined): string[] {
   return [...(field?.linkTo ?? [])].sort((a, b) => tableLabel(a).localeCompare(tableLabel(b)));
+}
+
+/** The records a filter's value is picked from. `by` says what the filter keeps: the record's id, or its name as text. */
+export interface PickSource {
+  tables: string[];
+  by: 'id' | 'name';
+}
+
+/** Set for a link, a person, an ID, and a table's name field. Any other field has no records to pick from. */
+export function pickSource(field: EffectiveField | undefined, table: string): PickSource | null {
+  if (!field) return null;
+  if (field.type === 'person') return { tables: ['Person'], by: 'id' };
+  if (field.type === 'link' || field.type === 'multi_link') return field.linkTo?.length ? { tables: field.linkTo, by: 'id' } : null;
+  const owner = field.related?.table ?? table;
+  const code = field.related?.field || field.api_name;
+  if (code === 'id') return { tables: [owner], by: 'id' };
+  return field.type === 'text' && code === nameKey(owner) ? { tables: [owner], by: 'name' } : null;
+}
+
+/** A picked value in words: the record's name. A record the viewer cannot read has no name to them. */
+export function pickedLabel(source: PickSource, value: string, linkRead?: LinkRead | null): string {
+  if (source.by === 'name') return value;
+  for (const table of source.tables) {
+    const record = liveRecordsFor(table).find((item) => item.id === value);
+    if (record) return linkRead && !linkRead(table, value) ? RESTRICTED_LINK : recordName(table, record);
+  }
+  return value;
+}
+
+/** What the list offers: the project's records and company ones, or every project's on a company page. */
+function pickOptions(source: PickSource, projectId: string | null, linkRead: LinkRead | null): ChoiceOption[] {
+  const options = new Map<string, ChoiceOption>();
+  for (const table of source.tables) {
+    for (const record of liveRecordsFor(table)) {
+      if (projectId && record.project != null && record.project !== projectId) continue;
+      if (linkRead && !linkRead(table, record.id)) continue;
+      const label = recordName(table, record);
+      const id = source.by === 'name' ? label : record.id;
+      if (options.has(id)) continue;
+      // The same name can be in several projects, so a company page says which one. A name filter matches them all.
+      const project = !projectId && source.by === 'id' && typeof record.project === 'string' ? recordsOf('Project').find((item) => item.id === record.project)?.name : undefined;
+      const detail = [source.tables.length > 1 ? tableLabel(table) : undefined, project].filter(Boolean).join(' · ');
+      options.set(id, { id, label, keywords: typeof record.name === 'string' && record.name !== label ? record.name : undefined, detail: detail || undefined });
+    }
+  }
+  return [...options.values()];
 }
 
 export function filterOpLabel(op: FilterOp) {
@@ -88,6 +138,7 @@ export interface ThisRecord {
  * `thisRecord` adds "This Shot" (and "This Shot's Assets") as values, for a query field or a detail page's tab.
  */
 export function FilterGroupsEditor({
+  table,
   fields,
   projectId,
   groupMatch,
@@ -97,6 +148,8 @@ export function FilterGroupsEditor({
   locked,
   guided,
 }: {
+  /** The table being filtered. */
+  table: string;
   fields: EffectiveField[];
   projectId: string | null;
   groupMatch: FilterMatch;
@@ -133,6 +186,9 @@ export function FilterGroupsEditor({
       if (before && before.field === filter.field && before.value !== undefined && before.value !== '') value = before.value;
       else value = owner && field?.linkTo?.includes(owner) ? { token: 'this_record' } : undefined;
     }
+    // Part of a name is not a record, so "contains Hana" does not become "is Hana".
+    const source = filter.op === 'contains' && op !== 'contains' ? pickSource(field, table) : null;
+    if (source && !source.tables.some((code) => liveRecordsFor(code).some((record) => recordName(code, record) === value))) return undefined;
     value ??= defaultFilterValue(field, projectId);
     if (isQueryToken(value) || value === '' || value === undefined) return value;
     const several = op === 'in' || op === 'not_in';
@@ -306,7 +362,7 @@ export function FilterGroupsEditor({
                             Pick how it compares…
                           </option>
                         )}
-                        {OPS.filter((item) => item.value !== 'is_type' || linksSeveralTables(field)).map((item) => (
+                        {OPS.filter((item) => (item.value !== 'is_type' || linksSeveralTables(field)) && (item.value !== 'contains' || (field?.type === 'text' && pickSource(field, table)?.by !== 'id'))).map((item) => (
                           <option key={item.value} value={item.value}>
                             {item.label}
                           </option>
@@ -316,6 +372,7 @@ export function FilterGroupsEditor({
                     )}
                     {!!filter.field && operatorReady && filter.op !== 'is_null' && (
                       <FilterValue
+                        table={table}
                         field={field}
                         filter={filter}
                         projectId={projectId}
@@ -357,6 +414,7 @@ export function FilterGroupsEditor({
 }
 
 function FilterValue({
+  table,
   field,
   filter,
   projectId,
@@ -366,6 +424,7 @@ function FilterValue({
   pending,
   onChange,
 }: {
+  table: string;
   field: EffectiveField | undefined;
   filter: Filter;
   projectId: string | null;
@@ -432,14 +491,83 @@ function FilterValue({
           ))}
         </select>
         </span>
-        {tokenKey ? null : <ScalarValue field={field} filter={{ ...filter, value: isQueryToken(filter.value) ? '' : filter.value }} projectId={projectId} locked={locked} label={label} title={title} multi={multi} onChange={onChange} />}
+        {tokenKey ? null : <ScalarValue table={table} field={field} filter={{ ...filter, value: isQueryToken(filter.value) ? '' : filter.value }} projectId={projectId} locked={locked} label={label} title={title} multi={multi} onChange={onChange} />}
       </span>
     );
   }
-  return <ScalarValue field={field} filter={filter} projectId={projectId} locked={locked} label={label} title={title} multi={multi} pending={pending} onChange={onChange} />;
+  return <ScalarValue table={table} field={field} filter={filter} projectId={projectId} locked={locked} label={label} title={title} multi={multi} pending={pending} onChange={onChange} />;
+}
+
+/** A filter's records as bricks. Click to add, replace, or remove them in the pick list a cell uses. */
+function RecordPick({
+  source,
+  value,
+  multi,
+  projectId,
+  locked,
+  label,
+  title,
+  onChange,
+}: {
+  source: PickSource;
+  value: Filter['value'];
+  multi: boolean;
+  projectId: string | null;
+  locked: boolean;
+  label: string;
+  title: string;
+  onChange: (value: Filter['value']) => void;
+}) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const linkRead = useContext(LinkReadContext);
+  const chosen = idsOfValue(value);
+  const known = (id: string) => ({ id, label: pickedLabel(source, id, linkRead) });
+  const options = () => {
+    const offered = pickOptions(source, projectId, linkRead);
+    const ids = new Set(offered.map((option) => option.id));
+    return [...offered, ...chosen.filter((id) => !ids.has(id)).map(known)];
+  };
+  return (
+    <>
+      <button
+        ref={anchor}
+        type="button"
+        className={`${filterControl} flex min-h-[var(--sgp-row-compact)] w-[14rem] flex-wrap items-center gap-1 py-0.5 text-left`}
+        disabled={locked}
+        aria-label={`${label} value`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={title}
+        onClick={() => setOpen(true)}
+      >
+        {chosen.length === 0 && <span className="text-fg-subtle">Type to find</span>}
+        {chosen.map((id) => (
+          <span key={id} className="max-w-full truncate rounded-sm bg-accent-subtle px-1.5">
+            {pickedLabel(source, id, linkRead)}
+          </span>
+        ))}
+      </button>
+      {open && (
+        <ChoiceEditor
+          anchorRef={anchor}
+          options={options()}
+          value={chosen}
+          multiple={multi}
+          chip
+          onCommit={(next, how) => {
+            setOpen(false);
+            anchor.current?.focus();
+            if (how === 'save' && JSON.stringify(idsOfValue(next)) !== JSON.stringify(chosen)) onChange(next.length ? next : undefined);
+          }}
+        />
+      )}
+    </>
+  );
 }
 
 function ScalarValue({
+  table,
   field,
   filter,
   projectId,
@@ -450,6 +578,7 @@ function ScalarValue({
   pending,
   onChange,
 }: {
+  table: string;
   field: EffectiveField | undefined;
   filter: Filter;
   projectId: string | null;
@@ -478,20 +607,9 @@ function ScalarValue({
       </span>
     );
   }
-  if (leafCode === 'sequence') {
-    const list = sequences.filter((item) => !projectId || item.project === projectId);
-    return (
-      <span className="relative inline-flex w-[14rem]">
-      <select className={`${filterControl} w-[14rem]`} style={height} value={oneValue} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(multi ? [event.target.value] : event.target.value)}>
-        {!oneValue && <option value="">Pick a sequence…</option>}
-        {list.map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.name} — {item.full_name}
-          </option>
-        ))}
-      </select>
-      </span>
-    );
+  const source = filter.op === 'contains' ? null : pickSource(field, table);
+  if (source && filter.op !== 'lt' && filter.op !== 'gt') {
+    return <RecordPick source={source} value={filter.value} multi={multi} projectId={projectId} locked={locked} label={label} title={title} onChange={onChange} />;
   }
   if (field?.type === 'status' || field?.type === 'list') {
     const codes = fieldChoices(field);
