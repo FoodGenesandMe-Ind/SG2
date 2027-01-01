@@ -560,7 +560,7 @@ export function SortArrow({ sort, code }: { sort?: GroupLevel[]; code: string })
   );
 }
 
-/** The eye after a view's last column header (or at the end of its totals bar): opens Page > Configure > Display for that view. */
+/** The eye after a view's last column header (or at the end of its totals bar): opens Configure > Display for that view. */
 export function AddFieldsButton({ onClick }: { onClick: () => void }) {
   return (
     <button

@@ -44,11 +44,11 @@ export function ColumnMenu({
   onConditionalFormat?: () => void;
   /** Why the viewer can't add formats here; the item shows disabled with this explanation. */
   conditionalFormatBlocked?: string;
-  /** Opens Page > Configure > Database with this column's field selected. */
+  /** Opens Configure > Database with this column's field selected. */
   onManageFields?: () => void;
   /** Where Configure database goes, as its tooltip. */
   manageFieldsTitle?: string;
-  /** Opens Page > Configure > Display on the view showing now. */
+  /** Opens Configure > Display on the view showing now. */
   onManageDisplay?: () => void;
   manageDisplayTitle?: string;
   onConfigureField?: () => void;
@@ -63,7 +63,7 @@ export function ColumnMenu({
   /** Removes every grouping level from this view. Absent shows the item muted, with `ungroupBlocked` as the reason. */
   onUngroup?: () => void;
   ungroupBlocked?: string;
-  /** Opens Page > Configure > Display with this column selected, at its Summary options. */
+  /** Opens Configure > Display with this column selected, at its Summary options. */
   onSummary?: () => void;
   /** Hides the column in this view; absent shows the item disabled with `hideBlocked` as the reason. */
   onHide?: () => void;
@@ -192,7 +192,7 @@ export function ColumnMenu({
           role="menuitem"
           className={item}
           style={height}
-          title={`Open Page > Configure > Display with ${columnLabel} selected, to pick its summary: sum, average, status percentage, and more`}
+          title={`Open Configure > Display with ${columnLabel} selected, to pick its summary: sum, average, status percentage, and more`}
           onClick={() => {
             onSummary();
             onClose();
@@ -260,7 +260,7 @@ export function ColumnMenu({
             className={`${item} disabled:opacity-40 disabled:hover:bg-transparent`}
             style={height}
             disabled={!onConditionalFormat}
-            title={conditionalFormatBlocked ?? `Open Page > Configure > Conditional formatting for ${columnLabel}`}
+            title={conditionalFormatBlocked ?? `Open Configure > Conditional formatting for ${columnLabel}`}
             onClick={() => {
               onConditionalFormat?.();
               onClose();
@@ -277,7 +277,7 @@ export function ColumnMenu({
         className={`${item} disabled:opacity-40 disabled:hover:bg-transparent`}
         style={height}
         disabled={!onHide}
-        title={hideBlocked ?? hideTitle ?? `Hide ${columnLabel} in this view. Show it again from the eye at the end of the headers, or Page > Configure > Display.`}
+        title={hideBlocked ?? hideTitle ?? `Hide ${columnLabel} in this view. Show it again from the eye at the end of the headers, or Configure > Display.`}
         onClick={() => {
           onHide?.();
           onClose();

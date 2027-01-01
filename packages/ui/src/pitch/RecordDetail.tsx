@@ -19,7 +19,9 @@ import { formatDate, formatDateTime } from './dates';
 import type { Direction } from './directions';
 import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { Icon } from './Icon';
-import { PersonLink, personName } from './people';
+import { Avatar, PersonLink, personName } from './people';
+import { isAvatarField } from './avatars';
+import { PersonAvatar } from './PersonAvatar';
 import { RecordPage, type RecordSpec } from './RecordPage';
 import { assetSpec, noteSpec, taskSpec, versionSpec } from './recordSpecs';
 import { useRecordNav, type RecordNav } from './recordNav';
@@ -138,6 +140,7 @@ export function RecordValue({
     return <span className="truncate tabular-nums">{isDateResult(value) ? formatDate(value.slice(0, 10)) : formulaText(value)}</span>;
   }
   if (field.type === 'query') return <QueryCell field={field} record={record} table={table} direction={ctx.direction} statusDisplay={ctx.statusDisplay} />;
+  if (isAvatarField(field)) return raw ? <Avatar personId={record.id} name={owner} /> : <span className="text-fg-subtle">-</span>;
   if (field.type === 'media') return <span className="block aspect-video w-16 rounded-sm" style={{ background: placeholderThumb(owner) }} />;
   if (field.type === 'link' || field.type === 'multi_link') {
     if (field.api_name === 'project_permissions') {
@@ -508,9 +511,13 @@ export function RecordDetail({
           <>
         <PathBar crumbs={breadcrumbs ?? [{ label: 'The Last Lamplighter' }, { label }, { label: name }]} onBack={onBack} backLabel={backLabel} />
         <div className="flex gap-4">
-          <div className="relative flex aspect-video w-64 shrink-0 items-center justify-center rounded-md" style={{ background: placeholderThumb(name) }}>
-            <Icon name={tableIcon(table)} size={28} className="text-on-media/80" />
-          </div>
+          {table === 'Person' ? (
+            <PersonAvatar record={record} name={name} />
+          ) : (
+            <div className="relative flex aspect-video w-64 shrink-0 items-center justify-center rounded-md" style={{ background: placeholderThumb(name) }}>
+              <Icon name={tableIcon(table)} size={28} className="text-on-media/80" />
+            </div>
+          )}
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <div className="flex items-center gap-3">
               <button

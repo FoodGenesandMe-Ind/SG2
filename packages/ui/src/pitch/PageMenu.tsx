@@ -115,8 +115,8 @@ function SavePageDialog({
 /**
  * The Page menu at the top right of a page. A page is a left-nav destination; its views (table, cards, and so on) are
  * switched beside it. It turns dirty as soon as the user changes the layout
- * (columns, widths, view, sizes, display options); Configure opens every display option, and the save actions follow
- * the viewer's permissions.
+ * (columns, widths, view, sizes, display options). The save actions follow the viewer's permissions. Configure has its
+ * own button to the left: its Database changes save at once, and its Display changes make the page dirty.
  */
 export function PageMenu({
   pageName,
@@ -160,7 +160,7 @@ export function PageMenu({
   onSave: () => void;
   onSaveAs: (name: string, folderId: string) => void;
   onSaveToMyPages: (name: string) => void;
-  /** Opens every display option of this page's views. */
+  /** Opens Configure: the query and fields, and every display option of this page's views. */
   onConfigure?: () => void;
   /** Detail-page tabs use the same menu, labeled Tab. */
   noun?: 'Page' | 'Tab';
@@ -221,14 +221,30 @@ export function PageMenu({
           <Icon name="check" size={12} /> {notice}
         </span>
       )}
+      {(onConfigure || configureBlocked) && (
+        <button
+          type="button"
+          disabled={!!configureBlocked}
+          title={configureBlocked ?? `Configure this ${noun.toLowerCase()}. Database changes save at once. Display changes wait for ${noun} > Save.`}
+          onClick={() => {
+            setOpen(false);
+            onConfigure?.();
+          }}
+          className="flex items-center gap-1.5 rounded-md border border-line-strong px-2 text-sm text-fg-muted enabled:hover:bg-row-hover enabled:hover:text-fg disabled:opacity-40"
+          style={height}
+        >
+          <Icon name="settings" size={14} />
+          Configure
+        </button>
+      )}
       <button
         aria-label={dirty ? `${noun} has unsaved changes` : `${noun} saved`}
         aria-haspopup="menu"
         aria-expanded={open}
         title={
           dirty
-            ? `${noun} has unsaved changes. Click to configure, save, or revert this ${noun.toLowerCase()} and its views.`
-            : `${noun} is saved. Click to configure this ${noun.toLowerCase()} and its views, or save a copy.`
+            ? `${noun} has unsaved changes. Click to save or revert this ${noun.toLowerCase()} and its views.`
+            : `${noun} is saved. Click to save a copy.`
         }
         onClick={() => setOpen(!open)}
         className={`relative flex items-center gap-1.5 rounded-md border px-2 text-sm ${
@@ -268,24 +284,6 @@ export function PageMenu({
             )}
           </div>
           <div className="border-t border-line pt-1" />
-          {(onConfigure || configureBlocked) && (
-            <button
-              role="menuitem"
-              className={item}
-              disabled={!!configureBlocked}
-              title={configureBlocked ?? `Configure this ${noun.toLowerCase()}: its query, fields, and views`}
-              onClick={() => {
-                setOpen(false);
-                onConfigure?.();
-              }}
-            >
-              <Icon name="sliders-horizontal" className="mt-0.5 shrink-0 text-fg-subtle" />
-              <span className="flex flex-col">
-                Configure
-                <span className="text-xs text-fg-subtle">Every display option, for each view</span>
-              </span>
-            </button>
-          )}
           <button
             role="menuitem"
             className={item}

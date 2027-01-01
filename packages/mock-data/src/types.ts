@@ -114,7 +114,16 @@ export interface FieldDef {
 /** Ways a date can read. DD-Mon-YYYY (12-Dec-2026) is the default everywhere. */
 export type DateFormat = 'DD-Mon-YYYY' | 'YYYY-MM-DD' | 'MM/DD/YYYY' | 'DD/MM/YYYY' | 'Mon D, YYYY';
 
-/** How a link, multiple links, or List field shows icons in a view. */
+/** What a link to a person shows: the initials, the full name, the first name with the last initial, or the avatar. */
+export type PersonPart = 'initials' | 'full_name' | 'short_name' | 'avatar';
+
+/** An uploaded avatar, cut to the two sizes every avatar has. */
+export interface AvatarImage {
+  small: string;
+  large: string;
+}
+
+/** How a link, multiple links, or List field shows in a view. */
 export interface LinkDisplay {
   /** Show the linked table's icon, or a List value's icon, before each name. A List shows icons unless this is false. */
   icon?: boolean;
@@ -122,6 +131,8 @@ export interface LinkDisplay {
   hyperlink?: boolean;
   /** Multiple links only: show just how many records are linked, as one hyperlink ("6 Tasks"). Overrides icon and hyperlink. */
   countOnly?: boolean;
+  /** Links to people: what shows for each person. Absent: the full name. */
+  person?: PersonPart[];
 }
 
 /** Display settings one view keeps for itself. Anything absent follows the page. */
@@ -402,6 +413,8 @@ export interface Company {
 export interface Person {
   id: string;
   name: string;
+  /** A pre-made avatar's name, or an uploaded one. Absent: initials show instead. */
+  avatar?: string | AvatarImage | null;
   email: string;
   /** Person or API User. API Users are People used by integrations. */
   person_type?: 'person' | 'api_user';

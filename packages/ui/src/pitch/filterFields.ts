@@ -1,3 +1,4 @@
+import { isAvatarField } from './avatars';
 import { choiceOptions, type EffectiveField, type Expr, type Filter, type FilterOp, type QueryDef } from '@sgp/mock-data';
 import type { FieldRead } from './editRules';
 import { evaluateQuery, splitColumns } from './queryEngine';
@@ -382,7 +383,7 @@ function valuesAt(record: AnyRecord, field: EffectiveField, projectId: string | 
         return [!!row[code]];
       case 'media':
         // Thumbnails are placeholders here, and every record shows one.
-        return [true];
+        return [isAvatarField(field) ? !!row[code] : true];
       case 'link':
       case 'multi_link':
       case 'person':

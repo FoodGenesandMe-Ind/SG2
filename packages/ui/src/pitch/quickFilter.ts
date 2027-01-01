@@ -1,3 +1,4 @@
+import { isAvatarField } from './avatars';
 import { choiceOf, type EffectiveField } from '@sgp/mock-data';
 import { formatDate } from './dates';
 import { calculateField, isDateResult } from './formulaValue';
@@ -116,6 +117,7 @@ export function shotFieldRaw(
   fields: EffectiveField[] = [field],
 ): string | number | boolean | null {
   if (field.type === 'media') {
+    if (isAvatarField(field)) return !!shot[field.api_name];
     // Pitch data always paints a placeholder thumb; treat as present.
     return true;
   }
@@ -329,7 +331,10 @@ function isDateField(field: EffectiveField): boolean {
 
 function discreteLabel(field: EffectiveField, key: string): { label: string; color?: string } {
   if (key === '__blank__') return { label: 'None' };
-  if (field.type === 'media') return { label: key === 'yes' ? 'Thumbnail' : 'No thumbnail' };
+  if (field.type === 'media') {
+    const noun = isAvatarField(field) ? 'Avatar' : 'Thumbnail';
+    return { label: key === 'yes' ? noun : `No ${noun.toLowerCase()}` };
+  }
   if (field.type === 'status' || field.type === 'list') {
     const value = choiceOf(field, key);
     return { label: value?.label ?? key, color: value?.color };

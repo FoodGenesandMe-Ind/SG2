@@ -276,7 +276,7 @@ export function Gantt({
   sort?: GroupLevel[];
   onSortColumn?: (key: string) => void;
   onColumnContextMenu?: (event: ReactMouseEvent, column: { key: string; label: string }) => void;
-  /** The eye after the last task column: opens Page > Configure > Display for the Gantt view. */
+  /** The eye after the last task column: opens Configure > Display for the Gantt view. */
   onAddFields?: () => void;
 }) {
   const [ownLayout, setOwnLayout] = useState<GanttLayout>({});

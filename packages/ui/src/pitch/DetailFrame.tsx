@@ -131,8 +131,8 @@ export function DetailFrame({
         value: code,
         label: host.tableLabelOf(code),
         note: startQuery(table, code).linked
-          ? `Starts with the ${labelInText(tableLabel(code))} linked to the ${noun} that is open. Change its query in Tab > Configure > Database.`
-          : `Nothing links ${tableLabel(code)} to a ${noun}, so it starts with every record. Set its query in Tab > Configure > Database.`,
+          ? `Starts with the ${labelInText(tableLabel(code))} linked to the ${noun} that is open. Change its query in Configure > Database.`
+          : `Nothing links ${tableLabel(code)} to a ${noun}, so it starts with every record. Set its query in Configure > Database.`,
       }))
       .sort((a, b) => a.label.localeCompare(b.label)),
   ];

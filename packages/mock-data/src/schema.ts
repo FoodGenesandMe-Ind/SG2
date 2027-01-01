@@ -80,6 +80,7 @@ const catalog: TableDef[] = [
     icon: 'users',
     fields: [
       { api_name: 'name', label: 'Person name', type: 'text', system: true },
+      { api_name: 'avatar', label: 'Avatar', type: 'media', system: true },
       { api_name: 'email', label: 'Email', type: 'text', system: true },
       {
         api_name: 'person_type',

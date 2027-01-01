@@ -9,7 +9,8 @@ import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
 import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { isRestricted } from './hiddenFields';
-import { PersonLink } from './people';
+import { Avatar, PersonLink } from './people';
+import { isAvatarField } from './avatars';
 import { RestrictedValue } from './Restricted';
 import {
   defaultQuery,
@@ -288,7 +289,7 @@ export function QueryCell({ field, record, table, direction, statusDisplay, wrap
         }}
         onDoubleClick={(event) => event.stopPropagation()}
       >
-        {media ? <span className="aspect-video w-16 shrink-0 rounded-sm" style={{ background: placeholderThumb(name) }} aria-label={`${name} thumbnail`} /> : <span className="truncate">{text}</span>}
+        {linkedField && isAvatarField(linkedField) ? <Avatar personId={one.id} name={name} /> : media ? <span className="aspect-video w-16 shrink-0 rounded-sm" style={{ background: placeholderThumb(name) }} aria-label={`${name} thumbnail`} /> : <span className="truncate">{text}</span>}
       </button>
     );
   }

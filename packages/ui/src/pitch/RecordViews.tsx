@@ -164,7 +164,7 @@ export function CardsView({
   showThumb?: boolean;
   /** Where the thumbnail sits when shown. */
   thumbPlace?: 'header' | 'body';
-  /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
+  /** The eye at the end of the totals bar: opens Configure > Display for this view. */
   onAddFields?: () => void;
 }) {
   const { groups, page, fieldByCode } = model;
@@ -859,7 +859,7 @@ export function KanbanView({
   showThumb?: boolean;
   /** Where the thumbnail sits when shown. */
   thumbPlace?: 'header' | 'body';
-  /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
+  /** The eye at the end of the totals bar: opens Configure > Display for this view. */
   onAddFields?: () => void;
 }) {
   useNewRecordFlash();
@@ -1165,7 +1165,7 @@ export function ThumbsView({
   onToggleWrap?: (place: WrapPlace, code: string) => void;
   /** Icon / hyperlink options per multi_link field in this view. */
   linkDisplay?: Record<string, LinkDisplay>;
-  /** The eye at the end of the totals bar: opens Page > Configure > Display for this view. */
+  /** The eye at the end of the totals bar: opens Configure > Display for this view. */
   onAddFields?: () => void;
 }) {
   const { groups, fieldByCode } = model;

@@ -860,7 +860,7 @@ export const COMPANY_ROLES: RoleDraft[] = [
   companyRole('co-admin', 'Company admin', allConfig('company', FULL_WRITE), companyFull),
   { ...companyRole('co-exec', 'Executive', execCompanyConfig(), companyRead), grantReadOnlyOnNewProjects: true },
   companyRole('co-accounting', 'Accounting', accountingCompanyConfig(), companyRead),
-  companyRole('co-default', 'Default', defaultCompanyConfig(), setField(allFields('company', HIDDEN), 'Person', 'name', READ), true),
+  companyRole('co-default', 'Default', defaultCompanyConfig(), setField(setField(allFields('company', HIDDEN), 'Person', 'name', READ), 'Person', 'avatar', READ), true),
 ];
 
 // Template projects have members too: people who design the template's pages and sample records.

@@ -5,7 +5,7 @@ import { ProjectFieldsContext } from './projectFields';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { directions, type Direction } from './directions';
 import { Icon } from './Icon';
-import { Avatar } from './people';
+import { PersonAvatar } from './PersonAvatar';
 import { DetailFrame } from './DetailFrame';
 import { RecordInfo } from './RecordDetail';
 import { useTabHost } from './tabHost';
@@ -187,9 +187,7 @@ export function PersonDetail({
         <Breadcrumbs crumbs={breadcrumbs} />
 
         <div className="flex gap-4">
-          <div className="flex size-24 shrink-0 items-center justify-center rounded-md border border-line bg-accent-subtle">
-            <Avatar personId={person.id} size="md" />
-          </div>
+          <PersonAvatar record={record} name={person.name} />
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <div className="flex items-center gap-3">
               {!home && (

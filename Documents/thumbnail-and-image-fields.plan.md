@@ -99,7 +99,7 @@ Build in this order. Each step should leave the current Shot thumbnail views wor
 - Field permissions matrix: Hidden, Read, Create, Edit, Delete.
 - Required checkbox pattern, only if a thumb or custom Media field is later allowed to be required.
 - Configure > Database rename: Edit link, Keep, Escape, green flash. The thumb label stays Thumbnail unless someone renames it.
-- Page > Configure > Display for whether a view shows the field.
+- Configure > Display for whether a view shows the field.
 - Existing tooltips on icon controls, including a disabled control that says why.
 
 ## What stays out of scope

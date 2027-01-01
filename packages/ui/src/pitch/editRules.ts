@@ -289,6 +289,8 @@ export function conditionBlock(
   fields: EffectiveField[],
 ): string | null {
   const record = fullRecord(shown);
+  // Everyone picks their own avatar. For someone else's, the Company permission decides like any other field.
+  if (table === 'Person' && field.api_name === 'avatar' && record.id === viewerId) return null;
   // A reverse field writes to the records that link here (a person's Tasks set Assigned to), so that field's permission counts.
   const [ownerTable, ownerField] = field.reverseOf?.split('.') ?? [];
   const role = field.reverseOf ? roleForRecord(roles, viewerId, ownerTable!, { id: '', project: record.project ?? projectId } as AnyRecord) : roleForRecord(roles, viewerId, table, record);

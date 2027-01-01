@@ -25,6 +25,7 @@ import { ManageFieldsDialog, type ViewFields } from './ManageFieldsDialog';
 import { PageMenu } from './PageMenu';
 import { AddButton, CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, SearchField, ThumbSizeSlider, ViewSwitcher } from './PageControls';
 import { PAGE_SEARCH_TITLE, searchRecords } from './pageSearch';
+import { afterConfigure, layoutFields, layoutPart } from './configureSave';
 import { completeLayout, layoutChanges, pageWithLayout } from './pageLayout';
 import { ThemedPortal } from './Popover';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
@@ -323,78 +324,26 @@ export function TabPage({
       .filter((field) => field.type !== 'media' && field.api_name !== 'locked')
       .map((field) => ({ api_name: field.api_name, label: field.hidden ? `${field.label} (hidden)` : field.label, type: field.type }));
 
-  const saveConfigure: ComponentProps<typeof ManageFieldsDialog>['onSave'] = (shown, nextFields, views, describe) =>
+  const saveConfigure: ComponentProps<typeof ManageFieldsDialog>['onSave'] = (shown, nextFields, views, describe, from) =>
     host.undoableSave(
       `${tab.label} tab`,
       () => {
         const gone = fields.filter((field) => !field.system && !field.related && !nextFields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name);
-        const keep = (list: string[]) => list.filter((code) => !gone.includes(code));
-        const layout: TabLayout = {
-          ...draft,
-          columns: keep(shown),
-          hiddenConnections: connection.fields.map((field) => field.api_name).filter((code) => !shown.includes(code)),
-          grouping: draft.grouping.filter((level) => !gone.includes(level.field)),
-          ...(gone.includes(draft.kanbanField) ? { kanbanField: kind.statusField ?? 'status' } : {}),
-          ...(views
-            ? {
-                cardHeader: keep(views.cardHeader),
-                cardBody: keep(views.cardBody),
-                thumbInside: keep(views.thumbInside),
-                thumbBelow: keep(views.thumbBelow),
-                kanbanHeader: keep(views.kanbanHeader),
-                kanbanBody: keep(views.kanbanBody),
-                wrap: views.wrap,
-                gantt: { ...draft.gantt, shown: views.ganttShown, order: views.ganttShown, sort: views.ganttSort },
-                enabledViews: views.enabledViews,
-                cardThumb: views.cardThumb,
-                kanbanThumb: views.kanbanThumb,
-                cardThumbPlace: views.cardThumbPlace,
-                kanbanThumbPlace: views.kanbanThumbPlace,
-                cardColumns: views.cardColumns,
-                thumbSize: views.thumbSize,
-                kanbanColumns: views.kanbanColumns,
-                viewDisplay: views.viewDisplay,
-                formats: views.formats,
-                taskGrouping: views.taskGrouping,
-                queryGroupMatch: views.queryGroupMatch,
-                queryFilterGroups: views.queryFilterGroups,
-                // A view turned off moves the tab to the first view still on.
-                view: views.enabledViews.includes(view) ? view : (views.enabledViews[0] ?? view),
-              }
-            : {}),
-        };
-        saveTab(owner, scope, tab.id, { saved: layout, ...(views?.pageName ? { label: views.pageName } : {}) });
-        clearTabDraft(scope, tab.id);
+        // The same as on a page: Database saves the tab at once, Display waits for Tab > Save.
+        const next = afterConfigure({ saved, draft, shown, fields: views && layoutPart(views), dropped: gone, from, views: kind.views, statusField: kind.statusField ?? 'status' });
+        const hiddenConnections = connection.fields.map((field) => field.api_name).filter((code) => !shown.includes(code));
+        const named = views?.pageName && views.pageName !== tab.label ? { label: views.pageName } : undefined;
+        if (from === 'database' || gone.length) saveTab(owner, scope, tab.id, { saved: next.saved, ...named });
+        if (layoutChanges(next.saved, next.draft, labelOf).length) setTabDraft(scope, tab.id, { ...next.draft, hiddenConnections });
+        else clearTabDraft(scope, tab.id);
         host.saveFields(table, nextFields.filter((field) => !field.related), views?.projectFormats, views?.queryTableLabel);
       },
       describe,
     );
 
   const viewFields: ViewFields = {
-    cardHeader: draft.cardHeader,
-    cardBody: draft.cardBody,
-    thumbInside: draft.thumbInside,
-    thumbBelow: draft.thumbBelow,
-    kanbanHeader: draft.kanbanHeader,
-    kanbanBody: draft.kanbanBody,
-    wrap: draft.wrap,
-    enabledViews: enabled,
+    ...layoutFields(draft, kind.views),
     projectFormats,
-    ganttSort: draft.gantt.sort ?? [],
-    cardThumb: draft.cardThumb ?? true,
-    kanbanThumb: draft.kanbanThumb ?? true,
-    cardThumbPlace: draft.cardThumbPlace ?? 'header',
-    kanbanThumbPlace: draft.kanbanThumbPlace ?? 'header',
-    ganttShown: draft.gantt.order?.filter((code) => (draft.gantt.shown ?? DEFAULT_GANTT_COLUMNS).includes(code)) ?? draft.gantt.shown ?? DEFAULT_GANTT_COLUMNS,
-    cardColumns: draft.cardColumns,
-    thumbSize: draft.thumbSize,
-    kanbanColumns: draft.kanbanColumns,
-    viewDisplay: draft.viewDisplay,
-    formats: draft.formats,
-    taskGrouping: draft.taskGrouping,
-    queryTable: table,
-    queryGroupMatch: draft.queryGroupMatch,
-    queryFilterGroups: draft.queryFilterGroups,
     queryTableLabel: host.tableLabelOf(table),
     pageName: tab.label,
   };
@@ -559,9 +508,9 @@ export function TabPage({
                 onConditionalFormat={menu.configureBlocked ? undefined : () => openConfigure('formats', splitParent(columnMenu.field))}
                 conditionalFormatBlocked={menu.configureBlocked}
                 onManageFields={menu.configureBlocked ? undefined : () => openConfigure('data', splitParent(columnMenu.field))}
-                manageFieldsTitle={`Open Tab > Configure > Database with ${columnMenu.label} selected`}
+                manageFieldsTitle={`Open Configure > Database with ${columnMenu.label} selected`}
                 onManageDisplay={menu.configureBlocked ? undefined : () => openConfigure('fields', splitParent(columnMenu.field))}
-                manageDisplayTitle={`Open Tab > Configure > Display on the ${VIEW_LABEL[view]} tab, with ${columnMenu.label} selected`}
+                manageDisplayTitle={`Open Configure > Display on the ${VIEW_LABEL[view]} tab, with ${columnMenu.label} selected`}
                 wrap={view === 'table' && canWrap(fieldByCode(columnMenu.field)) ? (draft.wrap.table ?? []).includes(columnMenu.field) : undefined}
                 onWrap={view === 'table' && canWrap(fieldByCode(columnMenu.field)) ? () => wrapIn('table', columnMenu.field) : undefined}
                 wrapBlocked={view === 'gantt' ? 'Wrap text is not available in the gantt view.' : undefined}
@@ -613,6 +562,7 @@ export function TabPage({
                 takenPageNames={takenTabNames}
                 takenTableNames={tables.filter((item) => item.api_name !== table).map((item) => tableLabel(item.api_name))}
                 viewPreview={{ direction, model: { ...base, allRecords: records }, kanbanField: draft.kanbanField, kanbanOrder: draft.kanbanOrder, taskList: ganttTasks, zoom: draft.zoom }}
+                unsaved={layoutChanges(saved, draft, labelOf)}
                 onSave={saveConfigure}
                 onSaveTaskFields={(next, describe) => host.undoableSave(tableLabel('Task'), () => host.saveFields('Task', next), describe)}
                 onRolesChange={host.onRolesChange}

@@ -20,12 +20,6 @@ function keyed(level: GroupLevel): DraftLevel {
   return { ...level, key: `level-${levelKey}` };
 }
 
-/** Green save flash on the control that just saved. */
-function SaveFlash({ n }: { n: number }) {
-  if (n <= 0) return null;
-  return <span key={n} aria-hidden className="sgp-cell-flash absolute inset-0 rounded-sm" style={{ background: 'var(--sgp-color-success)' }} />;
-}
-
 const plain = (rows: GroupLevel[]) => rows.map(({ field, direction }) => ({ field, direction }));
 const orderOf = (rows: GroupLevel[]) => JSON.stringify(plain(rows));
 
@@ -176,7 +170,7 @@ export function CompactGroupSort({
   const levelsKey = orderOf(levels);
   const sortKey = orderOf(sort);
   useEffect(() => {
-    // Keep the row keys when this editor's own save comes back, so the save flash stays on the control that changed.
+    // Keep the row keys when this editor's own change comes back, so the control being used stays in place.
     setGroupDraft((current) => (orderOf(current) === levelsKey ? current : levels.map(keyed)));
     // Reload when the open view's saved grouping changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -189,7 +183,7 @@ export function CompactGroupSort({
   return (
     <div className="flex flex-col gap-2 border-b border-line px-3 py-2">
       {note && <p className="text-xs text-fg-subtle">{note}</p>}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,23rem),1fr))] gap-3">
         <CompactLevelColumn
           name="group"
           label="Group by"
@@ -254,12 +248,6 @@ function CompactLevelColumn({
     if (next) onRows([...rows, keyed({ field: next.api_name, direction: 'asc' })]);
   };
   const addTitle = full ? 'Ten levels is the most' : unused.length === 0 ? 'Every field is already used' : `Add another ${name === 'group' ? 'grouping' : 'sort'} level`;
-  const [flash, setFlash] = useState<string | null>(null);
-  const [flashN, setFlashN] = useState(0);
-  const mark = (key: string) => {
-    setFlash(key);
-    setFlashN((n) => n + 1);
-  };
 
   if (rows.length === 0) {
     return (
@@ -287,9 +275,9 @@ function CompactLevelColumn({
         const hopLabel = hopFields ? relatedField(level.field, hopFields, projectId)?.label : undefined;
         const fieldLabel = hopLabel ?? fields.find((field) => field.api_name === level.field)?.label ?? 'level';
         return (
-          <div key={level.key} className="flex min-w-0 items-center gap-1.5">
+          <div key={level.key} className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="w-16 shrink-0 text-sm text-fg-muted">{index === 0 ? label : nextLabel}</span>
-            <span className="relative min-w-0 flex-1">
+            <span className="min-w-28 flex-1">
               {hopFields ? (
                 <HopSelect
                   fields={hopFields}
@@ -300,7 +288,6 @@ function CompactLevelColumn({
                   title={`${fieldLabel}. Open a link to group or sort by one of its fields.`}
                   onChange={(code) => {
                     update(level.key, { field: code });
-                    mark(`${level.key}:field`);
                   }}
                 />
               ) : (
@@ -311,7 +298,6 @@ function CompactLevelColumn({
                   value={level.field}
                   onChange={(event) => {
                     update(level.key, { field: event.target.value });
-                    mark(`${level.key}:field`);
                   }}
                 >
                   {options.map((field) => (
@@ -321,9 +307,8 @@ function CompactLevelColumn({
                   ))}
                 </select>
               )}
-              <SaveFlash n={flash === `${level.key}:field` ? flashN : 0} />
             </span>
-            <span className="relative w-28 shrink-0">
+            <span className="w-28 shrink-0">
               <select
                 aria-label={`${fieldLabel} direction`}
                 className={`${control} w-full`}
@@ -331,13 +316,11 @@ function CompactLevelColumn({
                 value={level.direction}
                 onChange={(event) => {
                   update(level.key, { direction: event.target.value as GroupLevel['direction'] });
-                  mark(`${level.key}:direction`);
                 }}
               >
                 <option value="asc">Ascending</option>
                 <option value="desc">Descending</option>
               </select>
-              <SaveFlash n={flash === `${level.key}:direction` ? flashN : 0} />
             </span>
             <button
               type="button"

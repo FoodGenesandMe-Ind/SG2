@@ -243,7 +243,7 @@ export function TasksGantt({
   layout?: GanttLayout;
   onLayout?: (layout: GanttLayout) => void;
   onColumnContextMenu?: (event: MouseEvent, column: { api_name: string; label: string }) => void;
-  /** The eye after the last task column: opens Page > Configure > Display for the Gantt view. */
+  /** The eye after the last task column: opens Configure > Display for the Gantt view. */
   onAddFields?: () => void;
   /** The Task fields, with the session's schema edits. Absent: read from the Company fields. */
   fields?: EffectiveField[];

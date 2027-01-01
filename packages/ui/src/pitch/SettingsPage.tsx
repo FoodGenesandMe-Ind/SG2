@@ -433,7 +433,7 @@ export function SettingsPage({
   onThemeSaved?: (name: string, undo: () => void) => void;
   /** Offer undo after a setting changes. */
   onAction?: (label: string, undo: () => void) => void;
-  /** Page > Configure > Database, with every table and no Query. */
+  /** Configure > Database, with every table and no Query. */
   database?: ReactNode;
 }) {
   const excluded = useExcludedSearchTables();

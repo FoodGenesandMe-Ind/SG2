@@ -34,7 +34,8 @@ import { derivedNote } from './subtaskStatus';
 import { foldSplitCodes, queryDescription, QueryCell, QueryExpandProvider, QuerySourceContext, SplitHeaderLabel, splitColumns, type SplitField } from './queryFields';
 import { canWrap } from './wrap';
 import { RecordPager, useRecordPage } from './recordPages';
-import { PersonLink } from './people';
+import { Avatar, DEFAULT_PERSON_PARTS, PersonLink, PersonParts, personText } from './people';
+import { isAvatarField, isThumbnailField } from './avatars';
 import { useRecordNav } from './recordNav';
 import {
   linkedName,
@@ -107,6 +108,10 @@ export function MultiLinkCell({
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const orderedIds = order.map((item) => item.id);
   const orderedNames = order.map((item) => item.name);
+  /** What this view shows for a linked person; undefined for a record of another table. */
+  const parts = (id: string) => (readable(id) && linkedTable(field, id) === 'Person' ? (linkDisplay?.person ?? DEFAULT_PERSON_PARTS) : undefined);
+  const drawn = orderedIds.some((id) => parts(id)?.some((part) => part === 'avatar' || part === 'initials'));
+  const textOf = (id: string, name: string) => personText(name, parts(id) ?? DEFAULT_PERSON_PARTS) ?? name;
   if (linkDisplay?.countOnly && field.type === 'multi_link') {
     if (ids.length === 0) return null;
     const noun = field.label;
@@ -142,19 +147,19 @@ export function MultiLinkCell({
       {Math.min(loaded, orderedIds.length)} of {orderedIds.length}
     </button>
   ) : null;
-  if (!showIcon && !showLink) {
+  if (!showIcon && !showLink && !drawn) {
     return wrap ? (
       <span className="min-w-0 whitespace-normal break-words">
         {visibleIds.map((id, index) => (
           <span key={id} title={readable(id) ? undefined : RESTRICTED_LINK_TITLE}>
             {index > 0 ? ', ' : ''}
-            {visibleNames[index]}
+            {textOf(id, visibleNames[index] ?? id)}
           </span>
         ))}
         {loadMore && <> {loadMore}</>}
       </span>
     ) : (
-      <FitList names={orderedNames} title={orderedNames.includes(RESTRICTED_LINK) ? RESTRICTED_LINK_TITLE : undefined} />
+      <FitList names={orderedIds.map((id, index) => textOf(id, orderedNames[index] ?? id))} title={orderedNames.includes(RESTRICTED_LINK) ? RESTRICTED_LINK_TITLE : undefined} />
     );
   }
   return (
@@ -166,6 +171,8 @@ export function MultiLinkCell({
         const name = visibleNames[index] ?? id;
         const table = tables.find((item) => item.api_name === linkedTable(field, id));
         const iconName = table?.icon ?? 'box';
+        const person = parts(id);
+        const shown = person ? <PersonParts personId={id} name={name} parts={person} /> : name;
         const label = !readable(id) ? (
           <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
             {RESTRICTED_LINK}
@@ -173,7 +180,7 @@ export function MultiLinkCell({
         ) : showLink ? (
           <button
             type="button"
-            className="text-accent hover:underline"
+            className="inline-flex min-w-0 text-accent hover:underline"
             title={nav ? `Open ${name} (${table?.label ?? 'linked record'}) on its own page.` : `${name}. ${PREVIEW_ONLY}`}
             onClick={(event) => {
               event.stopPropagation();
@@ -182,10 +189,10 @@ export function MultiLinkCell({
               if (target) nav?.openRecord(target, linkedId);
             }}
           >
-            {name}
+            {shown}
           </button>
         ) : (
-          <span>{name}</span>
+          <span className="inline-flex min-w-0">{shown}</span>
         );
         return (
           <span key={id} className="inline-flex max-w-full items-center gap-1">
@@ -195,7 +202,7 @@ export function MultiLinkCell({
               </span>
             )}
             {label}
-            {index < visibleIds.length - 1 && <span className="text-fg-subtle">,</span>}
+            {index < visibleIds.length - 1 && !(person && personText(name, person) === null) && <span className="text-fg-subtle">,</span>}
           </span>
         );
       })}
@@ -242,6 +249,9 @@ export function RecordCell({
   }
   if (field.type === 'query') return <QueryCell field={field} record={shot} direction={direction} statusDisplay={statusDisplay} wrap={wrap} />;
   const name = String(shot[nameField] ?? shot.id);
+  if (isAvatarField(field)) {
+    return shot[field.api_name] ? <Avatar personId={shot.id} name={name} /> : <span className="text-fg-subtle" title={`${name} has no avatar, so initials show instead.`}>-</span>;
+  }
   if (field.type === 'media') {
     return <span className="aspect-video w-full min-w-9 rounded-sm" style={{ background: placeholderThumb(name) }} aria-label={`${name} thumbnail`} />;
   }
@@ -289,7 +299,7 @@ export function RecordCell({
   if (field.type === 'link' && typeof raw === 'string' && raw) {
     return <MultiLinkCell field={field} ids={[raw]} names={linkedNameList(field, [raw])} wrap={wrap} linkDisplay={linkDisplay} owner={name} />;
   }
-  if (field.type === 'person' && typeof raw === 'string' && raw) return <PersonLink personId={raw} />;
+  if (field.type === 'person' && typeof raw === 'string' && raw) return <PersonLink personId={raw} parts={linkDisplay?.person} />;
   const numeric = field.type === 'number' || field.type === 'duration' || field.type === 'date' || field.type === 'datetime';
   return (
     <span className={`${wrap ? 'min-w-0 whitespace-normal break-words' : 'truncate'} ${numeric ? 'tabular-nums' : ''}`}>
@@ -911,7 +921,7 @@ export function TableGrid({
   linkDisplay?: Record<string, LinkDisplay>;
   /** A click on a column header: sort by it, or reverse it. */
   onSortColumn?: (code: string) => void;
-  /** The eye after the last header: opens Page > Configure > Display for the Table view. */
+  /** The eye after the last header: opens Configure > Display for the Table view. */
   onAddFields?: () => void;
 }) {
   const { settings, groups, allRecords } = model;
@@ -954,7 +964,7 @@ export function TableGrid({
     else splitRuns.push({ key: `${parent}:${index}`, parent, start: index + 2, span: 1, label: col.splitOf.label, field: model.fieldByCode(parent) });
   });
   const headerRows = splitRuns.length > 0 ? 2 : 1;
-  const thumbColumn = columns.find((c) => c.type === 'media');
+  const thumbColumn = columns.find(isThumbnailField);
   const thumbTrack = thumbColumn ? trackWidth(columnWidths, thumbColumn.api_name, THUMB_COLUMN) : '0px';
   // Cells have 0.5rem padding on each side; the thumbnail fills the rest at 16:9 with 2px above and below.
   const baseRowHeight = `max(var(--sgp-row-compact), calc((${thumbTrack} - 1rem) * 9 / 16 + 4px))`;

@@ -32,6 +32,8 @@ import type { ThisRecord } from './filterEditor';
 import { VIEW_ICON, VIEW_LABEL } from './tablePage';
 import { tableKind } from './tableKind';
 import { isShotView, withViewDisplay } from './viewDisplay';
+import { isThumbnailField } from './avatars';
+import type { ConfigureSource } from './configureSave';
 import { FieldViewDisplayOptions, type DisplayDefaults, type DisplayDraft } from './DisplayOptions';
 import { fieldSystemName, formulaEligible, FormulaEditor, formulaName } from './formulaEditor';
 import { fieldTypeLabel } from './fieldTypeLabel';
@@ -233,6 +235,7 @@ export function ManageFieldsDialog({
   initialSection = 'fields',
   viewPreview,
   onSave,
+  unsaved,
   onSaveTaskFields,
   onRolesChange,
   onClose,
@@ -283,7 +286,7 @@ export function ManageFieldsDialog({
   initialField?: string;
   /**
    * 'fields' (Manage fields): the table's fields and their configuration, which applies everywhere.
-   * 'view' (Page > Configure): each view's fields, their order and places, and every display option.
+   * 'view' (Configure): each view's fields, their order and places, and every display option.
    */
   mode?: 'fields' | 'view';
   /** Why the gantt cannot be turned on for this table, if it cannot. */
@@ -318,8 +321,11 @@ export function ManageFieldsDialog({
    * Saves without closing, so several changes can be made and saved in turn.
    * Fields can carry `statusReplacements`: records on a hidden status move to the named one.
    * `describe` is a short phrase for the undo notice, like "disabled Cards view".
+   * `from` says whether the change saves at once (Database) or waits for Page > Save (Display).
    */
-  onSave: (shown: string[], fields: DraftField[], viewFields?: ViewFields, describe?: string) => void;
+  onSave: (shown: string[], fields: DraftField[], viewFields: ViewFields | undefined, describe: string | undefined, from: ConfigureSource) => void;
+  /** What the page or tab has not saved yet, in words. Display says so, as its changes wait for Save. Absent: nothing here is saved. */
+  unsaved?: string[];
   /** Saves Task field schema edits from Data when Gantt is on (Shot | Task selector). */
   onSaveTaskFields?: (fields: DraftField[], describe?: string) => void;
   /** Role edits commit at once; without this they go straight to the shared role store. */
@@ -551,7 +557,8 @@ export function ManageFieldsDialog({
     return parts.length ? parts.join(', ') : undefined;
   };
   /**
-   * Every change in this dialog saves at once through the same callbacks the footer Save used.
+   * Every change in this dialog goes straight to the page. Database changes save at once; Display changes, and the
+   * page's own conditional formatting, wait for Page > Save.
    * Only a field form's own unsaved typing stays pending, so leaving it can still ask about it.
    */
   const commit = (next?: CommitNext) => {
@@ -560,7 +567,8 @@ export function ManageFieldsDialog({
     const baseViews = next?.views !== undefined ? next.views : views;
     const outViews = baseViews ? { ...baseViews, pageName: pageNameNow } : baseViews;
     if (next?.fields !== undefined || next?.shown !== undefined || next?.views !== undefined || next?.pageName !== undefined) {
-      onSave(next?.shown ?? visible, next?.fields ?? draftFields, outViews, note);
+      const waits = mode === 'view' && !databaseOnly && topTab !== 'data' && next?.pageName === undefined;
+      onSave(next?.shown ?? visible, next?.fields ?? draftFields, outViews, note, waits ? 'display' : 'database');
     }
     if (next?.fields !== undefined) setDraftFields(next.fields.map(stripTransient));
     if (next?.shown !== undefined) setVisible(next.shown);
@@ -595,6 +603,9 @@ export function ManageFieldsDialog({
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
   const requestClose = () => leave(onClose);
+  const closeTitle = unsaved?.length
+    ? `Close. Your display changes stay on the ${surface}, unsaved, until ${Surface} > Save or Revert.`
+    : 'Close. A field form or query with unsaved changes asks whether to keep them.';
   /** Clicking a control outside the open field (another field, a tab, Save, Close) leaves it. */
   const guardLeave = (event: ReactMouseEvent) => {
     if (!pendingEdit.current || replaying.current) return;
@@ -838,7 +849,7 @@ export function ManageFieldsDialog({
         : section === 'kanban'
           ? ['kanbanHeader', 'kanbanBody', 'Inside the kanban header', 'Inside the kanban body', 'Move to header', 'Move to body']
           : ['thumbInside', 'thumbBelow', 'Inside the thumbnail', 'Below the thumbnail', 'Move inside', 'Move below'];
-    const thumbnail = draftFields.find((item) => item.type === 'media');
+    const thumbnail = draftFields.find(isThumbnailField);
     const isMedia = (code: string) => code === thumbnail?.api_name;
     const headCodes = (views?.[head] ?? []).filter((code) => !isMedia(code));
     const bodyCodes = (views?.[body] ?? []).filter((code) => !headCodes.includes(code) && !isMedia(code));
@@ -1997,7 +2008,7 @@ export function ManageFieldsDialog({
             className="flex text-fg-subtle"
             title={mode === 'view' ? `Configure: data and how this ${surface} shows its records` : 'Manage fields: the configuration of each field, everywhere it is used'}
           >
-            <Icon name={mode === 'view' ? 'sliders-horizontal' : 'settings'} size={18} />
+            <Icon name="settings" size={18} />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             {mode === 'view' ? (
@@ -2092,7 +2103,7 @@ export function ManageFieldsDialog({
               ))}
             </div>
           )}
-          <button className="text-fg-subtle hover:text-fg" aria-label="Close" title="Close. Unsaved changes ask whether to keep them." onClick={requestClose}>
+          <button className="text-fg-subtle hover:text-fg" aria-label="Close" title={closeTitle} onClick={requestClose}>
             <Icon name="x" />
           </button>
         </header>
@@ -2125,6 +2136,19 @@ export function ManageFieldsDialog({
                   {label}
                 </button>
               ))}
+              {topTab !== 'data' && unsaved && (
+                <p
+                  className="ml-auto flex items-center gap-1.5 self-center text-sm text-fg-muted"
+                  title={unsaved.length ? `Not saved yet: ${unsaved.join(', ')}.` : `The ${surface} has no unsaved changes.`}
+                >
+                  {unsaved.length > 0 && <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden />}
+                  {topTab === 'display'
+                    ? unsaved.length
+                      ? `Unsaved changes. Close this, then use ${Surface} > Save to keep them.`
+                      : `Display changes are not saved until ${Surface} > Save.`
+                    : `Rules for this ${surface} are not saved until ${Surface} > Save. Project rules save at once.`}
+                </p>
+              )}
             </div>
             <div
               className={filePanel}
@@ -2258,7 +2282,7 @@ export function ManageFieldsDialog({
             <button
               className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover"
               style={height}
-              title="Close. A field form or query with unsaved changes asks whether to keep them."
+              title={closeTitle}
               onClick={requestClose}
             >
               Close

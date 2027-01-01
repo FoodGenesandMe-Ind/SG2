@@ -1,3 +1,4 @@
+import { isThumbnailField } from './avatars';
 import { resolveTableConfig, type EffectiveField, type EffectiveTable, type TableView } from '@sgp/mock-data';
 import { tableIcon } from './records';
 
@@ -71,7 +72,7 @@ export function kindOf(table: EffectiveTable): TableKind {
     noun: singular(table.label),
     icon: table.icon,
     nameField,
-    mediaField: fields.find((field: EffectiveField) => field.type === 'media' && !field.hidden)?.api_name,
+    mediaField: fields.find((field: EffectiveField) => isThumbnailField(field) && !field.hidden)?.api_name,
     statusField: fields.find((field) => field.type === 'status' && !field.hidden)?.api_name,
     parentField: has(table.parentField) ? table.parentField : undefined,
     isTasks,

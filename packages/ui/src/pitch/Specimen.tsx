@@ -53,6 +53,8 @@ import { addFolder, ADMIN_FOLDER_ID, deleteFolder, deletePage, foldersOfSpace, f
 import { newTabPage, restoreTabs, tabSnapshot } from './detailTabStore';
 import { TabHostContext, type TabHost } from './tabHost';
 import { queryableTableCodes } from './queryEngine';
+import { avatarOf, avatarSrc } from './avatars';
+import { afterConfigure, layoutFields, layoutPart } from './configureSave';
 import { completeLayout, layoutChanges, layoutFromPage, pageWithLayout, type PageLayout } from './pageLayout';
 import { KanbanFieldSelect } from './RecordPage';
 import { DashboardPage } from './Dashboard';
@@ -162,6 +164,7 @@ function TopBar({
 }) {
   const viewer = people.find((p) => p.id === viewerId);
   const initials = (viewer?.name ?? '?').split(' ').map((w) => w[0]).join('').slice(0, 2);
+  const avatar = avatarSrc(avatarOf(viewerId), 'small');
   const dark = mode === 'dark';
   const modeTitle = dark
     ? 'Dark theme is on. Click to switch to the light theme.'
@@ -193,10 +196,10 @@ function TopBar({
           <Icon name="bell" size={16} />
         </span>
         <span
-          className="flex size-7 items-center justify-center rounded-full bg-accent text-xs font-semibold text-fg-inverse"
+          className="flex size-7 items-center justify-center overflow-hidden rounded-full bg-accent text-xs font-semibold text-fg-inverse"
           title={viewer?.name}
         >
-          {initials}
+          {avatar ? <img src={avatar} alt={viewer?.name} draggable={false} className="size-full object-cover" /> : initials}
         </span>
       </span>
     </header>
@@ -245,7 +248,7 @@ function PageHeader({
   controls?: ReactNode;
   /** Fields the page is grouped by, in order. Absent when it is not grouped. */
   groupingLabel?: string;
-  /** Absent where grouping lives in Page > Configure instead (Shots page). */
+  /** Absent where grouping lives in Configure instead (Shots page). */
   onGroup?: () => void;
   /** Quick filters panel (Shots page). */
   filtersOpen?: boolean;
@@ -426,7 +429,7 @@ export function Specimen({
   const [quickFilter, setQuickFilter] = useState<QuickFilterState>(() => emptyQuickFilter());
   const [fieldsOpen, setFieldsOpen] = useState(initialFieldsOpen);
   const [fieldsStart, setFieldsStart] = useState<string | undefined>(undefined);
-  // Page > Configure is the only dialog: Database for fields, Display for views.
+  // Configure is the only dialog: Database for fields, Display for views.
   const [fieldsMode, setFieldsMode] = useState<'fields' | 'view'>('view');
   const [fieldsSection, setFieldsSection] = useState<'fields' | 'formats' | 'group' | 'data' | 'summary'>(initialFieldsSection);
   const [settingsTable, setSettingsTable] = useState(tables[0]?.api_name ?? 'Shot');
@@ -1000,7 +1003,7 @@ export function Specimen({
     };
   };
   const currentGrouping = shotView ? groupingFor(shotView) : groupLevels(draft.grouping);
-  /** The views the page offers in its switcher: those enabled in Page > Configure, or every one the table has. */
+  /** The views the page offers in its switcher: those enabled in Configure, or every one the table has. */
   const enabledOf = (all: TableView[]) => (draft.enabledViews ? all.filter((item) => draft.enabledViews!.includes(item)) : all);
   const projectName = basePage.projectId ? String(recordById('Project', basePage.projectId)?.name ?? '') : company.name;
   useNavState();
@@ -1940,16 +1943,16 @@ export function Specimen({
             }
             onManageFields={canFormat ? () => openFields('view', splitParent(menu.field), 'data') : undefined}
             onManageDisplay={canFormat ? () => openFields('view', splitParent(menu.field), 'fields') : undefined}
-            manageDisplayTitle={`Open Page > Configure > Display on the ${VIEW_LABEL[draft.view]} tab, with ${menu.label} selected`}
+            manageDisplayTitle={`Open Configure > Display on the ${VIEW_LABEL[draft.view]} tab, with ${menu.label} selected`}
             manageFieldsTitle={
               splitParent(menu.field) === menu.field
-                ? `Open Page > Configure > Database with ${menu.label} selected`
-                : `Open Page > Configure > Database with ${menu.label.slice(0, menu.label.lastIndexOf(': '))} selected. This column is one value of that query field.`
+                ? `Open Configure > Database with ${menu.label} selected`
+                : `Open Configure > Database with ${menu.label.slice(0, menu.label.lastIndexOf(': '))} selected. This column is one value of that query field.`
             }
             hideTitle={
               splitParent(menu.field) === menu.field
                 ? undefined
-                : `Hide ${menu.label.slice(0, menu.label.lastIndexOf(': '))} in this view. That removes every column it splits into. Show it again from the eye at the end of the headers, or Page > Configure > Display.`
+                : `Hide ${menu.label.slice(0, menu.label.lastIndexOf(': '))} in this view. That removes every column it splits into. Show it again from the eye at the end of the headers, or Configure > Display.`
             }
             wrap={wrapColumn ? (draft.wrap.table ?? []).includes(menu.field) : undefined}
             onWrap={wrapColumn ? () => toggleWrapIn('table', menu.field) : undefined}
@@ -2167,35 +2170,8 @@ export function Specimen({
           view={draft.view}
           sections={kind.views}
           viewFields={{
-            cardHeader: draft.cardHeader,
-            cardBody: draft.cardBody,
-            thumbInside: draft.thumbInside,
-            thumbBelow: draft.thumbBelow,
-            kanbanHeader: draft.kanbanHeader,
-            kanbanBody: draft.kanbanBody,
-            wrap: draft.wrap,
-            enabledViews: draft.enabledViews ?? kind.views,
+            ...layoutFields(draft, kind.views),
             projectFormats,
-            ganttSort: draft.gantt.sort ?? [],
-            cardThumb: draft.cardThumb ?? true,
-            kanbanThumb: draft.kanbanThumb ?? true,
-            cardThumbPlace: draft.cardThumbPlace ?? 'header',
-            kanbanThumbPlace: draft.kanbanThumbPlace ?? 'header',
-            ganttShown: (() => {
-              // In the order the gantt shows them, including any column moved on the gantt itself.
-              const shown = draft.gantt.shown ?? DEFAULT_GANTT_COLUMNS;
-              const order = draft.gantt.order ?? [];
-              return [...shown].sort((a, b) => (order.includes(a) ? order.indexOf(a) : 999 + shown.indexOf(a)) - (order.includes(b) ? order.indexOf(b) : 999 + shown.indexOf(b)));
-            })(),
-            cardColumns: draft.cardColumns ?? 4,
-            thumbSize: draft.thumbSize ?? 192,
-            kanbanColumns: draft.kanbanColumns ?? 4,
-            viewDisplay: draft.viewDisplay,
-            formats: draft.formats,
-            taskGrouping: draft.taskGrouping,
-            queryTable: draft.queryTable ?? current.query.table,
-            queryGroupMatch: draft.queryGroupMatch ?? normalizeGroupMatch(current.query),
-            queryFilterGroups: draft.queryFilterGroups ?? normalizeFilterGroups(current.query),
             queryTableLabel: (() => {
               const code = draft.queryTable ?? current.query.table;
               return tableLabels[code] ?? tables.find((item) => item.api_name === code)?.label ?? code;
@@ -2238,54 +2214,26 @@ export function Specimen({
             taskList: ganttTasks,
             zoom: draft.zoom,
           }}
-          onSave={(shown, fields, views, describe) => undoableSave(`${current.name} page`, () => {
+          unsaved={layoutChanges(completeLayout(savedLayout, current), draft, fieldLabel)}
+          onSave={(shown, fields, views, describe, from) => undoableSave(`${current.name} page`, () => {
             const dropped = [
               ...model.fields.filter((field) => !field.system && !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
               ...customFields.filter((field) => !fields.some((item) => item.api_name === field.api_name)).map((field) => field.api_name),
             ];
-            const keep = (list: string[] | undefined) => (list ?? []).filter((code) => !dropped.includes(code));
-            // Build the next layout once, then write draft and saved together so Configure Save
-            // commits the page (Page menu goes clean) the same way the Page menu Save does.
-            const layout = layoutNow;
-            const next: PageLayout = {
-              ...layout,
-              columns: shown,
-              cardHeader: keep(views?.cardHeader ?? layout.cardHeader),
-              cardBody: keep(views?.cardBody ?? layout.cardBody),
-              thumbInside: keep(views?.thumbInside ?? layout.thumbInside),
-              thumbBelow: keep(views?.thumbBelow ?? layout.thumbBelow),
-              kanbanHeader: keep(views?.kanbanHeader ?? layout.kanbanHeader),
-              kanbanBody: keep(views?.kanbanBody ?? layout.kanbanBody),
-              wrap: views?.wrap ?? layout.wrap,
-              gantt: views
-                ? { ...layout.gantt, shown: views.ganttShown, order: views.ganttShown, sort: views.ganttSort }
-                : layout.gantt,
-              enabledViews: views ? views.enabledViews : layout.enabledViews,
-              cardThumb: views ? views.cardThumb : layout.cardThumb,
-              kanbanThumb: views ? views.kanbanThumb : layout.kanbanThumb,
-              cardThumbPlace: views ? views.cardThumbPlace : layout.cardThumbPlace,
-              kanbanThumbPlace: views ? views.kanbanThumbPlace : layout.kanbanThumbPlace,
-              cardColumns: views?.cardColumns ?? layout.cardColumns,
-              thumbSize: views?.thumbSize ?? layout.thumbSize,
-              kanbanColumns: views?.kanbanColumns ?? layout.kanbanColumns,
-              // A view turned off moves the page to the first view still on.
-              view: views && !views.enabledViews.includes(layout.view) ? views.enabledViews[0] ?? layout.view : layout.view,
-              viewDisplay: views?.viewDisplay ?? layout.viewDisplay,
-              formats: views?.formats ?? layout.formats,
-              grouping: (layout.grouping ?? []).filter((level) => !dropped.includes(level.field)),
-              taskGrouping: (views?.taskGrouping ?? layout.taskGrouping ?? []).filter((level) => !dropped.includes(level.field)),
-              ...(layout.kanbanField && dropped.includes(layout.kanbanField) ? { kanbanField: kind.statusField ?? 'status' } : {}),
-              ...(views
-                ? {
-                    queryTable: views.queryTable,
-                    queryGroupMatch: views.queryGroupMatch,
-                    queryFilterGroups: views.queryFilterGroups,
-                  }
-                : {}),
-            };
-            const committed = completeLayout(next, current);
-            setDrafts((all) => ({ ...all, [pageId]: committed }));
-            setSaved((all) => ({ ...all, [pageId]: committed }));
+            // Database changes go to the saved page and to what it shows now. Display changes only to what it shows now,
+            // so the page turns dirty and they wait for Page > Save.
+            const next = afterConfigure({
+              saved: completeLayout(savedLayout, current),
+              draft,
+              shown,
+              fields: views && layoutPart(views),
+              dropped,
+              from,
+              views: kind.views,
+              statusField: kind.statusField ?? 'status',
+            });
+            setDrafts((all) => ({ ...all, [pageId]: next.draft }));
+            if (from === 'database' || dropped.length) setSaved((all) => ({ ...all, [pageId]: next.saved }));
             if (views?.pageName && views.pageName !== current.name) {
               setPageNames((all) => ({ ...all, [pageId]: views.pageName! }));
             }
@@ -2376,7 +2324,7 @@ export function Specimen({
           about={
             navAsk.target.personal
               ? 'A personal page in My Pages. Only you can see it.'
-              : `A shared page in ${navAsk.target.spaceLabel}. Change its query, fields, and views in Page > Configure.`
+              : `A shared page in ${navAsk.target.spaceLabel}. Change its query, fields, and views in Configure.`
           }
           taken={namesInSpace(navAsk.target.scope.level === 'project' ? navAsk.target.scope.projectId : 'company')}
           takenNote={navAsk.target.scope.level === 'project' ? 'Page name already taken in this project.' : 'Page name already taken in Company pages.'}

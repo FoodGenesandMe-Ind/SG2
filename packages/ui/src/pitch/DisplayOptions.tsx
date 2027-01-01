@@ -5,6 +5,7 @@ import type {
   LinkDisplay,
   GroupLevel,
   NumberDisplay,
+  PersonPart,
   StatusDisplay,
   SummaryKind,
   SummaryPlaces,
@@ -19,6 +20,7 @@ import { fieldSystemName } from './formulaEditor';
 import { Icon } from './Icon';
 import { VIEW_ICON } from './tablePage';
 import { CURRENCIES, DISPLAY_STYLES, formatNumber } from './numberDisplay';
+import { DEFAULT_PERSON_PARTS } from './people';
 import { isShotView, VIEW_NAME, withFieldEntry, withViewDisplay, type ShotView, type ViewDisplays } from './viewDisplay';
 import { canWrap, toggleWrap, type WrapByPlace, type WrapPlace } from './wrap';
 
@@ -45,6 +47,14 @@ export interface DisplayDefaults {
   summaries?: Record<string, SummarySetting>;
 }
 
+/** What a link to a person can show, in the order the options are listed. */
+const PERSON_PARTS: Array<{ id: PersonPart; label: string; what: string; instead?: string }> = [
+  { id: 'initials', label: 'Display initials', what: "the person's initials" },
+  { id: 'full_name', label: 'Display full name', what: 'the full name', instead: ' It replaces the first name and last initial.' },
+  { id: 'short_name', label: 'Display first name + last name initial', what: 'the first name and last initial', instead: ' It replaces the full name.' },
+  { id: 'avatar', label: 'Display avatar', what: "the person's avatar", instead: ' A person without one shows initials.' },
+];
+
 const WRAP_PLACES_OF: Record<ShotView, WrapPlace[]> = {
   table: ['table'],
   card: ['cardHeader', 'cardBody'],
@@ -66,6 +76,7 @@ export function displayOptionsOf(field: EffectiveField, fields: EffectiveField[]
     date: kind === 'date',
     status: field.type === 'status',
     multiLink: field.type === 'multi_link' || field.type === 'link',
+    person: field.type === 'person' || ((field.type === 'multi_link' || field.type === 'link') && (field.linkTo ?? []).includes('Person')),
     list: field.type === 'list',
   };
 }
@@ -154,12 +165,6 @@ export function FieldViewDisplayOptions({
   shown?: boolean;
 }) {
   const summaryRef = useRef<HTMLSelectElement>(null);
-  const [flash, setFlash] = useState<string | null>(null);
-  const [flashN, setFlashN] = useState(0);
-  const mark = (key: string) => {
-    setFlash(key);
-    setFlashN((n) => n + 1);
-  };
   useEffect(() => {
     if (!focusSummary || !summaryRef.current) return;
     summaryRef.current.scrollIntoView({ block: 'nearest' });
@@ -211,15 +216,25 @@ export function FieldViewDisplayOptions({
       ...(next.icon === true ? { icon: true } : next.icon === false ? { icon: false } : {}),
       ...(next.hyperlink ? { hyperlink: true } : {}),
       ...(next.countOnly ? { countOnly: true } : {}),
+      // The full name alone is what every view starts with, so it is not stored.
+      ...(next.person && next.person.join() !== DEFAULT_PERSON_PARTS.join() ? { person: next.person } : {}),
     };
     setDisplay((current) => ({
       ...current,
-      linkDisplay: withFieldEntry(current.linkDisplay, code, next.icon === true || next.icon === false || next.hyperlink || next.countOnly ? clean : undefined),
+      linkDisplay: withFieldEntry(current.linkDisplay, code, Object.keys(clean).length ? clean : undefined),
     }));
   };
   const listIconsOn = linkOf().icon !== false;
   const countOnly = !!linkOf().countOnly;
   const countLocked = countOnly ? `Display count only as hyperlink is on, so ${field.label} shows a count, not names. Untick it to use this.` : undefined;
+
+  const personParts = linkOf().person ?? DEFAULT_PERSON_PARTS;
+  const setPart = (part: PersonPart) => {
+    // A name shows one way or the other, so ticking one of the two takes the other off.
+    const other = part === 'full_name' ? 'short_name' : part === 'short_name' ? 'full_name' : undefined;
+    const ticked = personParts.includes(part) ? personParts.filter((item) => item !== part) : [...personParts.filter((item) => item !== other), part];
+    setLink({ person: PERSON_PARTS.map((item) => item.id).filter((item) => ticked.includes(item)) });
+  };
 
   const pageSummary = defaults.summaries?.[code];
   const summary: SummarySetting = own?.summaries?.[code] ?? pageSummary ?? { kind: 'none' };
@@ -319,7 +334,6 @@ export function FieldViewDisplayOptions({
                 aria-label={`Number style in ${viewLabel}`}
                 onChange={(event) => {
                   setNumber({ style: event.target.value as NumberDisplay['style'] });
-                  mark('style');
                 }}
               >
                 {DISPLAY_STYLES.map((item) => (
@@ -328,7 +342,6 @@ export function FieldViewDisplayOptions({
                   </option>
                 ))}
               </select>
-              <SaveFlash n={flash === 'style' ? flashN : 0} />
               </span>
             </label>
             <label className="flex flex-col gap-1" title={locked ?? `Digits after the decimal point in ${viewLabel}: ${numberOf().decimals}.`}>
@@ -341,7 +354,6 @@ export function FieldViewDisplayOptions({
                 aria-label={`Decimals in ${viewLabel}`}
                 onChange={(event) => {
                   setNumber({ decimals: Number(event.target.value) });
-                  mark('decimals');
                 }}
               >
                 {Array.from({ length: 11 }, (_, n) => (
@@ -350,7 +362,6 @@ export function FieldViewDisplayOptions({
                   </option>
                 ))}
               </select>
-              <SaveFlash n={flash === 'decimals' ? flashN : 0} />
               </span>
             </label>
             {money(numberOf()) && (
@@ -364,7 +375,6 @@ export function FieldViewDisplayOptions({
                   aria-label={`Currency in ${viewLabel}`}
                   onChange={(event) => {
                     setNumber({ currency: event.target.value });
-                    mark('currency');
                   }}
                 >
                   {CURRENCIES.map((currency) => (
@@ -373,7 +383,6 @@ export function FieldViewDisplayOptions({
                     </option>
                   ))}
                 </select>
-                <SaveFlash n={flash === 'currency' ? flashN : 0} />
                 </span>
               </label>
             )}
@@ -397,7 +406,6 @@ export function FieldViewDisplayOptions({
                     ...current,
                     dateFormat: withFieldEntry(current.dateFormat, code, format === 'DD-Mon-YYYY' ? undefined : format),
                   }));
-                  mark('date');
                 }}
               >
                 {DATE_FORMATS.map((item) => (
@@ -406,7 +414,6 @@ export function FieldViewDisplayOptions({
                   </option>
                 ))}
               </select>
-              <SaveFlash n={flash === 'date' ? flashN : 0} />
               </span>
             </label>
           </div>
@@ -482,6 +489,27 @@ export function FieldViewDisplayOptions({
           </div>
         )}
 
+        {has.person && (
+          <div className="flex flex-col gap-1.5" role="group" aria-label="Person display">
+            <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Person display</span>
+            {PERSON_PARTS.map((part) => {
+              const on = personParts.includes(part.id);
+              const last = on && personParts.length === 1;
+              const reason = locked ?? countLocked ?? (last ? `${field.label} shows only this in ${viewLabel}, and at least one has to be ticked. Tick another first.` : undefined);
+              return (
+                <label
+                  key={part.id}
+                  className={`flex items-center gap-2 ${reason ? 'opacity-60' : 'cursor-pointer'}`}
+                  title={reason ?? (on ? `${field.label} shows ${part.what} in ${viewLabel}. Untick to hide it.` : `Tick to show ${part.what} for ${field.label} in ${viewLabel}.${part.instead ?? ''}`)}
+                >
+                  <input type="checkbox" className="size-3.5 accent-[var(--sgp-color-accent)]" checked={on} disabled={!!reason} onChange={() => setPart(part.id)} />
+                  {part.label}
+                </label>
+              );
+            })}
+          </div>
+        )}
+
         <div className="flex flex-col gap-2" aria-label="Summary">
           <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Summary</span>
           <label
@@ -505,7 +533,6 @@ export function FieldViewDisplayOptions({
                 const kind = event.target.value as SummaryKind;
                 const kept = summary.places ? { places: summary.places } : {};
                 setSummary(kind === 'percentage' && field.type !== 'checkbox' ? { kind, value: summaryValue, ...kept } : { kind, ...kept });
-                mark('summary');
               }}
             >
               {summaryGroups.map((group) =>
@@ -526,7 +553,6 @@ export function FieldViewDisplayOptions({
                 ),
               )}
             </select>
-            <SaveFlash n={flash === 'summary' ? flashN : 0} />
             </span>
           </label>
           {valueChoices.length > 0 && (
@@ -540,7 +566,6 @@ export function FieldViewDisplayOptions({
                 aria-label={`${field.type === 'status' ? 'Status' : 'Value'} the percentage counts`}
                 onChange={(event) => {
                   setSummary({ ...summary, kind: 'percentage', value: event.target.value });
-                  mark('counted');
                 }}
               >
                 {valueChoices.map((item) => (
@@ -549,7 +574,6 @@ export function FieldViewDisplayOptions({
                   </option>
                 ))}
               </select>
-              <SaveFlash n={flash === 'counted' ? flashN : 0} />
               </span>
             </label>
           )}
