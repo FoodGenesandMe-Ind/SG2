@@ -1,6 +1,7 @@
 import { choiceOf, type EffectiveField } from '@sgp/mock-data';
 import { formatDate } from './dates';
 import { calculateField, isDateResult } from './formulaValue';
+import { isRestricted } from './hiddenFields';
 import { linkedName, linkedNameList, linkIdsOf, cellText } from './tablePage';
 import type { AnyRecord } from './records';
 
@@ -351,7 +352,7 @@ function multiLinkLabel(field: EffectiveField, id: string): string {
  * Options inside each group are sorted by count descending.
  */
 export function analyzeQuickFilters(
-  shots: AnyRecord[],
+  records: AnyRecord[],
   columns: EffectiveField[],
   fields: EffectiveField[] = columns,
 ): QuickFilterSection[] {
@@ -359,6 +360,8 @@ export function analyzeQuickFilters(
 
   for (const field of columns) {
     if (field.api_name === 'id' || field.api_name === 'locked') continue;
+    // A value the viewer cannot read is not counted, not even as None.
+    const shots = records.filter((record) => !isRestricted(record, field.api_name));
 
     if (field.type === 'media') {
       let yes = 0;
@@ -566,7 +569,7 @@ function optionMatchesShot(
   fields: EffectiveField[],
   section: QuickFilterSection,
 ): boolean {
-  if (section.kind !== 'ticks') return false;
+  if (section.kind !== 'ticks' || isRestricted(shot, field.api_name)) return false;
 
   if (field.type === 'media') {
     const has = !!shotFieldRaw(shot, field, fields);
@@ -638,6 +641,7 @@ export function applyQuickFilter(
       if (section.kind === 'search') {
         const query = state.searches[code] ?? '';
         if (!query.trim()) continue;
+        if (isRestricted(shot, code)) return false;
         const text = cellText(section.field, shot, 'long', fields);
         if (!textMatches(text, query)) return false;
         continue;

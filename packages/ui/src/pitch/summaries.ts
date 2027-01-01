@@ -2,6 +2,7 @@ import { choiceOf, choiceOptions as fieldChoices, type EffectiveField, type Summ
 import { kindOf } from './conditionalFormat';
 import { formatDate, formatDateTime } from './dates';
 import { calculateField } from './formulaValue';
+import { isRestricted, RESTRICTED } from './hiddenFields';
 import { formatNumber } from './numberDisplay';
 import { linkIdsOf, cellText, type TablePageModel } from './tablePage';
 import type { AnyRecord } from './records';
@@ -163,7 +164,7 @@ function numberText(value: number, field: EffectiveField) {
   return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
-/** One field's summary over a set of records. */
+/** One field's summary over a set of records. Records whose value the viewer cannot read are left out, and the working says how many. */
 export function computeSummary(
   field: EffectiveField,
   setting: SummarySetting,
@@ -171,6 +172,14 @@ export function computeSummary(
   fields: EffectiveField[],
   noun = 'records',
 ): SummaryResult | null {
+  const readable = setting.kind === 'record_count' ? rows : rows.filter((row) => !isRestricted(row, field.api_name));
+  const summary = summarize(field, setting, readable, fields, noun);
+  if (!summary || readable.length === rows.length) return summary;
+  const note = `Excludes ${plural(rows.length - readable.length, noun)} where ${field.label} is restricted.`;
+  return readable.length === 0 ? { ...summary, text: RESTRICTED, title: note, segments: undefined } : { ...summary, title: `${summary.title} ${note}` };
+}
+
+function summarize(field: EffectiveField, setting: SummarySetting, rows: AnyRecord[], fields: EffectiveField[], noun: string): SummaryResult | null {
   const { kind } = setting;
   if (kind === 'none') return null;
   const option = summaryOption(field, fields, kind);

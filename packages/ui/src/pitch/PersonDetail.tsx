@@ -1,3 +1,4 @@
+import { isRestricted, leavesOut, shownRecord } from './hiddenFields';
 import { people, projects, type StatusDisplay } from '@sgp/mock-data';
 import { useContext, useState, type ReactNode } from 'react';
 import { ProjectFieldsContext } from './projectFields';
@@ -130,7 +131,10 @@ export function PersonDetail({
   };
   const ctx = { direction, statusDisplay, fieldsOf: useContext(ProjectFieldsContext) };
 
-  const record = host.recordsOf('Person').find((item) => item.id === personId);
+  const found = host.recordsOf('Person').find((item) => item.id === personId);
+  // The Company permission decides which of a person's fields show. The ones it hides are left out.
+  const record = found && shownRecord('Person', found);
+  const shows = (code: string) => !!record && !isRestricted(record, code);
 
   if (!person || !record) {
     return (
@@ -169,7 +173,7 @@ export function PersonDetail({
             key={item.id}
             table="Person"
             record={record}
-            fields={host.fieldsOf('Person', null)}
+            fields={host.fieldsOf('Person', null).filter((field) => !leavesOut('Person', null, field))}
             ctx={ctx}
             name={person.name}
             edit={null}
@@ -234,35 +238,41 @@ export function PersonDetail({
                 <HeaderButton icon="bell">Follow</HeaderButton>
               </span>
             </div>
-            <div className="text-sm text-fg-muted">{person.email}</div>
+            {shows('email') && <div className="text-sm text-fg-muted">{person.email}</div>}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 lg:grid-cols-4">
-              <Field label="Day rate">
-                {person.day_rate != null ? (
-                  <span className="font-mono text-sm tabular-nums">${person.day_rate}</span>
-                ) : (
-                  <span className="text-fg-subtle">—</span>
-                )}
-              </Field>
-              <Field label="Company permission">
-                <span className="rounded-md border border-line bg-surface-raised px-1.5 text-sm" title="One company permission per person">
-                  {companyPermission}
-                </span>
-              </Field>
-              <Field label="Project permissions">
-                {projectPermissions.length === 0 ? (
-                  <span className="text-fg-subtle">None</span>
-                ) : (
-                  projectPermissions.map((item) => (
-                    <span
-                      key={item.projectId}
-                      className="rounded-md border border-line bg-surface-raised px-1.5 text-sm"
-                      title={`${item.permissionName} on ${item.projectName}`}
-                    >
-                      {item.projectName}: {item.permissionName}
-                    </span>
-                  ))
-                )}
-              </Field>
+              {shows('day_rate') && (
+                <Field label="Day rate">
+                  {person.day_rate != null ? (
+                    <span className="font-mono text-sm tabular-nums">${person.day_rate}</span>
+                  ) : (
+                    <span className="text-fg-subtle">—</span>
+                  )}
+                </Field>
+              )}
+              {shows('company_permission') && (
+                <Field label="Company permission">
+                  <span className="rounded-md border border-line bg-surface-raised px-1.5 text-sm" title="One company permission per person">
+                    {companyPermission}
+                  </span>
+                </Field>
+              )}
+              {shows('project_permissions') && (
+                <Field label="Project permissions">
+                  {projectPermissions.length === 0 ? (
+                    <span className="text-fg-subtle">None</span>
+                  ) : (
+                    projectPermissions.map((item) => (
+                      <span
+                        key={item.projectId}
+                        className="rounded-md border border-line bg-surface-raised px-1.5 text-sm"
+                        title={`${item.permissionName} on ${item.projectName}`}
+                      >
+                        {item.projectName}: {item.permissionName}
+                      </span>
+                    ))
+                  )}
+                </Field>
+              )}
             </dl>
           </div>
         </div>

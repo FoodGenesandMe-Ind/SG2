@@ -12,6 +12,7 @@ import type { CSSProperties } from 'react';
 import { calculateField } from './formulaValue';
 import { TODAY } from './Gantt';
 import { parseDateText } from './dates';
+import { isRestricted } from './hiddenFields';
 import { formatDate } from './tablePage';
 
 /** How a field behaves in a condition. Calculated fields take the kind of their result. */
@@ -177,6 +178,8 @@ function isEmpty(raw: unknown) {
 }
 
 export function conditionMatches(condition: FormatCondition, record: AnyRecord, fields: EffectiveField[]): boolean {
+  // A color would give the value away, and "is empty" would be untrue.
+  if (isRestricted(record, condition.field)) return false;
   const field = fields.find((f) => f.api_name === condition.field);
   const kind = kindOf(field, fields);
   const raw = field?.type === 'calculated' ? calculateField(field, record, fields) : record[condition.field];

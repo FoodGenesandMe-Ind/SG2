@@ -527,8 +527,8 @@ Addressed notes live under Home → Notes (not a separate left-nav Inbox).
 
 | Action                              | Gate                              | Tool                                                  |
 | ----------------------------------- | --------------------------------- | ----------------------------------------------------- |
-| Lock record (user lock)             | Lock permission + Edit lock field | `records.lock`                                        |
-| Unlock user-locked record           | Unlock permission                 | `records.unlock`                                      |
+| Lock record (user lock)             | "Lock and unlock records" on the project permission; Company "Manage schema" for a record with no project | `records.lock`                                        |
+| Unlock user-locked record           | Same as Lock record               | `records.unlock`                                      |
 | Observe system lock (payroll, etc.) | Read                              | _(read-only; unlock denied always)_                   |
 | Explain lock state to user          | Always (explain)                  | `help.explain_feature` / `permissions.explain_denial` |
 
@@ -1028,13 +1028,13 @@ Tooltips always state current state (e.g. “Card view is on… Click to turn it
 Use this when extending Storybook → Permissions. Every action’s **Gate** should land in one of:
 
 1. Company access row (`COMPANY_NAV_ITEMS` + future module toggles: Finance, Template Builder, Migration, Webhooks, Billing, …)
-2. Project configuration row (`PROJECT_CONFIG_ITEMS` + future: Follow config, Lock, Export, Render dispatch, Footage charts, …)
+2. Project configuration row (`PROJECT_CONFIG_ITEMS`, which includes Lock and unlock records + future: Follow config, Export, Render dispatch, Footage charts, …)
 3. Per-table / per-field Hidden·Read·Create·Edit·Delete (+ conditions)
 4. Hard platform rule (document here; not a tick box)
 
 **Already in Permissions pitch today:** company nav baselines, project configure/manage pages/wiki pages/fields/roles/approve/share-by-link, per-field CRUD matrix, conditional row rules, Permission (API) JSON, assign users.
 
-**Still to add as explicit matrix rows (or field-level only):** lock/unlock, follow, export, import, webhooks, automations, render dispatch, Finance module, Template Builder, Migration Assistant, Footage charts, AMI manage, theme designer, billing, client review site, desktop pipeline admin, query-field manage (subset of Manage fields), page-level vs project-wide conditional formatting scope, timecard approve vs payroll process.
+**Still to add as explicit matrix rows (or field-level only):** follow, export, import, webhooks, automations, render dispatch, Finance module, Template Builder, Migration Assistant, Footage charts, AMI manage, theme designer, billing, client review site, desktop pipeline admin, query-field manage (subset of Manage fields), page-level vs project-wide conditional formatting scope, timecard approve vs payroll process.
 
 ---
 

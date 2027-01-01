@@ -14,6 +14,8 @@ import { placeholderThumb } from './color';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
 import { personName } from './people';
+import { isRestricted, mayRead, RESTRICTED } from './hiddenFields';
+import { RestrictedValue } from './Restricted';
 import { EditableCell, lockText, RecordCell, SummaryValue, useInlineEdit } from './TableGrid';
 import { AddFieldsButton } from './columns';
 import { HeaderSelectBox, RowTypeIcon, useRowSelection } from './selection';
@@ -470,7 +472,12 @@ function RecordCardItem({
   const linkRead = useContext(LinkReadContext);
   const hidden = !!linkRead && !!kind.table && !linkRead(kind.table, shot.id);
   const name = hidden ? RESTRICTED_LINK : String(shot[kind.nameField] ?? shot.id);
-  const thumb = (size: 'header' | 'body') => (
+  const thumbRestricted = isRestricted(shot, 'thumb');
+  const thumb = (size: 'header' | 'body') => thumbRestricted ? (
+    <span className={`flex items-center justify-center rounded-sm bg-surface-sunken text-xs ${size === 'header' ? 'h-9 w-16 shrink-0' : 'aspect-video w-full'}`}>
+      <RestrictedValue />
+    </span>
+  ) : (
     <span
       className={size === 'header' ? 'block h-9 w-16 shrink-0 rounded-sm' : 'aspect-video w-full rounded-sm'}
       style={{ background: placeholderThumb(name) }}
@@ -568,8 +575,15 @@ interface KanbanColumn {
   shots: AnyRecord[];
 }
 
+/** Cards whose value the viewer cannot read get a column of their own at the end, so they are neither lost nor taken for None. */
 function kanbanColumnsFor(field: EffectiveField, page: TablePageModel): KanbanColumn[] {
-  const shots = page.allRecords;
+  const linked = (shot: AnyRecord) => field.type === 'link' && !!shot[field.api_name] && linkedName(field, String(shot[field.api_name])) === RESTRICTED;
+  const restricted = page.allRecords.filter((shot) => isRestricted(shot, field.api_name) || linked(shot));
+  const columns = readableColumns(field, page, restricted.length ? page.allRecords.filter((shot) => !restricted.includes(shot)) : page.allRecords);
+  return restricted.length ? [...columns, { id: RESTRICTED, label: RESTRICTED, shots: restricted }] : columns;
+}
+
+function readableColumns(field: EffectiveField, page: TablePageModel, shots: AnyRecord[]): KanbanColumn[] {
   const valueOf = (shot: AnyRecord) => String(shot[field.api_name] ?? '');
   if (field.type === 'status' || field.type === 'list') {
     const codes = field.validValues ?? [];
@@ -588,7 +602,7 @@ function kanbanColumnsFor(field: EffectiveField, page: TablePageModel): KanbanCo
     // A link to one table: a column per record of that table in this project, empty ones included, in that table's order.
     const table = field.linkTo[0]!;
     const columns: KanbanColumn[] = recordsOf(table)
-      .filter((record) => record.project == null || record.project === page.projectId)
+      .filter((record) => (record.project == null || record.project === page.projectId) && mayRead(table, record))
       .map((record) => {
         const label = recordName(table, record);
         const name = typeof record.name === 'string' && record.name !== label ? record.name : undefined;
@@ -678,7 +692,7 @@ function useKanbanMove({
     let noop = true;
     const columnAt = (x: number, y: number) => {
       const element = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-kanban-column]') ?? null;
-      return element?.dataset.kanbanColumn === 'none' ? null : element;
+      return element?.dataset.kanbanColumn === 'none' || element?.dataset.kanbanColumn === RESTRICTED ? null : element;
     };
     const move = (e: PointerEvent) => {
       if (!started) {
@@ -1226,7 +1240,8 @@ export function ThumbsView({
                   const selected = selection.isSelected(shot.id);
                   const format = formatsFor(formats, shot as unknown as Record<string, unknown>, model.fields);
                   const rowStyle = styleCss(format.row);
-                  const thumbImage = placeholderThumb(cannotRead(shot.id) ? RESTRICTED_LINK : String(shot[model.kind.nameField] ?? shot.id));
+                  const thumbRestricted = isRestricted(shot, 'thumb');
+                  const thumbImage = thumbRestricted ? 'none' : placeholderThumb(cannotRead(shot.id) ? RESTRICTED_LINK : String(shot[model.kind.nameField] ?? shot.id));
                   const belowLayout = thumbLayout(below, shot, statusDisplay, belowRest, belowFirst, true);
                   const insideLayout = thumbLayout(inside, shot, statusDisplay, insideRoom);
                   return (
@@ -1250,6 +1265,11 @@ export function ThumbsView({
                         }`}
                         style={{ backgroundImage: rowStyle.backgroundImage ? `${rowStyle.backgroundImage}, ${thumbImage}` : thumbImage, boxShadow: rowStyle.boxShadow }}
                       >
+                        {thumbRestricted && (
+                          <span className="absolute inset-0 flex items-center justify-center text-xs">
+                            <RestrictedValue />
+                          </span>
+                        )}
                         {insideLayout.packed.length > 0 && (
                           <span className="absolute right-1.5 bottom-1.5 left-1.5 flex flex-col items-start gap-0.5">
                             {insideLayout.packed.map((row, rowIndex) => (

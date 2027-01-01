@@ -27,10 +27,12 @@ import { findRecord, idsOfValue, nameKey, recordById, recordName, recordNameLabe
 import { DetailFrame } from './DetailFrame';
 import { HeaderButton } from './detailParts';
 import type { TabMenuProps } from './TabPage';
+import { excludesNote, isRestricted, leavesOut, shownRecord } from './hiddenFields';
+import { RestrictedValue } from './Restricted';
 import { EditableCell, lockedMessage, MultiLinkCell, useInlineEdit, VIEW_ONLY } from './TableGrid';
 import { fieldEditable } from './cellEdit';
 import { EditBlockContext, LinkReadContext, type EditBlock } from './editRules';
-import { linkedNameList, linkIdsOf, projectPermissionLinks, viewsFor } from './tablePage';
+import { linkedNameList, linkIdsOf, projectPermissionLinks, viewsFor, RESTRICTED_BUCKET } from './tablePage';
 import { reverseFieldsFor } from './reverseLinks';
 import { ChoicePill, isChoiceField } from './StatusPill';
 import { QueryCell } from './queryFields';
@@ -84,6 +86,7 @@ function DetailValue({
   slot: string;
   children?: ReactNode;
 }) {
+  if (isRestricted(record, field.api_name)) return <RestrictedValue />;
   const shown = children ?? <RecordValue field={field} record={record} fields={fields} ctx={ctx} table={table} owner={owner} />;
   // Bookkeeping the platform writes, and the lock, stay read-only on the detail page.
   if (!edit || META.has(field.api_name) || field.api_name === 'locked' || !fieldEditable(field, table)) return <>{shown}</>;
@@ -128,6 +131,7 @@ export function RecordValue({
   table?: string;
   owner: string;
 }) {
+  if (isRestricted(record, field.api_name)) return <RestrictedValue />;
   const raw = record[field.api_name];
   if (field.type === 'calculated') {
     const value = calculateField(field, record, fields);
@@ -180,7 +184,10 @@ function sortValue(field: EffectiveField, record: AnyRecord) {
 
 /** A page of any table's records, built from its fields. Double-click (or the name) opens a record. */
 export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: RecordSource, onOpen?: (row: AnyRecord) => void): RecordSpec<AnyRecord> {
-  const fields = fieldsOf(table, source).filter((field) => !field.hidden && !META.has(field.api_name) && field.type !== 'media');
+  // Rows of one project share a permission, so a field it hides is left out. Otherwise each record says "restricted" for itself.
+  const projects = new Set(rows.map((row) => row.project ?? null));
+  const only = projects.size === 1 ? [...projects][0]! : null;
+  const fields = fieldsOf(table, source).filter((field) => !field.hidden && !META.has(field.api_name) && field.type !== 'media' && !leavesOut(table, only, field));
   const label = tableLabel(table);
   const status = fields.find((field) => field.type === 'status');
   const name = (row: AnyRecord) => {
@@ -237,6 +244,7 @@ export function genericSpec(table: string, rows: AnyRecord[], ctx: Ctx, source: 
       fields: fields.filter((field) => field.type === 'status' || field.type === 'list' || field.type === 'link' || field.type === 'person').map((field) => ({ api_name: field.api_name, label: field.label })),
       value: (row, code) => {
         const field = fields.find((item) => item.api_name === code);
+        if (field && isRestricted(row, code)) return RESTRICTED_BUCKET;
         const text = field ? String(sortValue(field, row) ?? '') : '';
         return { key: text || 'none', label: text || 'None', detail: '', sort: text || '\uffff' };
       },
@@ -412,7 +420,8 @@ export function RecordDetail({
   onNavigate: (id: string) => void;
 }) {
   const ctx = { direction, statusDisplay, fieldsOf: useContext(ProjectFieldsContext) };
-  const record = recordById(table, id, source.overrides);
+  const found = recordById(table, id, source.overrides);
+  const record = found && shownRecord(table, found);
   const [tab, setTabState] = useState(initialTab);
   const setTab = (next: string) => {
     setTabState(next);
@@ -444,7 +453,7 @@ export function RecordDetail({
       </div>
     );
   }
-  const fields = fieldsOf(table, source);
+  const fields = fieldsOf(table, source).filter((field) => !leavesOut(table, record.project ?? null, field));
   const kind = tableKind(table, record.project ?? PROJECT_ID);
   const name = recordName(table, record);
   const label = tableLabel(table);
@@ -452,14 +461,16 @@ export function RecordDetail({
   const readOnly = !onEditRecord ? { icon: 'eye', text: VIEW_ONLY } : lock !== 'open' ? { icon: 'lock', text: lockedMessage(lock === 'system') } : undefined;
   const siblings = recordsOf(table, source.overrides).filter((row) => (row.project == null || row.project === record.project) && (!linkRead || linkRead(table, row.id)));
   const index = siblings.findIndex((row) => row.id === record.id);
-  const status = fields.find((f) => f.type === 'status' && record[f.api_name]);
+  /** A value to show: one the viewer can read, or the word "restricted" in its place. */
+  const has = (code: string) => record[code] != null || isRestricted(record, code);
+  const status = fields.find((f) => f.type === 'status' && has(f.api_name) && record[f.api_name] !== '');
   // A task's header shows every field of the Task table; other records show their links and a few key values.
   const everyField = !!kind?.isTasks;
-  const parents = everyField ? [] : fields.filter((f) => f.type === 'link' && !META.has(f.api_name) && !f.hidden && record[f.api_name]).slice(0, 2);
+  const parents = everyField ? [] : fields.filter((f) => f.type === 'link' && !META.has(f.api_name) && !f.hidden && (record[f.api_name] || isRestricted(record, f.api_name))).slice(0, 2);
   const keyFields = everyField
     ? fields.filter((f) => !f.hidden && !f.related && f.api_name !== kind?.nameField && f.api_name !== status?.api_name)
     : fields
-        .filter((f) => !f.hidden && !META.has(f.api_name) && ['date', 'number', 'currency', 'percent', 'duration', 'summary', 'calculated', 'person', 'list'].includes(f.type) && record[f.api_name] != null)
+        .filter((f) => !f.hidden && !META.has(f.api_name) && ['date', 'number', 'currency', 'percent', 'duration', 'summary', 'calculated', 'person', 'list'].includes(f.type) && has(f.api_name))
         .slice(0, 6);
   const statusNote = status ? derivedNote(record, status) : null;
   const description = typeof record.description === 'string' ? record.description : '';
@@ -605,11 +616,11 @@ export function LinkedRecordsPage({
   const pageSize = 50;
   const linkRead = useContext(LinkReadContext);
   const linkedAll = ids.map((id) => findRecord(field.linkTo ?? [], id, source.overrides)).filter((item) => !!item);
-  const foundAll = linkedAll.filter((item) => !linkRead || linkRead(item.table, item.record.id));
+  const foundAll = linkedAll.filter((item) => !linkRead || linkRead(item.table, item.record.id, field));
   const restricted = linkedAll.length - foundAll.length;
   const grouped = (field.linkTo ?? [])
     .map((table) => {
-      const rows = foundAll.filter((item) => item.table === table).map((item) => item.record);
+      const rows = foundAll.filter((item) => item.table === table).map((item) => shownRecord(table, item.record));
       const nameOf = (row: AnyRecord) => recordName(table, row);
       const parents = rows.filter((row) => !row.parent_task).sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true }));
       const ordered = parents.flatMap((parent) => [parent, ...rows.filter((row) => row.parent_task === parent.id).sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true }))]);
@@ -631,14 +642,14 @@ export function LinkedRecordsPage({
           <Icon name={tableIcon(byTable[0]?.table ?? field.linkTo?.[0] ?? '')} size={18} className="text-fg-subtle" />
           <h1 className="text-2xl font-semibold">{field.label}</h1>
           <span className="text-sm text-fg-muted">
-            {ids.length} {ids.length === 1 ? 'record' : 'records'} linked to {owner}
-            {restricted > 0 && `. Excludes ${restricted} restricted ${restricted === 1 ? 'record' : 'records'}.`}
+            {foundAll.length} {foundAll.length === 1 ? 'record' : 'records'} linked to {owner}
+            {restricted > 0 && `. ${excludesNote(restricted, 'records', 'record')}`}
           </span>
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         {byTable.length === 0 && <p className="p-8 text-center text-sm text-fg-subtle">{owner} has no links in {field.label}.</p>}
-        {ids.length > pageSize && (
+        {flat.length > pageSize && (
           <div className="flex items-center gap-2 px-4 py-2 text-sm">
             <button
               type="button"

@@ -1,3 +1,4 @@
+import { isRestricted, withoutRestricted } from './hiddenFields';
 import { choiceOptions, people, type EffectiveField, type StatusDisplay } from '@sgp/mock-data';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
@@ -92,7 +93,7 @@ export function planPaste(
   };
   const now = new Date().toISOString();
   const preview: PastePreview[] = [];
-  const shots = records.map((source, i) => {
+  const shots = records.map(withoutRestricted).map((source, i) => {
     const renamed: Record<string, string> = {};
     const shot: AnyRecord = {
       ...source,
@@ -104,6 +105,8 @@ export function planPaste(
     };
     for (const field of uniqueFields) {
       const code = field.api_name;
+      // A value the viewer cannot read is not copied, so there is nothing to make unique.
+      if (isRestricted(records[i]!, code)) continue;
       const next = uniqueCopy(String(source[code] ?? ''), takenFor(field, source));
       renamed[code] = next;
       (shot as unknown as Record<string, unknown>)[code] = next;

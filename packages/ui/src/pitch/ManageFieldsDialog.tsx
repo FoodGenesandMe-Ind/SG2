@@ -1,3 +1,4 @@
+import type { QueryCount } from './queryCheck';
 import {
   apiNameFromLabel,
   choiceOptions,
@@ -337,8 +338,8 @@ export function ManageFieldsDialog({
   thisRecord?: ThisRecord;
   /** Asks the database to index the page's or tab's query, once someone agrees. */
   onIndexQuery?: (request: IndexRequest) => void;
-  /** Runs a page or tab query and gives the number of records it returns, for the line in the first pane. */
-  onRunQuery?: (query: { groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => number | Promise<number>;
+  /** Runs a page or tab query and gives the number of records it returns, and what it left out, for the line in the first pane. */
+  onRunQuery?: (query: { groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => QueryCount | Promise<QueryCount>;
 }) {
   const Surface = surface === 'tab' ? 'Tab' : 'Page';
   const [draftFields, setDraftFields] = useState<EffectiveField[]>(() => fields.map((field) => ({ ...field })));

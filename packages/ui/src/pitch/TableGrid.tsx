@@ -27,6 +27,8 @@ import { FitList } from './FitList';
 import { guardUnlink, pairFieldNote } from './connections';
 import { writeLockReason, type LockState } from './recordLocks';
 import { applyReverseEdit, plannedReverseWrites, reverseWrites, type ReverseWrite } from './reverseLinks';
+import { isRestricted } from './hiddenFields';
+import { RestrictedValue } from './Restricted';
 import { EditBlockContext, LinkReadContext, type EditBlock, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { derivedNote } from './subtaskStatus';
 import { foldSplitCodes, queryDescription, QueryCell, QueryExpandProvider, QuerySourceContext, SplitHeaderLabel, splitColumns, type SplitField } from './queryFields';
@@ -97,7 +99,7 @@ export function MultiLinkCell({
   const readable = (id: string) => {
     const linkedId = field.api_name === 'project_permissions' ? (id.split(':')[1] ?? id) : id;
     const table = field.api_name === 'project_permissions' ? 'Permission' : linkedTable(field, linkedId);
-    return !table || !linkRead || linkRead(table, linkedId);
+    return !table || !linkRead || linkRead(table, linkedId, field);
   };
   const [loaded, setLoaded] = useState(10);
   const order = ids
@@ -227,6 +229,7 @@ export function RecordCell({
   /** Icon / hyperlink options for multi_link fields in this view. */
   linkDisplay?: LinkDisplay;
 }) {
+  if (isRestricted(shot, field.api_name)) return <RestrictedValue />;
   if (field.type === 'calculated') {
     const value = calculateField(field, shot as unknown as Record<string, unknown>, fields ?? [field]);
     if (typeof value === 'number' && field.display) return <DisplayedNumber value={value} display={field.display} />;
@@ -770,8 +773,11 @@ export function EditableCell({
       : choiceOptions(field, shot).map((option) =>
           isChoiceField(field) ? { ...option, node: <ChoicePill field={field} code={option.id} pillStyle={direction.pillStyle} display="long" showIcon={listIconShown(field, linkDisplay)} /> } : option,
         );
+  const restricted = isRestricted(shot, field.api_name);
   const value =
-    field.api_name === 'locked' ? (
+    restricted ? (
+      <RestrictedValue />
+    ) : field.api_name === 'locked' ? (
       <LockValue state={lock ?? 'open'} />
     ) : (
       children ?? (
@@ -828,7 +834,7 @@ export function EditableCell({
       ) : (
         value
       )}
-      {derived && !editing && <span className="absolute inset-0" title={derived} aria-label={derived} />}
+      {derived && !editing && !restricted && <span className="absolute inset-0" title={derived} aria-label={derived} />}
       {flash && (
         <span
           key={flash.n}

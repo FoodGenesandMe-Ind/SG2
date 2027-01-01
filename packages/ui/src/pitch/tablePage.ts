@@ -24,6 +24,7 @@ import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { formatNumber } from './numberDisplay';
 import { personName } from './people';
 import { groupByLevels, groupingFromQuery, type DataGroup, type GroupBucket } from './grouping';
+import { isRestricted, mayRead, RESTRICTED, shownRecord } from './hiddenFields';
 import { querySortValue, splitParent } from './queryEngine';
 import { findRecord, readsInSpace, recordName, recordsOf, tableIcon, type AnyRecord } from './records';
 import { isProjectArchived } from './archiveStore';
@@ -171,7 +172,11 @@ function linkedOrder(field: EffectiveField, id: string): number {
   return recordsOf(found.table).findIndex((record) => record.id === id);
 }
 
+/** Records whose value the viewer cannot read group together, last, so none of them is taken for empty. */
+export const RESTRICTED_BUCKET: GroupBucket = { key: RESTRICTED, label: RESTRICTED, detail: '', sort: '\uffff\uffff' };
+
 function recordBucket(record: AnyRecord, field: EffectiveField): GroupBucket {
+  if (isRestricted(record, field.api_name)) return RESTRICTED_BUCKET;
   const raw = record[field.api_name];
   if (Array.isArray(raw)) {
     const label = cellText(field, record);
@@ -181,6 +186,7 @@ function recordBucket(record: AnyRecord, field: EffectiveField): GroupBucket {
     if (raw == null || raw === '') return NONE;
     const found = findRecord(field.linkTo ?? [], String(raw));
     if (!found) return { key: String(raw), label: String(raw), detail: '', sort: Number.MAX_SAFE_INTEGER };
+    if (!mayRead(found.table, found.record)) return RESTRICTED_BUCKET;
     const label = recordName(found.table, found.record);
     const second = found.record.name;
     const detail = typeof second === 'string' && second !== label ? second : '';
@@ -205,6 +211,7 @@ function recordBucket(record: AnyRecord, field: EffectiveField): GroupBucket {
 
 /** A value that orders like the field: numbers as numbers, statuses in workflow order, links by their name. */
 function sortKey(record: AnyRecord, field: EffectiveField, fields: EffectiveField[], table?: string, projectId?: string | null): string | number | null {
+  if (isRestricted(record, field.api_name)) return null;
   if (field.type === 'query' && table) return querySortValue(field, record, table, projectId ?? null);
   if (field.related) {
     const raw = record[field.api_name];
@@ -344,6 +351,7 @@ export function todoCounts(raw: unknown): { open: number; total: number } {
 
 /** The text a cell shows, for copy, CSV export, grouping, and search. */
 export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: StatusDisplay = 'long', fields: EffectiveField[] = [field]) {
+  if (isRestricted(shot, field.api_name)) return RESTRICTED;
   if (field.type === 'media') return '';
   if (field.type === 'calculated') {
     const value = calculateField(field, shot, fields);
@@ -410,10 +418,17 @@ export function linkIdsOf(shot: AnyRecord, field: EffectiveField): string[] {
   return Array.isArray(raw) ? raw.map(String).filter(Boolean) : [];
 }
 
-/** The display name of one linked record, looked up in the tables the field links to. */
+/**
+ * The display name of one linked record, looked up in the tables the field links to, or "restricted" when the viewer cannot
+ * read it. A field that lists the records linking here also needs the field they link with.
+ */
 export function linkedName(field: EffectiveField, id: string): string {
   const found = findRecord(field.linkTo ?? [], id);
-  return found ? recordName(found.table, found.record) : id;
+  if (!found) return id;
+  if (!mayRead(found.table, found.record)) return RESTRICTED;
+  const owner = field.reverseOf?.split('.')[1];
+  if (owner && isRestricted(shownRecord(found.table, found.record), owner)) return RESTRICTED;
+  return recordName(found.table, found.record);
 }
 
 export function linkedNameList(field: EffectiveField, ids: string[], owner?: AnyRecord) {

@@ -30,7 +30,8 @@ import { useRecordNav } from './recordNav';
 import { ChoicePill } from './StatusPill';
 import { ProjectFieldsContext } from './projectFields';
 import type { LockState } from './recordLocks';
-import { cellText, formatDate } from './tablePage';
+import { isRestricted, mayRead, RESTRICTED } from './hiddenFields';
+import { cellText, formatDate, RESTRICTED_BUCKET } from './tablePage';
 import { calculateField } from './formulaValue';
 
 export const TASKS_PAGE_ID = 'pg-lmp-tasks';
@@ -46,11 +47,12 @@ export function linkName(task: Task) {
     tables.filter((table) => table.linkable !== false).map((table) => table.api_name),
     task.link,
   );
+  if (found && !mayRead(found.table, found.record)) return RESTRICTED;
   return found ? recordName(found.table, found.record) : task.link;
 }
 
 export function openTodos(task: Task) {
-  return task.todos.filter((t) => !t.done).length;
+  return (task.todos ?? []).filter((t) => !t.done).length;
 }
 
 export function TodoSummary({ task }: { task: Task }) {
@@ -76,8 +78,9 @@ interface TaskGroup {
 }
 
 function span(list: Task[]) {
-  const starts = list.map((t) => t.start_date).sort();
-  const ends = list.map((t) => t.due_date).sort();
+  // Dates the viewer cannot read are not there to draw.
+  const starts = list.map((t) => t.start_date).filter(Boolean).sort();
+  const ends = list.map((t) => t.due_date).filter(Boolean).sort();
   return { start: starts[0], end: ends[ends.length - 1] };
 }
 
@@ -170,8 +173,10 @@ export const TASK_LABEL_OPTIONS: GanttLabelOption[] = [
 
 /** Every gantt in SGPipeline is a gantt of tasks; only the grouping changes. `fields`: the Task fields of the task's project, when the caller has them. */
 export function taskBucket(task: Task, field: string, statusDisplay: StatusDisplay, fields?: EffectiveField[]): GroupBucket {
+  if (isRestricted(task, field)) return RESTRICTED_BUCKET;
   if (field === 'link') {
     const label = linkName(task);
+    if (label === RESTRICTED) return RESTRICTED_BUCKET;
     return { key: task.link || 'none', label, detail: '', sort: label };
   }
   if (field === 'assigned_to') {
@@ -203,6 +208,7 @@ const GANTT_WIDTH: Record<string, string> = { name: '12rem', assigned_to: '10rem
 /** Any Task field as plain text, for a gantt column. */
 function taskFieldText(task: Task, code: string, statusDisplay: StatusDisplay, fields: EffectiveField[]): string {
   const def = fields.find((field) => field.api_name === code);
+  if (isRestricted(task, code)) return RESTRICTED;
   if (def?.type === 'calculated') return cellText(def, task as unknown as AnyRecord, statusDisplay, fields);
   const raw = task[code as keyof Task];
   if (code === 'bid_days' || code === 'logged_days') return typeof raw === 'number' ? `${raw}d` : '';
@@ -278,17 +284,18 @@ export function TasksGantt({
       id: task.id,
       kind: 'item',
       icon: 'square-check',
-      start: task.start_date,
-      end: task.due_date,
-      color: choiceOf(statusField, task.status)?.color,
+      // A bar needs both dates, and a restricted task shows neither its dates nor its status color.
+      start: cannotRead(task.id) || isRestricted(task, 'due_date') ? undefined : task.start_date,
+      end: cannotRead(task.id) ? undefined : task.due_date,
+      color: cannotRead(task.id) ? undefined : choiceOf(statusField, task.status)?.color,
       fields: cannotRead(task.id)
         ? { name: RESTRICTED_LINK, assignee: '', status: '', dates: '', bid: '' }
         : {
             name: task.name,
-            assignee: task.assigned_to ? personName(task.assigned_to) : '',
-            status: choiceLabel(statusField, task.status),
-            dates: `${formatDate(task.start_date)} to ${formatDate(task.due_date)}`,
-            bid: `${task.bid_days}d`,
+            assignee: isRestricted(task, 'assigned_to') ? RESTRICTED : task.assigned_to ? personName(task.assigned_to) : '',
+            status: isRestricted(task, 'status') ? RESTRICTED : choiceLabel(statusField, task.status),
+            dates: `${isRestricted(task, 'start_date') ? RESTRICTED : formatDate(task.start_date)} to ${isRestricted(task, 'due_date') ? RESTRICTED : formatDate(task.due_date)}`,
+            bid: isRestricted(task, 'bid_days') ? RESTRICTED : `${task.bid_days}d`,
           },
       dependsOn: task.depends_on?.map((d) => ({ rowId: d.predecessor, type: d.type })),
       notice: edit.lockedNotice(task.id, true),

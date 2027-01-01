@@ -64,7 +64,7 @@ import { DEFAULT_GANTT_COLUMNS, TASKS_PAGE_ID, TasksGantt } from './TasksPage';
 import { canWrap, toggleWrap, type WrapPlace } from './wrap';
 import { isShotView, withViewDisplay, type ShotView } from './viewDisplay';
 import { nextSort } from './columns';
-import { choiceOptions, notes, parentStatusChanges, tasks as allTasks } from '@sgp/mock-data';
+import { choiceOptions, notes, parentStatusChanges, tasks as allTasks, type GroupLevel } from '@sgp/mock-data';
 import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
 import { closeUnlinkRequest, connectionDef, moveConnections, pairChanges, setConnectionContext, useUnlinkRequest } from './connections';
 import { reverseFieldsFor, setLinkContext, setReverseWriter, type ReverseWrite } from './reverseLinks';
@@ -76,7 +76,8 @@ import { findRecord, idsOfValue, isTemplateProject, recordById, recordName, reco
 import { GlobalSearch, type SearchHit } from './GlobalSearch';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
 import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
-import { canConfigurePages, canEditRecord, canEditTable, CONFIGURE_BLOCKED, canReadLinkedRecord, canReadRecord, canReadField, conditionBlock, permissionNameFor, recordBlock, EditBlockContext, FieldReadContext, LinkReadContext, type EditBlock } from './editRules';
+import { canConfigurePages, canEditRecord, canEditTable, canLockHere, canLockRecord, CONFIGURE_BLOCKED, canReadLinkedRecord, canReadRecord, canReadField, conditionBlock, permissionNameFor, recordBlock, EditBlockContext, FieldReadContext, LinkReadContext, readAccessFor, type EditBlock, type LinkRead } from './editRules';
+import { excludesNote, fullRecord, isRestricted, leavesOut, setReadAccess, shownLevels, shownRecord } from './hiddenFields';
 import { addLockReason, archiveLockReason, deleteLockReason, lockOf, setLockContext, writeLockReason } from './recordLocks';
 import { projectConfigWrites, writeLock, type RoleDraft } from './roles';
 import { CreateProjectDialog } from './CreateProjectDialog';
@@ -105,7 +106,7 @@ import {
 } from './recordActions';
 import { groupingLabel, taskGroupFields } from './grouping';
 import { defaultTablePages, getTablePage, tablePageById, withGrouping, withRecordEdits, withRecordPatches, withSort, VIEW_LABEL, type TablePageModel } from './tablePage';
-import { countLabel, labelInText, tableKind } from './tableKind';
+import { countLabel, labelInText, tableKind, singularLabel } from './tableKind';
 import {
   analyzeQuickFilters,
   applyQuickFilter,
@@ -741,6 +742,15 @@ export function Specimen({
   };
   // Set before any filter runs, so filters read this session's records and fields.
   setLinkContext(liveRecordsOf, (code, project) => projectFields(code, project).filter((field) => !(removedFieldsBy[code] ?? []).includes(field.api_name)), extraByTable);
+  const hostFields = new Map<string, EffectiveField[]>();
+  const tabFieldsOf: TabHost['fieldsOf'] = (code, project) => {
+    const key = `${code}|${project ?? ''}`;
+    if (!hostFields.has(key)) hostFields.set(key, projectFields(code, project).filter((field) => !(removedFieldsBy[code] ?? []).includes(field.api_name)));
+    return hostFields.get(key)!;
+  };
+  // Set before anything is drawn, so no view, total, search, or copy shows a value the viewer's permission hides.
+  setReadAccess(readAccessFor(projectRoles, viewerId, tabFieldsOf));
+  const leftOut = (field: EffectiveField) => leavesOut(table, basePage.projectId ?? null, field);
   // Field edits (status order, formulas) apply before sorting and grouping, so both follow them.
   const patchedFields = [
     ...recordsEdited.fields.filter((field) => !field.reverseOf).map((field) => withProjectValues({ ...field, ...fieldPatches[field.api_name] }, statusProjectId)),
@@ -775,7 +785,7 @@ export function Specimen({
   const matched = matchedBy(queryGroups, groupMatch);
   const readable = readableOf(matched);
   const restrictedCount = matched.length - readable.length;
-  const queried = readable.map((record) => withRelatedValues(record, relatedUsed));
+  const queried = readable.map((record) => withRelatedValues(shownRecord(table, record), relatedUsed));
   const quickFilterColumns = useMemo(() => {
     const codes = draft.columns ?? dataPage.query.columns ?? [];
     return codes
@@ -785,7 +795,7 @@ export function Specimen({
           customFields.find((field) => field.api_name === code) ??
           relatedUsed.find((field) => field.api_name === code),
       )
-      .filter((field): field is EffectiveField => !!field);
+      .filter((field): field is EffectiveField => !!field && !leftOut(field));
   }, [draft.columns, patchedFields, customFields, relatedUsed, dataPage.query.columns]);
   const quickFilterSections = useMemo(() => analyzeQuickFilters(queried, quickFilterColumns, sortFields), [queried, quickFilterColumns, sortFields]);
   const afterQuickFilter = useMemo(
@@ -805,10 +815,11 @@ export function Specimen({
       const field =
         patchedFields.find((item) => item.api_name === code) ??
         relatedUsed.find((item) => item.api_name === code);
-      return field?.hidden ? undefined : field;
+      return !field || field.hidden || leftOut(field) ? undefined : field;
     },
   };
-  const model = withGrouping(withSort(pageBase, pageSort, sortFields), draft.grouping);
+  const groupLevels = (levels: GroupLevel[]) => shownLevels(levels, table, basePage.projectId ?? null, sortFields);
+  const model = withGrouping(withSort(pageBase, pageSort, sortFields), groupLevels(draft.grouping));
   const filtersAreActive = quickFilterActive(quickFilter);
   const narrowed = filtersAreActive || !!pageSearch.trim();
   const page: 'table' | 'dashboard' | 'wiki' = current ? 'table' : wikiPage(pageId) ? 'wiki' : 'dashboard';
@@ -827,7 +838,8 @@ export function Specimen({
     if (command === 'copy') copyShots(model, shots, statusDisplay);
     else if (command === 'export') exportShotsCsv(shotClip(model, shots, statusDisplay));
     else if (deleteLock(shots)) return;
-    else setRecordConfirm({ kind: 'delete', shots });
+    // The Recycle bin keeps the whole record, so restoring one brings back values this viewer cannot read.
+    else setRecordConfirm({ kind: 'delete', shots: shots.map(fullRecord) });
   };
   // A card, kanban card, or thumbnail shows a field in one place: showing it in one part takes it out of the other.
   const placeIn = (list: string[], other: string[], code: string) =>
@@ -842,14 +854,16 @@ export function Specimen({
       const { list, other } = placeIn(layout.kanbanBody ?? draft.kanbanBody ?? [], layout.kanbanHeader ?? draft.kanbanHeader, code);
       return { kanbanBody: list, kanbanHeader: other };
     });
+  const mayLockHere = table !== 'Event' && canLockHere(projectRoles, viewerId, basePage.projectId ?? null, table);
   /** Who may edit records, and each record's lock: shared by the table, cards, kanban, and thumbnails. */
   const recordEditProps = {
     lockOf,
     onEditRecord: canEditTable(projectRoles, viewerId, basePage.projectId ?? null, table, projectFields(table, projectId)) ? patchRecord : undefined,
-    onToggleLock: permissionsFor(viewerId).manages_schema && table !== 'Event'
+    onToggleLock: mayLockHere
       ? (id: string) => {
           const currentLock = locks[id] ?? 'open';
-          if (currentLock === 'system') return;
+          const record = liveRecordsOf(table).find((item) => item.id === id);
+          if (currentLock === 'system' || !record || !canLockRecord(projectRoles, viewerId, table, record)) return;
           const words = tableWords(table);
           setLocks((all) => {
             const next = { ...all };
@@ -909,7 +923,7 @@ export function Specimen({
     ...customFields,
     ...reverseFields,
     ...relatedUsed,
-    ...(canManageSchema ? [lockedField] : []),
+    ...(mayLockHere ? [lockedField] : []),
   ];
   const wrapColumn = !!menu && page === 'table' && draft.view === 'table' && canWrap(manageFields.find((field) => field.api_name === menu.field));
   // The gantt always draws Task records: the page's own (a Tasks table) or the tasks of its records (has tasks).
@@ -925,7 +939,7 @@ export function Specimen({
       : kind.gantt === 'tasks'
         ? allTasks
             .filter((task) => model.allRecords.some((record) => record.id === task.link))
-            .map((task) => ({ ...task, ...recordPatches.Task?.[task.id] }) as Task)
+            .map((task) => shownRecord('Task', { ...task, ...recordPatches.Task?.[task.id] }) as Task)
         : [];
   const patchTask = (id: string, patch: Partial<AnyRecord>) => writeRecords([{ table: 'Task', id, patch }]);
   /** Links a field holds to records in one table. */
@@ -963,7 +977,8 @@ export function Specimen({
   // Each view can keep its own sort, grouping, status display, and number and date formats.
   const shotView: ShotView | null = isShotView(draft.view) ? draft.view : null;
   const sortFor = (view: ShotView) => draft.viewDisplay?.[view]?.sort ?? pageSort;
-  const groupingFor = (view: ShotView) => draft.viewDisplay?.[view]?.grouping ?? draft.grouping;
+  const groupingFor = (view: ShotView) => groupLevels(draft.viewDisplay?.[view]?.grouping ?? draft.grouping);
+  const taskLevels = shownLevels(draft.taskGrouping, 'Task', basePage.projectId ?? null, taskFields);
   const statusFor = (view: ShotView) => draft.viewDisplay?.[view]?.statusDisplay ?? statusDisplay;
   const formatsIn = (view: TableView) => [...draft.formats, ...projectFormats].filter((rule) => !rule.views || rule.views.includes(view));
   const setViewDisplay = (view: ShotView, change: (current: ViewDisplay) => ViewDisplay) =>
@@ -976,7 +991,7 @@ export function Specimen({
       ...(own?.dateFormat?.[field.api_name] ? { dateFormat: own.dateFormat[field.api_name] } : {}),
     });
     const ordered = own?.sort || own?.grouping ? withGrouping(withSort(pageBase, sortFor(view), sortFields), groupingFor(view)) : model;
-    const fields = manageFields.map(shaped).filter((field) => !field.hidden);
+    const fields = manageFields.map(shaped).filter((field) => !field.hidden && !leftOut(field));
     return {
       ...ordered,
       fields,
@@ -984,7 +999,7 @@ export function Specimen({
       summaries: own?.summaries,
     };
   };
-  const currentGrouping = shotView ? groupingFor(shotView) : draft.grouping;
+  const currentGrouping = shotView ? groupingFor(shotView) : groupLevels(draft.grouping);
   /** The views the page offers in its switcher: those enabled in Page > Configure, or every one the table has. */
   const enabledOf = (all: TableView[]) => (draft.enabledViews ? all.filter((item) => draft.enabledViews!.includes(item)) : all);
   const projectName = basePage.projectId ? String(recordById('Project', basePage.projectId)?.name ?? '') : company.name;
@@ -1369,13 +1384,7 @@ export function Specimen({
     setCustomFieldsBy((all) => ({ ...all, [code]: fields.filter(isCustom).map(({ statusReplacements: _moved, valuesReset: _reset, ...field }) => field) }));
     setRemovedFieldsBy((all) => ({ ...all, [code]: own.filter((field) => !field.system && !kept.has(field.api_name)).map((field) => field.api_name) }));
   };
-  const hostFields = new Map<string, EffectiveField[]>();
   const hostRecords = new Map<string, AnyRecord[]>();
-  const tabFieldsOf: TabHost['fieldsOf'] = (code, project) => {
-    const key = `${code}|${project ?? ''}`;
-    if (!hostFields.has(key)) hostFields.set(key, projectFields(code, project).filter((field) => !(removedFieldsBy[code] ?? []).includes(field.api_name)));
-    return hostFields.get(key)!;
-  };
   const tabHost: TabHost = {
     viewerId,
     canManage: canManageSchema,
@@ -1411,8 +1420,12 @@ export function Specimen({
   const editBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, table, record, field, manageFields);
   const taskEditBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, 'Task', record, field, taskFields);
   const fieldRead = (code: string, field: EffectiveField) => canReadField(projectRoles, viewerId, projectId, code, field);
-  const linkRead = (linkedTableCode: string, id: string) =>
-    canReadLinkedRecord(projectRoles, viewerId, projectId, linkedTableCode, id, projectFields(linkedTableCode, projectId), recordSource.overrides);
+  const linkRead: LinkRead = (linkedTableCode, id, through) => {
+    if (!canReadLinkedRecord(projectRoles, viewerId, projectId, linkedTableCode, id, tabFieldsOf(linkedTableCode, projectId), recordSource.overrides)) return false;
+    const owner = through?.reverseOf?.split('.')[1];
+    const record = owner ? recordById(linkedTableCode, id, recordSource.overrides) : undefined;
+    return !owner || !record || !isRestricted(shownRecord(linkedTableCode, record), owner);
+  };
   const detailLabel = (item: SpecimenDetail | null | undefined): string => {
     if (!item) return startPageName();
     if (item.kind === 'record') {
@@ -1524,7 +1537,7 @@ export function Specimen({
       ) : draft.view === 'kanban' ? (
         <>
           <KanbanFieldSelect
-            fields={kanbanFields(model.fields)}
+            fields={kanbanFields(model.fields.filter((field) => !leftOut(field)))}
             value={draft.kanbanField}
             onChange={(kanbanField) => update(() => ({ kanbanField }))}
           />
@@ -1544,11 +1557,8 @@ export function Specimen({
     const shown = model.allRecords.length - (model.allRecords.some((record) => record.id === createdRecord?.id) ? held : 0);
     const counted = narrowed ? `${shown} of ${countLabel(kind, queried.length - held)}` : countLabel(kind, shown);
     const grouped = currentGrouping.length ? `${counted}, grouped by ${groupingLabel(currentGrouping, fieldLabel)}` : `${counted}${narrowed ? '' : ', not grouped'}`;
-    const excluded =
-      restrictedCount > 0
-        ? ` Excludes ${restrictedCount} restricted ${restrictedCount === 1 ? kind.noun : kind.label}.`
-        : '';
-    const ganttGrouping = draft.taskGrouping.length ? `, grouped by ${groupingLabel(draft.taskGrouping, fieldLabel)}` : ', not grouped';
+    const excluded = excludesNote(restrictedCount, kind.label, singularLabel(kind.label));
+    const ganttGrouping = taskLevels.length ? `, grouped by ${groupingLabel(taskLevels, fieldLabel)}` : ', not grouped';
     return (
       <>
         <PageHeader
@@ -1556,7 +1566,7 @@ export function Specimen({
           projectName={projectName}
           folder={current ? folderLabel(current) : 'Production'}
           pageMenu={pageMenu}
-          summary={excluded ? `${grouped}.${excluded}` : grouped}
+          summary={excluded ? `${grouped}. ${excluded}` : grouped}
           summaryFlash={countFlash}
           searchLabel={`Search ${labelInText(kind.label)}`}
           search={pageSearch}
@@ -1682,11 +1692,11 @@ export function Specimen({
               statusDisplay={statusDisplay}
               zoom={draft.zoom}
               taskList={ganttTasks}
-              fields={taskFields}
+              fields={taskFields.filter((field) => !leavesOut('Task', basePage.projectId ?? null, field))}
               onEditTask={canEditTable(projectRoles, viewerId, basePage.projectId ?? null, 'Task', taskFields) ? patchTask : undefined}
               editBlock={taskEditBlock}
               lockOf={lockOf}
-              levels={draft.taskGrouping}
+              levels={taskLevels}
               {...ganttProps}
               onColumnContextMenu={(event, column) => setMenu({ x: event.clientX, y: event.clientY, field: column.api_name, label: column.label })}
               onAddFields={canFormat ? () => openFields('view') : undefined}
@@ -2130,7 +2140,11 @@ export function Specimen({
           taskLinkCount={(code, linked) => linksTo(liveRecordsOf('Task'), code, linked)}
           usage={(code, value) => valueCount(liveRecordsOf(table), code, value)}
           onIndexQuery={canConfigurePages(projectRoles, viewerId, basePage.projectId ?? null) ? requestIndex : undefined}
-          onRunQuery={(query) => readableOf(matchedBy(query.filterGroups, query.groupMatch)).length}
+          onRunQuery={(query) => {
+            const found = matchedBy(query.filterGroups, query.groupMatch);
+            const shown = readableOf(found).length;
+            return { shown, excludes: excludesNote(found.length - shown, kind.label, singularLabel(kind.label)) };
+          }}
           taskUsage={(code, value) => valueCount(liveRecordsOf('Task'), code, value)}
           fieldPlaces={(code) => {
             const places: string[] = [];

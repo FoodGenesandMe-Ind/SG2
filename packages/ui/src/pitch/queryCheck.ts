@@ -223,10 +223,16 @@ export function indexRequested(request: IndexRequest): boolean {
   return requested.has(indexKey(request));
 }
 
-/** "Query returned 30 records in 2.1 seconds". */
-export function queryResultText(count: number, ms: number): string {
+/** How many records a query returns to the viewer, and what it left out, in a page header's words ("Excludes 3 restricted Shots."). */
+export interface QueryCount {
+  shown: number;
+  excludes: string;
+}
+
+/** "Query returned 30 records in 2.1 seconds. Excludes 3 restricted Shots." */
+export function queryResultText({ shown: count, excludes }: QueryCount, ms: number): string {
   const records = count === 1 ? '1 record' : `${count.toLocaleString('en-US')} records`;
   const seconds = ms / 1000;
   const time = seconds < 0.1 ? 'less than 0.1 seconds' : `${seconds.toFixed(1)} seconds`;
-  return `returned ${records} in ${time}`;
+  return `returned ${records} in ${time}${excludes ? `. ${excludes}` : ''}`;
 }

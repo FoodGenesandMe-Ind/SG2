@@ -3,6 +3,7 @@ import type { EChartsCoreOption } from 'echarts/core';
 import { baseOption, Chart, type ChartTheme } from './Chart';
 import { Icon } from './Icon';
 import { pageFolderPath } from './navStore';
+import { excludesNote, isRestricted, shownRecord } from './hiddenFields';
 import { AddButton } from './PageControls';
 import { personName } from './people';
 import { openTodos } from './TasksPage';
@@ -42,6 +43,27 @@ interface DashboardData {
 /** Whether the viewer may read a record. Widgets count only those, as the pages do. */
 type CanRead = (table: string, record: AnyRecord) => boolean;
 
+/** Records whose values in these fields the viewer can read. */
+const known = <T extends object>(records: T[], codes: string[]) => records.filter((record) => !codes.some((code) => isRestricted(record, code)));
+
+type Reads = Partial<Record<'shots' | 'topTasks' | 'allTasks' | 'versions', string[]>>;
+
+/** The data one widget can count, and how many records it leaves out because a field it reads is restricted. */
+function readableFor(data: DashboardData, reads: Reads): { data: DashboardData; left: number } {
+  const next = { ...data };
+  let left = 0;
+  const cut = <T extends object>(records: T[], codes: string[] = []) => {
+    const kept = known(records, codes);
+    left += records.length - kept.length;
+    return kept;
+  };
+  next.shots = cut(data.shots, reads.shots);
+  next.topTasks = cut(data.topTasks, reads.topTasks);
+  next.allTasks = cut(data.allTasks, reads.allTasks);
+  next.versions = cut(data.versions, reads.versions);
+  return { data: next, left };
+}
+
 /** Records for one project, or every project when projectId is null. */
 function dashboardData(projectId: string | null, canRead: CanRead): DashboardData {
   let restricted = 0;
@@ -51,10 +73,10 @@ function dashboardData(projectId: string | null, canRead: CanRead): DashboardDat
     restricted += 1;
     return false;
   };
-  const scopedShots = shots.filter(inScope('Shot'));
-  const allTasks = tasks.filter(inScope('Task'));
+  const scopedShots = shots.filter(inScope('Shot')).map((shot) => shownRecord('Shot', shot));
+  const allTasks = tasks.filter(inScope('Task')).map((task) => shownRecord('Task', task));
   const topTasks = allTasks.filter((task) => !task.parent_task);
-  const scopedVersions = versions.filter(inScope('Version'));
+  const scopedVersions = versions.filter(inScope('Version')).map((version) => shownRecord('Version', version));
   const scopedSequences = sequences.filter(inScope('Sequence'));
   const taskFields = resolveTableConfig('Task', projectId)?.fields ?? [];
   const stageField = taskFields.find((field) => field.api_name === 'stage');
@@ -62,7 +84,7 @@ function dashboardData(projectId: string | null, canRead: CanRead): DashboardDat
   const shotStatusField = resolveTableConfig('Shot', projectId)?.fields.find((field) => field.api_name === 'status') ?? { type: 'status' as const };
   const stages = stageField ? choiceOptions(stageField).filter((stage) => topTasks.some((task) => task.stage === stage.code)) : [];
   const shotStages = stages.filter((stage) => topTasks.some((task) => task.link_table === 'Shot' && task.stage === stage.code));
-  const weeks = [...new Set(scopedVersions.map((version) => weekOf(version.submitted_at)))].sort();
+  const weeks = [...new Set(known(scopedVersions, ['submitted_at']).map((version) => weekOf(version.submitted_at)))].sort();
   return {
     restricted,
     shots: scopedShots,
@@ -251,16 +273,16 @@ function bidVsLogged(t: ChartTheme, data: DashboardData): EChartsCoreOption {
   };
 }
 
-const WIDGETS: Array<{ title: string; source: string; kind: string; icon: string; build: (t: ChartTheme, data: DashboardData) => EChartsCoreOption }> = [
-  { title: 'Shots by status', source: 'Shots', kind: 'Pie', icon: 'chart-pie', build: shotsByStatus },
-  { title: 'Tasks by status', source: 'Tasks', kind: 'Donut', icon: 'chart-pie', build: tasksByStatus },
-  { title: 'Bid vs logged days by stage', source: 'Tasks, grouped by Stage', kind: 'Line + column', icon: 'chart-column', build: bidVsLogged },
-  { title: 'Total frames per sequence', source: 'Shots, sum of Total Frames', kind: 'Vertical bar', icon: 'chart-column', build: framesPerSequence },
-  { title: 'Open to-dos by artist', source: 'Tasks and sub-tasks', kind: 'Horizontal bar', icon: 'chart-bar', build: todosByArtist },
-  { title: 'Task status by stage', source: 'Tasks, grouped by Stage', kind: 'Stacked bar', icon: 'chart-column', build: statusByStage },
-  { title: 'Versions submitted per week', source: 'Versions', kind: 'Line', icon: 'chart-line', build: versionsPerWeek },
-  { title: 'Approved versions, cumulative', source: 'Versions', kind: 'Area', icon: 'chart-area', build: approvedOverTime },
-  { title: 'Approval by stage and sequence', source: 'Tasks, % approved', kind: 'Heat map', icon: 'grid-3x3', build: approvalHeatmap },
+const WIDGETS: Array<{ title: string; source: string; kind: string; icon: string; reads: Reads; build: (t: ChartTheme, data: DashboardData) => EChartsCoreOption }> = [
+  { title: 'Shots by status', source: 'Shots', kind: 'Pie', icon: 'chart-pie', reads: { shots: ['status'] }, build: shotsByStatus },
+  { title: 'Tasks by status', source: 'Tasks', kind: 'Donut', icon: 'chart-pie', reads: { topTasks: ['status'] }, build: tasksByStatus },
+  { title: 'Bid vs logged days by stage', source: 'Tasks, grouped by Stage', kind: 'Line + column', icon: 'chart-column', reads: { topTasks: ['stage', 'bid_days', 'logged_days'] }, build: bidVsLogged },
+  { title: 'Total frames per sequence', source: 'Shots, sum of Total Frames', kind: 'Vertical bar', icon: 'chart-column', reads: { shots: ['sequence', 'total_frames'] }, build: framesPerSequence },
+  { title: 'Open to-dos by artist', source: 'Tasks and sub-tasks', kind: 'Horizontal bar', icon: 'chart-bar', reads: { allTasks: ['todos', 'assigned_to'] }, build: todosByArtist },
+  { title: 'Task status by stage', source: 'Tasks, grouped by Stage', kind: 'Stacked bar', icon: 'chart-column', reads: { topTasks: ['stage', 'status'] }, build: statusByStage },
+  { title: 'Versions submitted per week', source: 'Versions', kind: 'Line', icon: 'chart-line', reads: { versions: ['submitted_at'] }, build: versionsPerWeek },
+  { title: 'Approved versions, cumulative', source: 'Versions', kind: 'Area', icon: 'chart-area', reads: { versions: ['submitted_at', 'status'] }, build: approvedOverTime },
+  { title: 'Approval by stage and sequence', source: 'Tasks, % approved', kind: 'Heat map', icon: 'grid-3x3', reads: { shots: ['sequence'], topTasks: ['stage', 'status', 'link'] }, build: approvalHeatmap },
 ];
 
 function ChartDashboard({
@@ -291,7 +313,7 @@ function ChartDashboard({
           <h1 className="mr-2 text-xl font-semibold">{title}</h1>
           <span className="text-sm text-fg-subtle">
             3 rows by 3 columns, 9 widgets
-            {data.restricted > 0 && `. Excludes ${data.restricted} restricted ${data.restricted === 1 ? 'record' : 'records'}.`}
+            {data.restricted > 0 && `. ${excludesNote(data.restricted, 'records', 'record')}`}
           </span>
           <span
             className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-sm text-fg-muted"
@@ -305,18 +327,21 @@ function ChartDashboard({
       </div>
       <div className="min-h-0 flex-1 overflow-auto bg-canvas p-3">
         <div className="grid grid-cols-3 gap-3">
-          {WIDGETS.map((widget) => (
+          {WIDGETS.map((widget) => ({ ...widget, ...readableFor(data, widget.reads) })).map((widget) => (
             <section key={widget.title} className="flex flex-col gap-2 rounded-lg border border-line bg-surface-raised p-3">
               <header className="flex items-start gap-2">
                 <Icon name={widget.icon} size={14} className="mt-0.5 text-fg-subtle" />
                 <div className="flex min-w-0 flex-col">
                   <h2 className="truncate text-sm font-semibold">{widget.title}</h2>
-                  <span className="truncate text-xs text-fg-subtle">{widget.source}</span>
+                  <span className="truncate text-xs text-fg-subtle">
+                    {widget.source}
+                    {widget.left > 0 && `. ${excludesNote(widget.left, 'records', 'record')}`}
+                  </span>
                 </div>
                 <span className="ml-auto shrink-0 rounded-sm bg-surface-sunken px-1.5 text-xs text-fg-muted">{widget.kind}</span>
               </header>
               <div className="h-56">
-                <Chart build={(theme) => widget.build(theme, data)} label={`${widget.kind}: ${widget.title}`} />
+                <Chart build={(theme) => widget.build(theme, widget.data)} label={`${widget.kind}: ${widget.title}`} />
               </div>
             </section>
           ))}

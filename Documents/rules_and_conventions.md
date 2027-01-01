@@ -221,5 +221,10 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2026-12-31        | Creating, pasting, and deleting records follow Create and Delete on the record's own permission, and are greyed out with the reason. Restoring from Recycle bin needs Delete. | Nephi |
 | 2026-12-31        | Anyone whose permission lets them configure shared pages may request an index there. It follows the permission, not the Admin name. | Nephi |
 | 2026-12-31        | Date filters read "is before" and "is after". | Nephi |
+| 2027-01-01        | On a page that mixes projects, a field the viewer's permission hides reads "restricted", like a link they cannot read. A field that is hidden on every record of a page is left out of the page instead. Totals, filters, search, sorting, grouping, copies, and CSV files never use or show a restricted value. Calculated fields and query filters still do, because each has its own permission. | Nephi asked for "restricted"; leaving a field out where it is always hidden is a proposal |
+| 2027-01-01        | "Lock and unlock records" is its own line in a project permission. Only the starter Admin has it. Records with no project are locked by people whose Company permission manages the schema. | Nephi |
+| 2027-01-01        | Projects are Company records. A Company permission that can delete Projects can delete one the person has no permission on, with all its records. | Nephi |
+| 2027-01-01        | Query fields, tabs, widgets, and the query result line say what they leave out, in the words of page headers: "Excludes 15 restricted Shots." Where the record can be read but a field can't: "Excludes 3 tasks where Status is restricted." | Nephi asked for the page header wording; the second sentence is a proposal |
+| 2027-01-01        | An event can be read only by someone who can read the record it is about and the field that changed. | Proposal: an event spells out the value, such as "set 020_0010 to In Animation" |
 
 When a new naming decision is made, add it here.

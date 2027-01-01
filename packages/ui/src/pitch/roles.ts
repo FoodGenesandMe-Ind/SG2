@@ -172,6 +172,7 @@ export const PROJECT_CONFIG_ITEMS: ConfigItem[] = [
     label: 'Manage status fields',
     hint: "Choose which statuses this project shows on each Status field, and their order, and add the project's own statuses",
   },
+  { id: 'lockRecords', label: 'Lock and unlock records', hint: "Lock this project's records so nobody can change them, and unlock them again. A record the system locked stays locked." },
   { id: 'approve', label: 'Approve', hint: 'Approve versions and other review work' },
   { id: 'shareByLink', label: 'Share by link', hint: 'Publish a view-only link: snapshot or live data' },
 ];
@@ -905,8 +906,14 @@ export function projectConfigWrites(
   roles: RoleDraft[] = PROJECT_ROLES,
 ): boolean {
   const roleId = memberships.find((item) => item.personId === personId && item.projectId === projectId)?.roleId;
+  const role = roles.find((item) => item.id === roleId) ?? PROJECT_ROLES.find((item) => item.id === roleId);
+  return !!role && roleConfigWrites(role, itemId);
+}
+
+/** Whether a project permission can change a Configuration permissions item. */
+export function roleConfigWrites(role: RoleDraft, itemId: string): boolean {
   // Permissions saved before an item existed fall back to their starter's setting for it.
-  const access = roles.find((item) => item.id === roleId)?.config[itemId] ?? PROJECT_ROLES.find((item) => item.id === roleId)?.config[itemId];
+  const access = role.config[itemId] ?? PROJECT_ROLES.find((item) => item.id === role.id)?.config[itemId];
   return access?.kind === 'write';
 }
 

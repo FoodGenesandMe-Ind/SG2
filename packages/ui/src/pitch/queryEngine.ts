@@ -13,7 +13,8 @@ import {
 import { recordMatchesFilterGroups } from './filterMatch';
 import { calculateField } from './formulaValue';
 import { querySummary } from './QueryBuilder';
-import { readHop, relatedField } from './relatedFields';
+import { excludesNote, fullRecord, isRestricted, mayRead, shownRecord } from './hiddenFields';
+import { relatedField, withRelatedValues } from './relatedFields';
 import { reverseFieldsFor } from './reverseLinks';
 import { readsInSpace, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 import { computeSummary, summaryOptions, type SummaryResult } from './summaries';
@@ -139,50 +140,74 @@ export interface QueryEvaluation {
   linkedField?: EffectiveField;
   summary: SummaryResult | null;
   one?: AnyRecord;
+  /** The one record this query picks is one the viewer cannot read. Another is never shown in its place. */
+  oneRestricted?: boolean;
+  /** Matching records the viewer cannot read. They are left out of `rows` and the summary. */
+  restricted: number;
+  /** "Excludes 3 restricted Tasks.", or empty. */
+  excludes: string;
 }
 
-/** One record's query: the rows that match, then the summary or the single record. */
+/** One record's query: the rows that match and the viewer can read, then the summary or the single record. */
 export function evaluateQuery(field: EffectiveField, record: AnyRecord, source: Partial<QueryRead> & { table: string }): QueryEvaluation {
   const query = field.query;
-  const empty: QueryEvaluation = { table: '', rows: [], noun: 'records', linkedFields: [], summary: null };
+  const empty: QueryEvaluation = { table: '', rows: [], noun: 'records', linkedFields: [], summary: null, restricted: 0, excludes: '' };
   if (!query?.show) return empty;
   const linkedFields = fieldsFor(query.table, source);
-  let rows = rowsFor(query.table, source).filter((row) =>
+  // The query itself works from every value, as it was set up to. What it found is then cut to what the viewer may read.
+  const thisRecord = fullRecord(record);
+  let matched = rowsFor(query.table, source).filter((row) =>
     recordMatchesFilterGroups(row, query.filterGroups ?? [], query.groupMatch ?? 'all', {
       fields: linkedFields,
       projectId: source.projectId,
-      thisRecord: record,
+      thisRecord,
     }),
   );
-  if (query.splitBy && query.splitValue) rows = rows.filter((row) => String(row[query.splitBy!] ?? '') === query.splitValue);
   const order = query.show.kind === 'one_record' ? query.show.sort : query.sort;
-  if (order?.length) rows = sortRows(rows, order);
+  if (order?.length) matched = sortRows(matched, order);
+  const { splitBy, splitValue } = query;
+  let restricted = 0;
+  const readable = (found: AnyRecord): AnyRecord | null => {
+    const row = mayRead(query.table, found) ? shownRecord(query.table, found) : null;
+    // A record whose split value is restricted cannot be placed in a column without giving the value away.
+    if (splitBy && splitValue && row && !isRestricted(row, splitBy) && String(row[splitBy] ?? '') !== splitValue) return null;
+    if (splitBy && splitValue && !row && String(found[splitBy] ?? '') !== splitValue) return null;
+    if (row && !(splitBy && splitValue && isRestricted(row, splitBy))) return row;
+    restricted += 1;
+    return null;
+  };
+  const rows = matched.map(readable).filter((row): row is AnyRecord => !!row);
   const showCode = query.show.kind === 'summary' ? query.show.field : query.show.kind === 'one_record' ? query.show.showField : undefined;
   let linkedField = showCode ? (showCode.includes('.') ? relatedField(showCode, linkedFields, source.projectId ?? null) : linkedFields.find((item) => item.api_name === showCode)) : undefined;
   if (query.show.kind === 'summary' && query.show.summary === 'record_count' && !linkedField) {
     linkedField = { api_name: showCode || 'id', label: 'Records', type: 'text', hidden: false };
   }
   let stamped = rows;
-  if (linkedField?.related) stamped = rows.map((row) => ({ ...row, [linkedField!.api_name]: readHop(row, linkedField!) }));
-  if (linkedField?.type === 'calculated') stamped = stamped.map((row) => ({ ...row, [linkedField!.api_name]: calculateField(linkedField!, row as Record<string, unknown>, linkedFields) }));
+  if (linkedField?.related) stamped = rows.map((row) => withRelatedValues(row, [linkedField!]));
+  if (linkedField?.type === 'calculated') stamped = stamped.map((row) => (isRestricted(row, linkedField!.api_name) ? row : { ...row, [linkedField!.api_name]: calculateField(linkedField!, row as Record<string, unknown>, linkedFields) }));
   const noun = tableLabel(query.table).toLowerCase();
   const summary =
     query.show.kind === 'summary' && linkedField && linkedField.type !== 'query'
       ? computeSummary(linkedField, { kind: query.show.summary, value: query.show.value }, stamped, linkedFields, noun)
       : null;
-  return { table: query.table, rows: stamped, noun, linkedFields, linkedField, summary, one: query.show.kind === 'one_record' ? stamped[0] : undefined };
+  const first = query.show.kind === 'one_record' ? matched[0] : undefined;
+  const one = first && stamped.find((row) => row.id === first.id);
+  const label = tableLabel(query.table);
+  return { table: query.table, rows: stamped, noun, linkedFields, linkedField, summary, one, oneRestricted: !!first && !one, restricted, excludes: excludesNote(restricted, label, singularLabel(label)) };
 }
 
 /** A value for sorting by a query field. Empty sorts low (first asc / last desc). A breakdown sorts by average status progress. */
 export function querySortValue(field: EffectiveField, record: AnyRecord, table: string, projectId: string | null): string | number | null {
   const query = field.query;
   if (!query?.show) return null;
-  const { rows, linkedField, one } = evaluateQuery(field, record, { table, projectId });
+  const { rows: found, linkedField, one } = evaluateQuery(field, record, { table, projectId });
   const show = query.show;
+  const rows = show.kind === 'summary' && show.summary !== 'record_count' ? found.filter((row) => !isRestricted(row, show.field)) : found;
   if (show.kind === 'list') return rows.length === 0 ? null : rows.length;
   if (show.kind === 'one_record') {
     if (!one) return null;
     const key = show.sort[0]?.field;
+    if (key && isRestricted(one, key)) return null;
     const raw = key ? one[key] : undefined;
     if (typeof raw === 'number') return raw;
     if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) return Date.parse(raw);

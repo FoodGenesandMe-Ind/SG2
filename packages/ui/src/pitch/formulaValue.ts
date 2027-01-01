@@ -2,6 +2,7 @@ import { choiceOf, type EffectiveField, type Expr, type FormulaFn } from '@sgp/m
 import { formatDate } from './dates';
 import { personName } from './people';
 import { findRecord, recordName, type AnyRecord } from './records';
+import { fullRecord } from './hiddenFields';
 import { readHop, relatedField } from './relatedFields';
 import { reverseIdsOf } from './reverseLinks';
 /** A formula result: a number, an ISO date, a text, or a yes/no from a comparison. */
@@ -270,7 +271,9 @@ export function evaluateExpr(
 }
 
 /** The value a calculated field has on one record. A formula that mentions itself uses the stored value. */
-export function calculateField(field: EffectiveField, record: Record<string, unknown>, fields: EffectiveField[] = [field]): FormulaResult {
+export function calculateField(field: EffectiveField, shown: Record<string, unknown>, fields: EffectiveField[] = [field]): FormulaResult {
+  // A calculated field has its own permission, so it works from every value, including ones the viewer cannot read.
+  const record = fullRecord(shown);
   if (field.type !== 'calculated' || !field.formula) {
     const raw = record[field.api_name];
     if (typeof raw === 'number' || typeof raw === 'string' || typeof raw === 'boolean') return raw;

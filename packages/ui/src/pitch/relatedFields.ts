@@ -1,4 +1,5 @@
 import type { EffectiveField } from '@sgp/mock-data';
+import { isRestricted, maskFields, mayRead, RESTRICTED, shownRecord } from './hiddenFields';
 import { findRecord, idsOfValue, tableLabel, type AnyRecord } from './records';
 import { liveFieldsFor, reverseFieldByCode, reverseFieldsFor, reverseIdsOf } from './reverseLinks';
 
@@ -123,13 +124,55 @@ export function readHop(record: AnyRecord, field: EffectiveField, overrides?: Pa
   return values[0];
 }
 
+/**
+ * The same value as the viewer may see it. The link, the linked record, and its field each have to be readable. A list keeps
+ * what can be read and says "restricted" for the rest.
+ */
+function readShownHop(record: AnyRecord, field: EffectiveField, overrides?: Partial<Record<string, AnyRecord[]>>): unknown {
+  const related = field.related;
+  if (!related || !related.steps.length || related.field === '') return record[field.api_name];
+  let hidden = 0;
+  let current: AnyRecord[] = [record];
+  const readable = (code: string) => (row: AnyRecord) => {
+    if (!isRestricted(row, code)) return true;
+    hidden += 1;
+    return false;
+  };
+  for (const step of related.steps) {
+    const reverse = reverseFieldByCode(step.field);
+    current = current.filter(readable(step.field)).flatMap((row) =>
+      (reverse ? reverseIdsOf(row, reverse) : idsOfValue(row[step.field])).flatMap((id) => {
+        const found = findRecord([step.table], id, overrides);
+        if (!found) return [];
+        if (mayRead(step.table, found.record)) return [shownRecord(step.table, found.record)];
+        hidden += 1;
+        return [];
+      }),
+    );
+  }
+  const leafReverse = reverseFieldByCode(related.field);
+  const values = current
+    .filter(readable(related.field))
+    .map((row) => (leafReverse ? reverseIdsOf(row, leafReverse) : row[related.field]))
+    .filter((value) => value != null && value !== '' && !(Array.isArray(value) && value.length === 0));
+  if (hidden > 0 && values.length === 0) return RESTRICTED_HOP;
+  return related.many ? [...values, ...Array.from({ length: hidden }, () => RESTRICTED)] : values[0];
+}
+
+/** Nothing on the path can be read, so the whole value is restricted. */
+const RESTRICTED_HOP = Symbol('restricted value');
+
 /** The record with each related field's value read through its links, under the related field's code. */
 export function withRelatedValues<T extends object>(record: T, related: EffectiveField[], overrides?: Partial<Record<string, AnyRecord[]>>): T {
   if (related.length === 0) return record;
   const values: Record<string, unknown> = {};
+  const restricted: string[] = [];
   for (const field of related) {
-    if (!field.related) continue;
-    values[field.api_name] = readHop(record as AnyRecord, field, overrides);
+    // A connection's own field has no path to read: the page already put its value on the row.
+    if (!field.related?.steps.length) continue;
+    const value = readShownHop(record as AnyRecord, field, overrides);
+    if (value === RESTRICTED_HOP) restricted.push(field.api_name);
+    else values[field.api_name] = value;
   }
-  return { ...record, ...values };
+  return maskFields({ ...record, ...values }, restricted);
 }

@@ -37,7 +37,8 @@ import { CardsView, KanbanView, kanbanFields, ThumbsView } from './RecordViews';
 import { relatedField, withRelatedValues } from './relatedFields';
 import { writeLock } from './roles';
 import { TableGrid } from './TableGrid';
-import { countLabel, kindOf } from './tableKind';
+import { excludesNote, fullRecord, leavesOut, shownLevels, shownRecord } from './hiddenFields';
+import { countLabel, kindOf, singularLabel } from './tableKind';
 import { VIEW_LABEL, withGrouping, withSort, type TablePageModel } from './tablePage';
 import { DEFAULT_GANTT_COLUMNS, TasksGantt } from './TasksPage';
 import { useTabHost, type TabHost } from './tabHost';
@@ -51,15 +52,26 @@ export type TabMenuProps = Omit<ComponentProps<typeof PageMenu>, 'changes' | 'on
 
 const BOOKKEEPING = new Set(['id', 'project', 'created_at', 'created_by', 'updated_at', 'updated_by']);
 
-/** The records a tab's query finds for the open record. Shared with the tab's count. */
-export function tabRows(tab: DetailTab, layout: TabLayout, record: AnyRecord, projectId: string | null, host: TabHost): AnyRecord[] {
+/** Every record a tab's query finds for the open record. */
+function tabMatches(tab: DetailTab, layout: TabLayout, record: AnyRecord, projectId: string | null, host: TabHost): AnyRecord[] {
   const table = tab.page!.query.table;
   const fields = host.fieldsOf(table, projectId);
   return host
     .recordsOf(table)
     .filter((row) => readsInSpace(row, projectId))
-    .filter((row) => recordMatchesFilterGroups(row, layout.queryFilterGroups, layout.queryGroupMatch, { fields, projectId, thisRecord: record }))
-    .filter((row) => host.canRead(table, row));
+    .filter((row) => recordMatchesFilterGroups(row, layout.queryFilterGroups, layout.queryGroupMatch, { fields, projectId, thisRecord: fullRecord(record) }));
+}
+
+/** The ones the viewer may read. Shared with the tab's count. */
+export function tabRows(tab: DetailTab, layout: TabLayout, record: AnyRecord, projectId: string | null, host: TabHost): AnyRecord[] {
+  return tabMatches(tab, layout, record, projectId, host).filter((row) => host.canRead(tab.page!.query.table, row));
+}
+
+/** "Excludes 3 restricted Tasks.", or empty. */
+function tabExcludes(tab: DetailTab, layout: TabLayout, record: AnyRecord, projectId: string | null, host: TabHost): string {
+  const label = host.tableLabelOf(tab.page!.query.table);
+  const matches = tabMatches(tab, layout, record, projectId, host);
+  return excludesNote(matches.filter((row) => !host.canRead(tab.page!.query.table, row)).length, label, singularLabel(label));
 }
 
 /** The single link a tab's query follows from the open record, when it follows just one: "assets" or "Shot.assets". */
@@ -109,7 +121,7 @@ function pinnedGroups(groups: FilterGroup[], record: AnyRecord): FilterGroup[] {
   const pin = (filter: Filter): Filter => {
     const token = filter.value;
     if (!isQueryToken(token)) return filter;
-    const ids = token.field ? idsOfValue(record[token.field]) : [record.id];
+    const ids = token.field ? idsOfValue(fullRecord(record)[token.field]) : [record.id];
     return { ...filter, op: filter.op === 'is_not' || filter.op === 'not_in' ? 'not_in' : 'in', value: ids };
   };
   return groups.map((group) => ({ ...group, filters: group.filters.map(pin) }));
@@ -186,12 +198,13 @@ export function TabPage({
   );
   const related = [...codes].map((code) => relatedField(code, ownFields, projectId)).filter((field): field is EffectiveField => !!field);
   const fields = [...ownFields, ...connection.fields, ...related];
-  const records = rows.map((row) => withRelatedValues({ ...row, ...connection.valuesFor(row) }, related));
+  const records = rows.map((row) => withRelatedValues({ ...shownRecord(table, row), ...connection.valuesFor(row) }, related));
+  const leftOut = (field: EffectiveField) => leavesOut(table, projectId, field);
   /** The rows the search box leaves. The tab's own count stays the whole tab's. */
   const found = searchRecords(records, search, kind.nameField, draft.columns, fields, linkRead);
   const fieldByCode = (code: string) => {
     const field = fields.find((item) => item.api_name === code);
-    return field?.hidden ? undefined : field;
+    return !field || field.hidden || leftOut(field) ? undefined : field;
   };
   const base: TablePageModel = {
     page,
@@ -209,7 +222,7 @@ export function TabPage({
   const view: TableView = kind.views.includes(draft.view) ? draft.view : 'table';
   const shotView: ShotView | null = isShotView(view) ? view : null;
   const sortFor = (item: ShotView) => draft.viewDisplay[item]?.sort ?? draft.sort;
-  const groupingFor = (item: ShotView) => draft.viewDisplay[item]?.grouping ?? draft.grouping;
+  const groupingFor = (item: ShotView) => shownLevels(draft.viewDisplay[item]?.grouping ?? draft.grouping, table, projectId, fields);
   const statusFor = (item: ShotView) => draft.viewDisplay[item]?.statusDisplay ?? draft.statusDisplay;
   const setViewDisplay = (item: ShotView, change: Parameters<typeof withViewDisplay>[2]) => update({ viewDisplay: withViewDisplay(draft.viewDisplay, item, change) });
   const projectFormats = host.projectFormatsOf(table, projectId);
@@ -222,7 +235,7 @@ export function TabPage({
         ...(own?.numberDisplay?.[field.api_name] ? { display: own.numberDisplay[field.api_name] } : {}),
         ...(own?.dateFormat?.[field.api_name] ? { dateFormat: own.dateFormat[field.api_name] } : {}),
       }))
-      .filter((field) => !field.hidden);
+      .filter((field) => !field.hidden && !leftOut(field));
     return {
       ...withGrouping(withSort(base, sortFor(item), fields), groupingFor(item)),
       fields: shaped,
@@ -233,7 +246,7 @@ export function TabPage({
 
   const taskFields = kind.gantt ? host.fieldsOf('Task', projectId).map((field) => (field.reverseOf ? field : { ...field, hidden: false })) : [];
   const rowIds = new Set(found.map((row) => row.id));
-  const ganttTasks = (kind.gantt === 'records' ? found : kind.gantt === 'tasks' ? host.recordsOf('Task').filter((task) => rowIds.has(String(task.link))) : []) as unknown as Task[];
+  const ganttTasks = (kind.gantt === 'records' ? found : kind.gantt === 'tasks' ? host.recordsOf('Task').filter((task) => rowIds.has(String(task.link))).map((task) => shownRecord('Task', task)) : []) as unknown as Task[];
 
   const labelOf = (code: string) => fields.find((field) => field.api_name === code)?.label ?? taskFields.find((field) => field.api_name === code)?.label ?? code;
   const enabled = draft.enabledViews ? kind.views.filter((item) => draft.enabledViews!.includes(item)) : kind.views;
@@ -275,7 +288,7 @@ export function TabPage({
       <CardColumnsPicker columns={draft.cardColumns} onStep={(delta) => update({ cardColumns: clampColumns(draft.cardColumns + delta) })} />
     ) : view === 'kanban' ? (
       <>
-        <KanbanFieldSelect fields={kanbanFields(fields.filter((field) => !field.hidden))} value={draft.kanbanField} onChange={(kanbanField) => update({ kanbanField })} />
+        <KanbanFieldSelect fields={kanbanFields(fields.filter((field) => !field.hidden && !leftOut(field)))} value={draft.kanbanField} onChange={(kanbanField) => update({ kanbanField })} />
         <CardColumnsPicker
           columns={draft.kanbanColumns}
           min={KANBAN_COLUMNS.min}
@@ -288,8 +301,9 @@ export function TabPage({
       <GanttZoomSlider zoom={draft.zoom} onZoom={(zoom) => update({ zoom })} />
     ) : null;
 
-  const levels = view === 'gantt' ? draft.taskGrouping : groupingFor(shotView ?? 'table');
+  const levels = view === 'gantt' ? shownLevels(draft.taskGrouping, 'Task', projectId, taskFields) : groupingFor(shotView ?? 'table');
   const count = search.trim() ? `${found.length} of ${countLabel(kind, records.length)}` : countLabel(kind, records.length);
+  const excludes = tabExcludes(tab, draft, record, projectId, host);
   const Noun = `${kind.noun.charAt(0).toUpperCase()}${kind.noun.slice(1)}`;
   const querySource: QuerySource | null = outerQuery && {
     ...outerQuery,
@@ -392,7 +406,7 @@ export function TabPage({
         <NewRecordContext.Provider value={null}>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2">
-              <span className="text-sm text-fg-subtle">{levels.length ? `${count}, grouped by ${groupingLabel(levels, labelOf)}` : count}</span>
+              <span className="text-sm text-fg-subtle">{levels.length ? `${count}, grouped by ${groupingLabel(levels, labelOf)}` : count}{excludes && `. ${excludes}`}</span>
               <span className="ml-auto flex items-center">{controls}</span>
               <SearchField label={`Search ${kind.label.toLowerCase()}`} title={PAGE_SEARCH_TITLE} value={search} onChange={setSearch} />
               <ViewSwitcher views={enabled} view={view} onView={(next) => update({ view: next })} />
@@ -503,11 +517,11 @@ export function TabPage({
                 statusDisplay={draft.statusDisplay}
                 zoom={draft.zoom}
                 taskList={ganttTasks}
-                fields={taskFields}
+                fields={taskFields.filter((field) => !leavesOut('Task', projectId, field))}
                 onEditTask={host.canEdit('Task', projectId) ? (id, patch) => host.onEditRecord('Task', id, patch) : undefined}
                 editBlock={host.editBlockFor('Task')}
                 lockOf={host.lockOf}
-                levels={draft.taskGrouping}
+                levels={levels}
                 layout={draft.gantt}
                 onLayout={(gantt: GanttLayout) => update({ gantt })}
                 onColumnContextMenu={(event, column) => setColumnMenu({ x: event.clientX, y: event.clientY, field: column.api_name, label: column.label })}
@@ -571,7 +585,10 @@ export function TabPage({
                 taskLinkCount={(code, linked) => linksTo(host.recordsOf('Task'), code, linked)}
                 usage={(code, value) => valueCount(host.recordsOf(table), code, value)}
                 onIndexQuery={host.canConfigure(projectId) ? requestIndex : undefined}
-                onRunQuery={(query) => tabRows(tab, { ...draft, queryGroupMatch: query.groupMatch, queryFilterGroups: query.filterGroups }, record, projectId, host).length}
+                onRunQuery={(query) => {
+                  const layout = { ...draft, queryGroupMatch: query.groupMatch, queryFilterGroups: query.filterGroups };
+                  return { shown: tabRows(tab, layout, record, projectId, host).length, excludes: tabExcludes(tab, layout, record, projectId, host) };
+                }}
                 taskUsage={(code, value) => valueCount(host.recordsOf('Task'), code, value)}
                 noun={kind.noun}
                 view={view}

@@ -20,7 +20,7 @@ import { filterFieldOf, opLabel, shapeOf } from './filterFields';
 import { isProjectBinding, isQueryToken, lacksValue } from './filterMatch';
 import { Icon } from './Icon';
 import { ThemedPortal } from './Popover';
-import { indexRequested, queryProblem, queryResultText, queryWarning, type IndexRequest, type QueryWarning } from './queryCheck';
+import { indexRequested, queryProblem, queryResultText, queryWarning, type IndexRequest, type QueryCount, type QueryWarning } from './queryCheck';
 import { fieldsWithReverse } from './relatedFields';
 import { useToast } from './Toast';
 
@@ -157,7 +157,7 @@ export interface PendingQuery {
   cannotKeep?: string;
 }
 
-type Run = { state: 'running' } | { state: 'failed' } | { state: 'done'; count: number; ms: number };
+type Run = { state: 'running' } | { state: 'failed' } | { state: 'done'; count: QueryCount; ms: number };
 
 /**
  * Visual editor for a page's structured query (table + filter groups). No raw SQL.
@@ -188,8 +188,8 @@ export function QueryBuilder({
   /** On a detail page's tab, filters can point at the record that is open. */
   thisRecord?: ThisRecord;
   surface?: 'page' | 'tab';
-  /** Runs a query and gives the number of records it returns. Absent: no result line. */
-  onRun?: (query: { groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => number | Promise<number>;
+  /** Runs a query and gives the number of records it returns, and what it left out. Absent: no result line. */
+  onRun?: (query: { groupMatch: FilterMatch; filterGroups: FilterGroup[] }) => QueryCount | Promise<QueryCount>;
   /** Asks the database to index a slow query, once someone agrees. Absent: the index is never offered. */
   onIndex?: (request: IndexRequest) => void;
   /** Told about changes that are not saved yet, and null when there are none. */

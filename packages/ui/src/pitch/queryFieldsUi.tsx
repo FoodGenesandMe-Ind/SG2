@@ -8,7 +8,9 @@ import { fieldTypeLabel } from './fieldTypeLabel';
 import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
 import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
+import { isRestricted } from './hiddenFields';
 import { PersonLink } from './people';
+import { RestrictedValue } from './Restricted';
 import {
   defaultQuery,
   evaluateQuery,
@@ -159,6 +161,7 @@ function QueryDetailRow({
         const def = code.includes('.') ? relatedField(code, fields, projectId) : fields.find((item) => item.api_name === code);
         if (!def) return null;
         const record = def.related ? withRelatedValues(row, [def]) : row;
+        if (isRestricted(record, code)) return <RestrictedValue key={code} />;
         const raw = record[code];
         if (!Array.isArray(raw) && isChoiceField(def)) return <ChoicePill key={code} field={def} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
         if (def.type === 'person' && typeof raw === 'string' && raw) return <PersonLink key={code} personId={raw} />;
@@ -197,6 +200,7 @@ function QueryList({
   onOpen,
   wrap,
   noun,
+  excludes,
 }: {
   rows: AnyRecord[];
   table: string;
@@ -208,16 +212,17 @@ function QueryList({
   onOpen?: (table: string, id: string) => void;
   wrap: boolean;
   noun: string;
+  /** What the viewer cannot read, in words, or empty. */
+  excludes: string;
 }) {
   const [loaded, setLoaded] = useState(10);
-  const linkRead = useContext(LinkReadContext);
-  const nameOf = (row: AnyRecord) => (linkRead && !linkRead(table, row.id) ? RESTRICTED_LINK : recordName(table, row));
+  const nameOf = (row: AnyRecord) => recordName(table, row);
   const ordered = [...rows].sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true }));
   if (!wrap) {
     const names = ordered.map(nameOf);
     return (
-      <span className="min-w-0" title={names.includes(RESTRICTED_LINK) ? RESTRICTED_LINK_TITLE : names.join(', ')}>
-        <FitList names={names} title={names.includes(RESTRICTED_LINK) ? RESTRICTED_LINK_TITLE : undefined} />
+      <span className="min-w-0" title={`${names.join(', ')}${excludes ? `. ${excludes}` : ''}`}>
+        <FitList names={names} title={excludes ? `${names.join(', ')}. ${excludes}` : undefined} />
       </span>
     );
   }
@@ -242,6 +247,7 @@ function QueryList({
           </button>
         </li>
       )}
+      {excludes && <li className="text-sm text-fg-subtle">{excludes}</li>}
     </ul>
   );
 }
@@ -257,23 +263,17 @@ interface QueryCellProps {
 /** A query field's value. A summary opens the records under it. One record links to that record. Zero reads 0. */
 export function QueryCell({ field, record, table, direction, statusDisplay, wrap = true }: QueryCellProps & { wrap?: boolean }) {
   const source = useQuerySource(table);
-  const linkRead = useContext(LinkReadContext);
   const expand = useContext(QueryExpandContext);
   const [localOpen, setLocalOpen] = useState<boolean | null>(null);
   if (!source || !field.query?.show) return <span className="text-fg-subtle">-</span>;
   if (field.query.splitBy && !field.query.splitValue) return <QueryStrip field={field} record={record} table={table} direction={direction} statusDisplay={statusDisplay} />;
   const show = field.query.show;
-  const { table: linkedTable, rows, linkedFields, linkedField, summary, noun, one } = evaluateQuery(field, record, source);
+  const { table: linkedTable, rows, linkedFields, linkedField, summary, noun, one, oneRestricted, restricted, excludes } = evaluateQuery(field, record, source);
   const described = queryDescription(field, source);
   if (show.kind === 'one_record') {
+    if (oneRestricted) return <RestrictedValue title={RESTRICTED_LINK_TITLE} />;
     if (!one) return <span className="text-fg-subtle" title={`No matching ${noun}. ${described}`}>–</span>;
-    if (linkRead && !linkRead(linkedTable, one.id)) {
-      return (
-        <span className="text-fg-subtle" title={RESTRICTED_LINK_TITLE}>
-          {RESTRICTED_LINK}
-        </span>
-      );
-    }
+    if (linkedField && isRestricted(one, linkedField.api_name)) return <RestrictedValue />;
     const name = recordName(linkedTable, one);
     const media = linkedField?.type === 'media';
     const text = !media && show.showField && linkedField ? cellText(linkedField, one, statusDisplay, linkedFields) || name : name;
@@ -292,13 +292,15 @@ export function QueryCell({ field, record, table, direction, statusDisplay, wrap
       </button>
     );
   }
+  /** Nothing to show: either nothing matched, or nothing that matched can be read. */
+  const nothing = restricted > 0 ? <RestrictedValue title={`${excludes} ${described}`} /> : <span className="text-fg-subtle" title={`No matching ${noun}. ${described}`}>–</span>;
   if (show.kind === 'list') {
-    if (rows.length === 0) return <span className="text-fg-subtle" title={`No matching ${noun}. ${described}`}>–</span>;
+    if (rows.length === 0) return nothing;
     const shown = field.query.detailFields ?? [];
-    return <QueryList rows={rows} table={linkedTable} fields={linkedFields} shown={shown} direction={direction} statusDisplay={statusDisplay} projectId={source.projectId} onOpen={source.onOpen} wrap={wrap} noun={noun} />;
+    return <QueryList rows={rows} table={linkedTable} fields={linkedFields} shown={shown} direction={direction} statusDisplay={statusDisplay} projectId={source.projectId} onOpen={source.onOpen} wrap={wrap} noun={noun} excludes={excludes} />;
   }
   const countable = show.summary === 'record_count' || show.summary === 'percentage' || show.summary === 'breakdown';
-  if (rows.length === 0 && !countable) return <span className="text-fg-subtle" title={`No matching ${noun}. ${described}`}>–</span>;
+  if (rows.length === 0 && !countable) return nothing;
   const fallback = !!field.query.expanded;
   const expanded = expand ? expand.isOpen(field.api_name, record.id, fallback) : (localOpen ?? fallback);
   const shown = field.query.detailFields ?? [show.field];
@@ -313,7 +315,7 @@ export function QueryCell({ field, record, table, direction, statusDisplay, wrap
         type="button"
         className="flex min-w-0 items-center gap-1 text-left text-accent hover:underline"
         aria-expanded={expanded}
-        title={`${summary?.title ?? described} Click to ${expanded ? 'hide' : 'show'} ${rows.length === 1 ? `the ${singularLabel(noun)}` : `the ${rows.length} ${noun}`}. Cmd+click to ${expanded ? 'hide' : 'show'} every row in this column.`}
+        title={`${summary?.title ?? described}${excludes ? ` ${excludes}` : ''} Click to ${expanded ? 'hide' : 'show'} ${rows.length === 1 ? `the ${singularLabel(noun)}` : `the ${rows.length} ${noun}`}. Cmd+click to ${expanded ? 'hide' : 'show'} every row in this column.`}
         onClick={toggle}
         onDoubleClick={(event) => event.stopPropagation()}
       >
@@ -322,10 +324,11 @@ export function QueryCell({ field, record, table, direction, statusDisplay, wrap
       </button>
       {expanded && (
         <ul className="flex min-w-0 flex-col gap-0.5 border-l border-line pl-2" aria-label={`Linked ${noun}`}>
-          {rows.length === 0 && <li className="text-sm text-fg-subtle">No matching {noun}.</li>}
+          {rows.length === 0 && !excludes && <li className="text-sm text-fg-subtle">No matching {noun}.</li>}
           {rows.map((row) => (
             <QueryDetailRow key={row.id} table={linkedTable} row={row} fields={linkedFields} shown={shown} direction={direction} statusDisplay={statusDisplay} projectId={source.projectId} onOpen={source.onOpen} />
           ))}
+          {excludes && <li className="text-sm text-fg-subtle">{excludes}</li>}
         </ul>
       )}
     </span>
@@ -352,7 +355,7 @@ export function QueryStrip({ field, record, table, direction, statusDisplay }: Q
     <span className="flex min-w-0 flex-col gap-1">
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         {columns.map((column) => {
-          const { summary, rows, noun } = evaluateQuery(column, record, source);
+          const { summary, rows, noun, excludes } = evaluateQuery(column, record, source);
           const look = column.splitOf;
           return (
             <button
@@ -360,7 +363,7 @@ export function QueryStrip({ field, record, table, direction, statusDisplay }: Q
               type="button"
               className={`flex items-center gap-1 rounded-sm px-0.5 text-xs hover:bg-row-hover ${opened === column.api_name ? 'bg-accent-subtle' : ''}`}
               aria-expanded={opened === column.api_name}
-              title={`${look?.label ?? field.label}${look?.valueLabel ? `: ${look.valueLabel}` : ''}. Query field. ${summary?.title ?? `${rows.length} ${noun}.`} Click to ${opened === column.api_name ? 'hide' : 'show'} them.`}
+              title={`${look?.label ?? field.label}${look?.valueLabel ? `: ${look.valueLabel}` : ''}. Query field. ${summary?.title ?? `${rows.length} ${noun}.`}${excludes ? ` ${excludes}` : ''} Click to ${opened === column.api_name ? 'hide' : 'show'} them.`}
               onClick={(event) => {
                 event.stopPropagation();
                 setOpened(opened === column.api_name ? null : column.api_name);

@@ -1,15 +1,19 @@
 import { permissionsFor, tableHasProject, tables, type EffectiveField } from '@sgp/mock-data';
 import { createContext } from 'react';
+import { fullRecord, RESTRICTED, type ReadAccess } from './hiddenFields';
 import { findRecord, idsOfValue, nameKey, type AnyRecord } from './records';
-import { conditionOf, projectConfigWrites, type RoleDraft } from './roles';
+import { conditionOf, projectConfigWrites, roleConfigWrites, type RoleDraft } from './roles';
 import { getCompanyAssignments, getCompanyRoles, getMemberships } from './roleStore';
 
 /** Shown in place of a linked record the viewer cannot read. */
-export const RESTRICTED_LINK = 'restricted';
+export const RESTRICTED_LINK = RESTRICTED;
 export const RESTRICTED_LINK_TITLE = 'You do not have permission to this link. Contact your Admin for more information.';
 
-/** Whether the viewer may read this linked record. */
-export type LinkRead = (table: string, id: string) => boolean;
+/**
+ * Whether the viewer may read this linked record. `through` is the field the link is read in: one that lists the records
+ * linking here (a person's Tasks) shows another field's values, so that field has to be readable on the linked record too.
+ */
+export type LinkRead = (table: string, id: string, through?: EffectiveField) => boolean;
 
 export const LinkReadContext = createContext<LinkRead | null>(null);
 
@@ -57,7 +61,8 @@ function roleAccessAllowsRead(role: RoleDraft | undefined, table: string, record
 /** The role that governs this record: the project role when the record has a project, otherwise the Company role. */
 export function roleForRecord(roles: RoleDraft[], viewerId: string, table: string, record: AnyRecord): RoleDraft | undefined {
   const def = tables.find((item) => item.api_name === table);
-  const projectId = typeof record.project === 'string' ? record.project : null;
+  const { project } = fullRecord(record);
+  const projectId = typeof project === 'string' ? project : null;
   if (def && tableHasProject(def) && projectId) {
     const roleId = getMemberships().find((item) => item.personId === viewerId && item.projectId === projectId)?.roleId;
     return roles.find((item) => item.id === roleId);
@@ -68,7 +73,101 @@ export function roleForRecord(roles: RoleDraft[], viewerId: string, table: strin
 
 /** Whether the viewer may read this record. Permissions follow the record, not the page. */
 export function canReadRecord(roles: RoleDraft[], viewerId: string, table: string, record: AnyRecord, fields: EffectiveField[]): boolean {
-  return roleAccessAllowsRead(roleForRecord(roles, viewerId, table, record), table, record, fields, viewerId);
+  if (!roleAccessAllowsRead(roleForRecord(roles, viewerId, table, record), table, fullRecord(record), fields, viewerId)) return false;
+  return table !== 'Event' || canReadEventSubject(roles, viewerId, fullRecord(record));
+}
+
+/**
+ * An event says what happened in words ("Lena set 020_0010 to Final"), so it is only readable by someone who can read the
+ * record it is about and the field that changed.
+ */
+function canReadEventSubject(roles: RoleDraft[], viewerId: string, event: AnyRecord): boolean {
+  const about = typeof event.table === 'string' ? event.table : '';
+  if (!tables.some((item) => item.api_name === about)) return true;
+  const role = roleForRecord(roles, viewerId, about, { id: '', project: event.project });
+  if (!role) return false;
+  const code = typeof event.field === 'string' ? event.field : '';
+  if (role.tables[about]?.[code]?.kind === 'hidden') return false;
+  if (!event.link) return true;
+  if (role.tables[about]?.[nameKey(about)]?.kind === 'hidden') return false;
+  const conditions = [nameKey(about), code].map((item) => role.conditions?.[about]?.[item]).filter((item) => item?.column === 'read');
+  if (conditions.length === 0) return true;
+  // A record that is gone cannot show that it met the condition.
+  const found = findRecord([about], String(event.link));
+  const known = (tables.find((item) => item.api_name === about)?.fields ?? []).map((field) => ({ ...field, hidden: false }));
+  return !!found && conditions.every((condition) => readConditionMet(condition!.when, found.record, known, viewerId) !== false);
+}
+
+/** The permissions that can apply to records of this table here: the project's in a project, and every one of them on a Company page. */
+function rolesHere(roles: RoleDraft[], viewerId: string, projectId: string | null, table: string): RoleDraft[] {
+  const def = tables.find((item) => item.api_name === table);
+  const companyRoleId = getCompanyAssignments().find((item) => item.personId === viewerId)?.roleId ?? 'co-default';
+  const company = getCompanyRoles().find((role) => role.id === companyRoleId);
+  const byProject = !!def && tableHasProject(def);
+  const inProjects = byProject
+    ? getMemberships()
+        .filter((item) => item.personId === viewerId && (!projectId || item.projectId === projectId))
+        .map((item) => roles.find((role) => role.id === item.roleId))
+    : [];
+  // Records with no project follow the Company permission, and only a Company page can hold them.
+  return [...inProjects, ...(byProject && projectId ? [] : [company])].filter((role): role is RoleDraft => !!role);
+}
+
+/** The field whose permission counts: a field that lists the records linking here follows the field they link with. */
+function governingField(table: string, field: EffectiveField): { table: string; code: string } | null {
+  if (field.reverseOf) {
+    const [ownerTable, ownerField] = field.reverseOf.split('.');
+    return ownerTable && ownerField && ownerTable !== 'links' ? { table: ownerTable, code: ownerField } : null;
+  }
+  return field.related?.field ? { table: field.related.table, code: field.related.field } : { table, code: field.api_name };
+}
+
+/** Whether every permission that applies here hides the field. Where only some do, the field stays and those records read "restricted". */
+function leavesFieldOut(roles: RoleDraft[], viewerId: string, projectId: string | null, table: string, field: EffectiveField): boolean {
+  const governing = governingField(table, field);
+  if (!governing) return false;
+  const here = rolesHere(roles, viewerId, projectId, governing.table);
+  return here.length > 0 && here.every((role) => role.tables[governing.table]?.[governing.code]?.kind === 'hidden');
+}
+
+/** What this viewer may read, for everything that draws records. `fieldsOf` gives a table's fields in a project. */
+export function readAccessFor(roles: RoleDraft[], viewerId: string, fieldsOf: (table: string, projectId: string | null) => EffectiveField[]): ReadAccess {
+  const always = new Map<string, string[]>();
+  const hiddenIn = (table: string, projectId: string | null, role: RoleDraft | undefined) => {
+    const key = `${table}|${projectId ?? ''}|${role?.id ?? ''}`;
+    let codes = always.get(key);
+    if (!codes) {
+      codes = fieldsOf(table, projectId)
+        .filter((field) => (field.reverseOf ? leavesFieldOut(roles, viewerId, projectId, table, field) : role?.tables[table]?.[field.api_name]?.kind === 'hidden'))
+        .map((field) => field.api_name);
+      always.set(key, codes);
+    }
+    return codes;
+  };
+  return {
+    record: (table, record) => canReadRecord(roles, viewerId, table, record, fieldsOf(table, typeof record.project === 'string' ? record.project : null)),
+    hidden: (table, record) => {
+      const projectId = typeof record.project === 'string' ? record.project : null;
+      const role = roleForRecord(roles, viewerId, table, record);
+      const codes = hiddenIn(table, projectId, role);
+      const unmet = Object.entries(role?.conditions?.[table] ?? {})
+        .filter(([code, condition]) => condition.column === 'read' && !codes.includes(code) && readConditionMet(condition.when, record, fieldsOf(table, projectId), viewerId) === false)
+        .map(([code]) => code);
+      return unmet.length ? [...codes, ...unmet] : codes;
+    },
+    leavesOut: (table, projectId, field) => leavesFieldOut(roles, viewerId, projectId, table, field),
+  };
+}
+
+/** Whether the viewer may lock and unlock this record. Its project's permission decides, or the Company one when it has no project. */
+export function canLockRecord(roles: RoleDraft[], viewerId: string, table: string, record: AnyRecord): boolean {
+  const role = roleForRecord(roles, viewerId, table, record);
+  return role?.scope === 'project' ? roleConfigWrites(role, 'lockRecords') : !!role && permissionsFor(viewerId).manages_schema;
+}
+
+/** Whether the viewer may lock any record of this table here. Each record then decides. */
+export function canLockHere(roles: RoleDraft[], viewerId: string, projectId: string | null, table: string): boolean {
+  return rolesHere(roles, viewerId, projectId, table).some((role) => (role.scope === 'project' ? roleConfigWrites(role, 'lockRecords') : permissionsFor(viewerId).manages_schema));
 }
 
 /**
@@ -156,7 +255,8 @@ export const CONFIGURE_BLOCKED = "You don't have permission to configure this pa
 export function recordBlock(roles: RoleDraft[], viewerId: string, column: 'create' | 'delete', table: string, records: AnyRecord[]): string | undefined {
   const doing = column === 'create' ? 'creating' : 'deleting';
   const plural = tables.find((item) => item.api_name === table)?.label ?? table;
-  for (const record of records) {
+  for (const shown of records) {
+    const record = fullRecord(shown);
     const role = roleForRecord(roles, viewerId, table, record);
     if (!role) return `You have no permission on this project, so you cannot change its ${plural}.`;
     const access = role.tables[table]?.[nameKey(table)];
@@ -184,17 +284,19 @@ export function conditionBlock(
   viewerId: string,
   projectId: string | null,
   table: string,
-  record: AnyRecord,
+  shown: AnyRecord,
   field: EffectiveField,
   fields: EffectiveField[],
 ): string | null {
+  const record = fullRecord(shown);
   // A reverse field writes to the records that link here (a person's Tasks set Assigned to), so that field's permission counts.
   const [ownerTable, ownerField] = field.reverseOf?.split('.') ?? [];
   const role = field.reverseOf ? roleForRecord(roles, viewerId, ownerTable!, { id: '', project: record.project ?? projectId } as AnyRecord) : roleForRecord(roles, viewerId, table, record);
   if (!role) return `${field.label}: Read only (you have no permission on this project).`;
   const access = role.tables[ownerTable ?? table]?.[ownerField ?? field.api_name];
-  // No permission lists Locked as a field yet, so locking asks for Edit on something else on the record.
-  if (!access && field.api_name === 'locked' && !roleEditsAny(role, table, fields)) return `${field.label}: Read only (your permission: ${role.name}).`;
+  // Locking is a switch of its own ("Lock and unlock records"), not a field permission.
+  if (field.api_name === 'locked') return canLockRecord(roles, viewerId, table, record) ? null : `${field.label}: Your permission (${role.name}) does not include locking and unlocking records.`;
+  if (access?.kind === 'hidden') return `${field.label}: Your permission (${role.name}) does not include reading this field.`;
   if (access && !(access.kind === 'write' && access.edit)) return `${field.label}: Read only (your permission: ${role.name}).`;
   const condition = conditionOf(role, table, field.api_name);
   if (!condition || condition.column !== 'edit') return null;
