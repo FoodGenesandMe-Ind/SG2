@@ -228,6 +228,8 @@ Primary detail: [api_plan.md](Documents/api_plan.md) (Events deep dive), [archit
 
 ### 1.6 Permissions
 
+Plan: [permissions_model.plan.md](Documents/permissions_model.plan.md).
+
 Decided 2026-12-15: [Position 7](Documents/project_based_only_or_allow_multi.md). Company owns every table, field, and record. Project permissions govern records of tables that have `project`. Schema and field configuration are Company permissions. Projects configure display and CRUD on their records.
 
 - [ ] Permission roles (Admin, Manager, Artist, Vendor baselines — Flow parity — plus Accounting, Executive, Funder, External Reviewer as needed)

@@ -44,7 +44,7 @@ import { reverseCodesOf, reverseFieldsFor } from './reverseLinks';
 import { LIST_TERM, StatusOptions, StatusShowList } from './StatusConfig';
 import { isProjectArchived } from './archiveStore';
 import { draftFromQuery, emptyQueryDraft, queryDraftHint, queryDraftReady, queryFromDraft, QuerySetup, type QueryDraft } from './querySetup';
-import { tableIcon } from './records';
+import { nameKey, tableIcon } from './records';
 import { projectStatusCustomizationBlock, useProjectsMayCustomizeStatuses } from './companySettingsStore';
 import { Icon } from './Icon';
 import { blankName, nameTaken } from './nameRules';
@@ -56,6 +56,7 @@ import {
   HIDDEN,
   accessHas,
   accessOf,
+  appliesToTable,
   conditionOf,
   setFieldAccess,
   setFieldCondition,
@@ -66,7 +67,7 @@ import {
   type FieldCondition,
   type RoleDraft,
 } from './roles';
-import { grantNewTableAccess, tableReach, useProjectRoles } from './roleStore';
+import { grantNewTableAccess, tableReach, useAllRoles } from './roleStore';
 import { notifySchemaChange } from './schemaStore';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -466,7 +467,7 @@ export function ManageFieldsDialog({
   /** Numbered query steps kept per field so Database shows them as left after create or edit. */
   const [queryDrafts, setQueryDrafts] = useState<Record<string, QueryDraft>>({});
   // Field permissions edited here save at once and are shared with the Permissions page.
-  const [sharedRoles, setSharedRoles] = useProjectRoles();
+  const [sharedRoles, setSharedRoles] = useAllRoles();
   const [draftRoles, setDraftRoles] = useState<RoleDraft[]>(() => structuredClone(sharedRoles));
   const ganttFieldTables =
     !!views && views.enabledViews.includes('gantt') && !ganttUnavailable && !tableKind(views.queryTable, null)?.isTasks;
@@ -719,7 +720,7 @@ export function ManageFieldsDialog({
     const apply = (roles: RoleDraft[]) =>
       roles.map((role) => {
         const mine = local.find((item) => item.id === role.id);
-        if (!mine) return role;
+        if (!mine || !appliesToTable(role, table)) return role;
         const access = mine.tables[table]?.[from] ?? HIDDEN;
         const condition = mine.conditions?.[table]?.[from];
         const { [code]: _old, ...otherConditions } = role.conditions?.[table] ?? {};
@@ -2772,9 +2773,9 @@ const NEW_FIELD_CODE = '__new-field';
 
 /** A new field starts with the access each permission has to the table's name field. */
 function seedNewAccess(roles: RoleDraft[], table: string): RoleDraft[] {
-  return roles.map((role) => {
+  return roles.filter((role) => appliesToTable(role, table)).map((role) => {
     const own = role.tables[table] ?? {};
-    const named = own.api_name ?? own.name ?? Object.values(own)[0] ?? HIDDEN;
+    const named = own[nameKey(table)] ?? Object.values(own)[0] ?? HIDDEN;
     // Nobody edits a connection's name, so its custom fields start from the table that owns the link.
     const owner = connectionDef(table)?.connection!.owner;
     const base = withinLocks(table, NEW_FIELD_CODE, owner && named.kind !== 'hidden' ? tableReach(role, owner) : named);
@@ -3896,7 +3897,7 @@ function FieldConfig({
           }}
         />
       ) : (
-        <p className="text-sm text-fg-muted">Who can see and edit {field.label} is set in Page &gt; Configure &gt; Database, or on the Permissions page.</p>
+        <p className="text-sm text-fg-muted">Who can see and edit {field.label} is set in Configure &gt; Database, or on the Permissions page.</p>
       )}
       {onDelete && <DeleteField label={field.label} hasData={hasData} breaks={connectionDeleteWarning(ownerTable, field.api_name)} onDelete={onDelete} />}
     </div>
@@ -4146,7 +4147,10 @@ function FieldConditionEditor({
   );
 }
 
-/** Who can see and change one field, by project permission: the same matrix as the Permissions page, one row per permission. */
+/**
+ * Who can see and change one field: the same matrix as the Permissions page, one row per permission. Records with a
+ * project follow the project permissions and all others follow the Company ones, so each kind that can apply has its own.
+ */
 function FieldPermissions({
   field,
   fields = [],
@@ -4183,94 +4187,104 @@ function FieldPermissions({
     : field.reverseOf
       ? `${fieldName} uses the permissions of its owning field on each linked record.`
       : undefined;
+  const governs = roles.filter((role) => appliesToTable(role, followsOwner ? ownerTable! : table));
+  const groups = [
+    { name: 'Project permission', roles: governs.filter((role) => role.scope !== 'company') },
+    { name: 'Company permission', roles: governs.filter((role) => role.scope === 'company') },
+  ].filter((group) => group.roles.length > 0);
   return (
     <section className="flex flex-col gap-2" aria-label={`Permissions for ${fieldName}`}>
       <h4 className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Permissions</h4>
       <p className="text-xs text-fg-subtle">
-        Who can see and change {fieldName} on {tableLabel}, for each project permission. Add a condition to limit a
-        permission to records that meet a rule. Saved {savedWhen ?? 'right away'}; the same settings as the Permissions
-        page.
+        Who can see and change {fieldName} on {tableLabel}.{' '}
+        {groups.length > 1
+          ? 'Records with a project follow the project permissions. All other records follow the Company permissions.'
+          : 'These records have no project, so the Company permissions apply.'}{' '}
+        Add a condition to limit a permission to records that meet a rule. Saved {savedWhen ?? 'right away'}; the same
+        settings as the Permissions page.
       </p>
-      <div className="overflow-hidden rounded-md border border-line" role="table" aria-label={`${fieldName} access by permission`}>
-        <MatrixLockHeader permissionName="Permission" conditionColumn />
-        {roles.map((role) => {
-          const access = followsOwner ? accessOf(role, ownerTable ?? '', ownerField ?? '') : accessOf(role, table, field.api_name);
-          const condition = followsOwner ? conditionOf(role, ownerTable ?? '', ownerField ?? '') : conditionOf(role, table, field.api_name);
-          const open = editing === role.id;
-          const linkLabel = condition ? 'Add / change condition' : 'Add condition';
-          const locked = disabledReason ?? followReason;
-          return (
-            <div key={role.id} className="border-b border-line last:border-b-0">
-              {field.reverseOf && (
-                <p
-                  className="px-2 text-xs text-fg-subtle"
-                  title={followReason}
-                >
-                  {followsOwner ? `Uses the permissions of ${ownerTableLabel} > ${ownerFieldLabel}` : 'Uses the permissions of its owning field'}
-                </p>
-              )}
-              <AccessRow
-                rowLabel={role.name}
-                access={access}
-                condition={condition}
-                disabledReason={locked}
-                lockedColumns={!locked ? writeLocks(table, field.api_name) : undefined}
-                flashColumn={flash?.roleId === role.id ? flash.column : undefined}
-                flashN={flash?.roleId === role.id ? flashN : 0}
-                onToggle={(column) => {
-                  if (field.reverseOf) return;
-                  onChange(setFieldAccess(role, table, field.api_name, column));
-                  setFlash({ roleId: role.id, column });
-                  setFlashN((n) => n + 1);
-                }}
-                conditionAction={
-                  <button
-                    type="button"
-                    className={`justify-self-start text-xs whitespace-nowrap ${locked ? 'cursor-default text-fg-subtle opacity-60' : 'text-accent hover:underline'}`}
-                    disabled={!!locked}
-                    title={
-                      locked ??
-                      (condition
-                        ? `${condition.summary}. Click to change or clear it.`
-                        : `Limit ${role.name}'s access to ${fieldName} with a condition`)
-                    }
-                    onClick={() => setEditing(open ? null : role.id)}
+      {groups.map((group) => (
+        <div key={group.name} className="@container overflow-hidden rounded-md border border-line" role="table" aria-label={`${fieldName} access by ${group.name}`}>
+          <MatrixLockHeader permissionName={group.name} conditionColumn />
+          {group.roles.map((role) => {
+            const access = followsOwner ? accessOf(role, ownerTable ?? '', ownerField ?? '') : accessOf(role, table, field.api_name);
+            const condition = followsOwner ? conditionOf(role, ownerTable ?? '', ownerField ?? '') : conditionOf(role, table, field.api_name);
+            const open = editing === role.id;
+            const linkLabel = condition ? 'Add / change condition' : 'Add condition';
+            const locked = disabledReason ?? followReason;
+            return (
+              <div key={role.id} className="border-b border-line last:border-b-0">
+                {field.reverseOf && (
+                  <p
+                    className="px-2 text-xs text-fg-subtle"
+                    title={followReason}
                   >
-                    {linkLabel}
-                  </button>
-                }
-              />
-              {open && !disabledReason && (
-                <FieldConditionEditor
-                  table={table}
-                  fieldCode={field.api_name}
-                  fieldName={fieldName}
-                  fields={fields}
+                    {followsOwner ? `Uses the permissions of ${ownerTableLabel} > ${ownerFieldLabel}` : 'Uses the permissions of its owning field'}
+                  </p>
+                )}
+                <AccessRow
+                  rowLabel={role.name}
                   access={access}
                   condition={condition}
-                  onKeep={(next) => {
-                    onChange(setFieldCondition(role, table, field.api_name, next));
-                    setFlash({ roleId: role.id, column: next.column });
+                  disabledReason={locked}
+                  lockedColumns={!locked ? writeLocks(table, field.api_name) : undefined}
+                  flashColumn={flash?.roleId === role.id ? flash.column : undefined}
+                  flashN={flash?.roleId === role.id ? flashN : 0}
+                  onToggle={(column) => {
+                    if (field.reverseOf) return;
+                    onChange(setFieldAccess(role, table, field.api_name, column));
+                    setFlash({ roleId: role.id, column });
                     setFlashN((n) => n + 1);
-                    setEditing(null);
                   }}
-                  onClear={
-                    condition
-                      ? () => {
-                          onChange(setFieldCondition(role, table, field.api_name, null));
-                          setFlash({ roleId: role.id, column: condition.column });
-                          setFlashN((n) => n + 1);
-                          setEditing(null);
-                        }
-                      : undefined
+                  conditionAction={
+                    <button
+                      type="button"
+                      className={`justify-self-start text-xs whitespace-nowrap ${locked ? 'cursor-default text-fg-subtle opacity-60' : 'text-accent hover:underline'}`}
+                      disabled={!!locked}
+                      title={
+                        locked ??
+                        (condition
+                          ? `${condition.summary}. Click to change or clear it.`
+                          : `Limit ${role.name}'s access to ${fieldName} with a condition`)
+                      }
+                      onClick={() => setEditing(open ? null : role.id)}
+                    >
+                      {linkLabel}
+                    </button>
                   }
-                  onCancel={() => setEditing(null)}
                 />
-              )}
-            </div>
-          );
-        })}
-      </div>
+                {open && !disabledReason && (
+                  <FieldConditionEditor
+                    table={table}
+                    fieldCode={field.api_name}
+                    fieldName={fieldName}
+                    fields={fields}
+                    access={access}
+                    condition={condition}
+                    onKeep={(next) => {
+                      onChange(setFieldCondition(role, table, field.api_name, next));
+                      setFlash({ roleId: role.id, column: next.column });
+                      setFlashN((n) => n + 1);
+                      setEditing(null);
+                    }}
+                    onClear={
+                      condition
+                        ? () => {
+                            onChange(setFieldCondition(role, table, field.api_name, null));
+                            setFlash({ roleId: role.id, column: condition.column });
+                            setFlashN((n) => n + 1);
+                            setEditing(null);
+                          }
+                        : undefined
+                    }
+                    onCancel={() => setEditing(null)}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
     </section>
   );
 }

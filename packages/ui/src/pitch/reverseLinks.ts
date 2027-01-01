@@ -34,6 +34,11 @@ export function setLinkContext(
   turn = new Map();
 }
 
+/** Custom fields created on a table in this session. Permissions list them beside the table's own fields. */
+export function addedFieldsFor(table: string): EffectiveField[] {
+  return (sessionExtra[table] ?? []).filter((field) => field.createdByUser);
+}
+
 /** A table's fields with this session's changes: added ones in, renames and new values applied. */
 export function liveFieldsFor(table: string, projectId: string | null): EffectiveField[] {
   return perTurn(`fields\0${table}\0${projectId ?? ''}`, () => fieldsOfTable(table, projectId));

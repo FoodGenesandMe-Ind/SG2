@@ -2,7 +2,8 @@ import { permissionsFor, tableHasProject, tables, type EffectiveField } from '@s
 import { createContext } from 'react';
 import { fullRecord, RESTRICTED, type ReadAccess } from './hiddenFields';
 import { findRecord, idsOfValue, nameKey, type AnyRecord } from './records';
-import { conditionOf, projectConfigWrites, roleConfigWrites, type RoleDraft } from './roles';
+import { conditionOf, hidesField, projectConfigWrites, roleConfigWrites, type RoleDraft } from './roles';
+import { liveFieldsFor } from './reverseLinks';
 import { getCompanyAssignments, getCompanyRoles, getMemberships } from './roleStore';
 
 /** Shown in place of a linked record the viewer cannot read. */
@@ -87,7 +88,8 @@ function canReadEventSubject(roles: RoleDraft[], viewerId: string, event: AnyRec
   const role = roleForRecord(roles, viewerId, about, { id: '', project: event.project });
   if (!role) return false;
   const code = typeof event.field === 'string' ? event.field : '';
-  if (role.tables[about]?.[code]?.kind === 'hidden') return false;
+  // Some events are about a setting, such as a field's label, which is not a field of the record.
+  if (code && (role.tables[about]?.[code] || liveFieldsFor(about, null).some((field) => field.api_name === code && !field.reverseOf)) && hidesField(role, about, code)) return false;
   if (!event.link) return true;
   if (role.tables[about]?.[nameKey(about)]?.kind === 'hidden') return false;
   const conditions = [nameKey(about), code].map((item) => role.conditions?.[about]?.[item]).filter((item) => item?.column === 'read');
@@ -127,7 +129,7 @@ function leavesFieldOut(roles: RoleDraft[], viewerId: string, projectId: string 
   const governing = governingField(table, field);
   if (!governing) return false;
   const here = rolesHere(roles, viewerId, projectId, governing.table);
-  return here.length > 0 && here.every((role) => role.tables[governing.table]?.[governing.code]?.kind === 'hidden');
+  return here.length > 0 && here.every((role) => hidesField(role, governing.table, governing.code));
 }
 
 /** What this viewer may read, for everything that draws records. `fieldsOf` gives a table's fields in a project. */
@@ -138,7 +140,7 @@ export function readAccessFor(roles: RoleDraft[], viewerId: string, fieldsOf: (t
     let codes = always.get(key);
     if (!codes) {
       codes = fieldsOf(table, projectId)
-        .filter((field) => (field.reverseOf ? leavesFieldOut(roles, viewerId, projectId, table, field) : role?.tables[table]?.[field.api_name]?.kind === 'hidden'))
+        .filter((field) => (field.reverseOf ? leavesFieldOut(roles, viewerId, projectId, table, field) : !!role && !field.related && hidesField(role, table, field.api_name)))
         .map((field) => field.api_name);
       always.set(key, codes);
     }
@@ -175,7 +177,9 @@ export function canLockHere(roles: RoleDraft[], viewerId: string, projectId: str
  * them, so there one project permission that hides the field is enough.
  */
 export function canReadField(roles: RoleDraft[], viewerId: string, projectId: string | null, table: string, field: EffectiveField): boolean {
-  const def = tables.find((item) => item.api_name === table);
+  // A field reached through a link follows the permission for the table it is on.
+  const on = field.related?.field ? field.related.table : table;
+  const def = tables.find((item) => item.api_name === on);
   const code = field.related?.field || field.api_name;
   const companyRoleId = getCompanyAssignments().find((item) => item.personId === viewerId)?.roleId ?? 'co-default';
   const governing =
@@ -184,7 +188,7 @@ export function canReadField(roles: RoleDraft[], viewerId: string, projectId: st
           .filter((item) => item.personId === viewerId && (!projectId || item.projectId === projectId))
           .map((item) => roles.find((role) => role.id === item.roleId))
       : [getCompanyRoles().find((role) => role.id === companyRoleId)];
-  if (governing.some((role) => role?.tables[table]?.[code]?.kind === 'hidden')) return false;
+  if (governing.some((role) => !!role && (field.reverseOf ? role.tables[on]?.[code]?.kind === 'hidden' : hidesField(role, on, code)))) return false;
   const [ownerTable, ownerField] = field.reverseOf?.split('.') ?? [];
   if (!ownerTable || !ownerField || ownerTable === 'links') return true;
   return canReadField(roles, viewerId, projectId, ownerTable, { api_name: ownerField, label: ownerField, type: 'link', hidden: false });
@@ -298,7 +302,7 @@ export function conditionBlock(
   const access = role.tables[ownerTable ?? table]?.[ownerField ?? field.api_name];
   // Locking is a switch of its own ("Lock and unlock records"), not a field permission.
   if (field.api_name === 'locked') return canLockRecord(roles, viewerId, table, record) ? null : `${field.label}: Your permission (${role.name}) does not include locking and unlocking records.`;
-  if (access?.kind === 'hidden') return `${field.label}: Your permission (${role.name}) does not include reading this field.`;
+  if (field.reverseOf ? access?.kind === 'hidden' : hidesField(role, table, field.api_name)) return `${field.label}: Your permission (${role.name}) does not include reading this field.`;
   if (access && !(access.kind === 'write' && access.edit)) return `${field.label}: Read only (your permission: ${role.name}).`;
   const condition = conditionOf(role, table, field.api_name);
   if (!condition || condition.column !== 'edit') return null;

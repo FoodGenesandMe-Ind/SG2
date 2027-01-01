@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { tables, type Project } from '@sgp/mock-data';
 import { setPersonPermissions, setSessionProjects } from './records';
 import {
@@ -164,6 +164,24 @@ export function useProjectRoles(): [RoleDraft[], typeof setProjectRoles] {
 
 export function useCompanyRoles(): [RoleDraft[], typeof setCompanyRoles] {
   return [useStoreValue(getCompanyRoles), setCompanyRoles];
+}
+
+/** Every permission, project ones first. A field's access is set for both kinds in one place. */
+export function getAllRoles(): RoleDraft[] {
+  return [...projectRoles, ...companyRoles];
+}
+
+/** Saves project and Company permissions together, each to its own list. */
+export function setAllRoles(next: RoleDraft[]) {
+  projectRoles = next.filter((role) => role.scope !== 'company').map(lockedRole);
+  companyRoles = next.filter((role) => role.scope === 'company').map(lockedRole);
+  emit();
+}
+
+export function useAllRoles(): [RoleDraft[], typeof setAllRoles] {
+  const project = useStoreValue(getProjectRoles);
+  const company = useStoreValue(getCompanyRoles);
+  return [useMemo(() => [...project, ...company], [project, company]), setAllRoles];
 }
 
 export function useMemberships(): [Membership[], typeof setMemberships] {

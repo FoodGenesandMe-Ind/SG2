@@ -85,7 +85,7 @@ import { projectConfigWrites, writeLock, type RoleDraft } from './roles';
 import { CreateProjectDialog } from './CreateProjectDialog';
 import { CreateRecordDialog, NewRecordNotice } from './CreateRecordDialog';
 import { NewRecordContext, type NewRecordSignal } from './recordPages';
-import { getProjectRoles, setProjectRoles, useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
+import { getAllRoles, setAllRoles, useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { noteSubject } from './notes';
 import { PAGE_SEARCH_TITLE, searchRecords } from './pageSearch';
@@ -635,9 +635,9 @@ export function Specimen({
   };
   /** Field permissions share the Permissions page's store, so they undo on their own. */
   const undoableRoles = (roles: RoleDraft[], describe?: string) => {
-    const before = structuredClone(getProjectRoles());
-    setProjectRoles(roles);
-    offerUndo(describe ? `undo: ${describe}` : 'undo: permissions change', () => setProjectRoles(before));
+    const before = structuredClone(getAllRoles());
+    setAllRoles(roles);
+    offerUndo(describe ? `undo: ${describe}` : 'undo: permissions change', () => setAllRoles(before));
   };
   const noteRecordEdit = (code: string, id: string) => {
     if (!editBatch.current || editBatch.current.table !== code) {

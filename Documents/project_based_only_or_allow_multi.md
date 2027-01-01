@@ -2,7 +2,7 @@
 
 **Status:** decided 2026-12-15 — [Position 7](#position-7-company-owns-the-database-projects-govern-their-records-nephi-2026-12-15)  
 **Started:** 2026-12-10  
-**Related:** permissions model, Teams / Groups addressing, Issues, company vs project nav, [Expectations_Fundamentals.md](Expectations_Fundamentals.md)
+**Related:** [permissions model](permissions_model.plan.md), Teams / Groups addressing, Issues, company vs project nav, [Expectations_Fundamentals.md](Expectations_Fundamentals.md)
 
 ---
 

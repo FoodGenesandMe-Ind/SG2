@@ -560,6 +560,7 @@ Decided: Flamenco (Blender's open-source render manager) is the default, with a 
   4. No permission on a project means none of its records, even for a Company admin, who can be added to the project like anyone else.
   5. Where a record appears never changes what someone may do with it, and platform rules such as locks and no self-approval come first.
 - **Pages.** "Configure pages" on the project decides who may change its shared pages. The Company permission decides on Company pages. Without it, a person can still sort, group, filter, and save a copy to My Pages.
+- **Fields a permission does not list.** They are hidden. Creating a custom field writes its access into every project and Company permission that can apply to its table, as set in the field's own form, so this only catches what was missed.
 - **Hidden fields.** The value is taken off the record before anything draws, counts, filters, searches, or copies it. On a page that mixes projects the cell reads "restricted". Where every permission that applies hides the field, the page leaves it out. Calculated fields, permission conditions, and a query's own filters still use the value, because the result has its own permission.
 - **Locks.** "Lock and unlock records" in a project permission decides who may lock that project's records. A record with no project follows the Company permission that manages the schema. Nobody can unlock a system lock.
 - **Projects** are Company records, so the Company permission decides who may create, edit, or delete one, even without a permission on that project.

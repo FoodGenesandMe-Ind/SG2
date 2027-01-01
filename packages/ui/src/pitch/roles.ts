@@ -1,7 +1,7 @@
-import { people, projects, tables } from '@sgp/mock-data';
+import { people, projects, tableHasProject, tables } from '@sgp/mock-data';
 import { isProjectArchived } from './archiveStore';
 import { connectionAddReason, connectionDef, connectionDeleteReason, pairFieldNote } from './connections';
-import { reverseFieldsFor } from './reverseLinks';
+import { addedFieldsFor, reverseFieldsFor } from './reverseLinks';
 
 /**
  * Hidden and Read only are exclusive modes.
@@ -237,7 +237,10 @@ export function roleTables(scope: RoleScope = 'project') {
     .map((table) => ({
       api_name: table.api_name,
       label: table.label,
-      fields: table.fields.map((field) => ({ api_name: field.api_name, label: field.label, reverseOf: field.reverseOf })),
+      fields: [
+        ...table.fields,
+        ...addedFieldsFor(table.api_name).filter((field) => !table.fields.some((item) => item.api_name === field.api_name)),
+      ].map((field) => ({ api_name: field.api_name, label: field.label, reverseOf: field.reverseOf })),
     }));
   if (scope === 'project') {
     return [
@@ -351,6 +354,24 @@ export function accessesForConfig(role: RoleDraft): FieldAccess[] {
 
 export function accessOf(role: RoleDraft, tableCode: string, fieldCode: string): FieldAccess {
   return role.tables[tableCode]?.[fieldCode] ?? HIDDEN;
+}
+
+/**
+ * Whether a permission hides a field. A field the permission does not list is hidden, so a new custom field is never
+ * readable by accident. `id` is how records are found, and `locked` follows its own switch.
+ */
+export function hidesField(role: RoleDraft, tableCode: string, fieldCode: string): boolean {
+  if (fieldCode === 'id' || fieldCode === 'locked') return false;
+  return accessOf(role, tableCode, fieldCode).kind === 'hidden';
+}
+
+/**
+ * Whether a permission can apply to a table's records. A record with a project follows its project permission and any
+ * other record follows the Company one, so a table without a Project field has Company permissions only.
+ */
+export function appliesToTable(role: RoleDraft, tableCode: string): boolean {
+  const table = tables.find((item) => item.api_name === tableCode);
+  return role.scope === 'company' || !table || tableHasProject(table);
 }
 
 export function conditionOf(role: RoleDraft, tableCode: string, fieldCode: string): FieldCondition | undefined {
