@@ -1,11 +1,11 @@
-import { resolveTableConfig, type EffectiveField } from '@sgp/mock-data';
+import type { EffectiveField } from '@sgp/mock-data';
 import { findRecord, idsOfValue, tableLabel, type AnyRecord } from './records';
-import { reverseFieldByCode, reverseFieldsFor, reverseIdsOf } from './reverseLinks';
+import { liveFieldsFor, reverseFieldByCode, reverseFieldsFor, reverseIdsOf } from './reverseLinks';
 
 /** A table's fields with the links other tables make to it, such as a Shot's Tasks. */
 export function fieldsWithReverse(table: string, projectId: string | null): EffectiveField[] {
   const scoped = table === 'Person' || table === 'Project' ? null : projectId;
-  const fields = resolveTableConfig(table, scoped)?.fields ?? [];
+  const fields = liveFieldsFor(table, scoped).filter((field) => !field.reverseOf || !field.hidden);
   const derived = reverseFieldsFor(table, scoped).filter((field) => !field.hidden && !fields.some((item) => item.api_name === field.api_name));
   return [...fields, ...derived];
 }

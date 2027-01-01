@@ -1,6 +1,6 @@
 import {
   assets,
-  flattenFilters,
+  projectFilterOf,
   pages,
   resolveTableConfig,
   permissions,
@@ -76,7 +76,7 @@ export interface TablePageModel {
 
 /** The project a page's query is scoped to, if any. */
 export function pageProject(page: TablePage): string | null {
-  const filter = flattenFilters(page.query).find((f) => f.field === 'project');
+  const filter = projectFilterOf(page.query);
   if (filter?.op === 'is' && typeof filter.value === 'string') return filter.value;
   if (filter?.op === 'in' && Array.isArray(filter.value) && filter.value.length === 1) return String(filter.value[0]);
   return null;

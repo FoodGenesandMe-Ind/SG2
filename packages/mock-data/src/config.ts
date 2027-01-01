@@ -245,10 +245,25 @@ export function flattenFilters(query: Pick<PageQuery, 'filters' | 'filterGroups'
   return normalizeFilterGroups(query).flatMap((group) => group.filters);
 }
 
+/** The group that holds the project a page is saved in. It always applies, whatever `groupMatch` says. */
+export const PROJECT_SCOPE_GROUP = 'fg-project-scope';
+
+/**
+ * The project filter that every record of a query has to pass, which is what places a page in a project. A project
+ * filter that is only one of several choices ("Project is A, or Status is Approved") places nothing.
+ */
+export function projectFilterOf(query: Pick<PageQuery, 'filters' | 'filterGroups' | 'groupMatch'>): Filter | undefined {
+  const groups = normalizeFilterGroups(query).filter((group) => group.filters.length > 0);
+  const scope = groups.find((group) => group.id === PROJECT_SCOPE_GROUP);
+  const others = groups.filter((group) => group !== scope);
+  const required = query.groupMatch === 'any' && others.length > 1 ? [] : others.filter((group) => group.match !== 'any' || group.filters.length === 1);
+  return [...(scope ? [scope] : []), ...required].flatMap((group) => group.filters).find((filter) => filter.field === 'project');
+}
+
 export function resolveQueryScope(query: PageQuery): PageScope {
   const table = tables.find((t) => t.api_name === query.table);
   if (!table || !tableHasProject(table)) return COMPANY;
-  const projectFilter = flattenFilters(query).find((f) => f.field === 'project');
+  const projectFilter = projectFilterOf(query);
   if (projectFilter?.op === 'is_null') return COMPANY;
   if (projectFilter?.op === 'is' && typeof projectFilter.value === 'string') {
     return { level: 'project', projectId: projectFilter.value };

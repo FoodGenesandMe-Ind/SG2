@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fieldTypeLabel } from './fieldTypeLabel';
 import { Icon } from './Icon';
+import type { FilterMenu } from './filterFields';
 import { hopChildren, hopLink, relatedField } from './relatedFields';
 
 const rowHeight = { height: 'var(--sgp-row-compact)' };
@@ -25,6 +26,7 @@ export function HopSelect({
   title,
   placeholder = 'Choose a field',
   leaf,
+  menu: levels,
 }: {
   fields: EffectiveField[];
   projectId?: string | null;
@@ -38,14 +40,16 @@ export function HopSelect({
   placeholder?: string;
   /** A leaf that cannot be chosen still opens when it is a link. Absent: every field can be chosen. */
   leaf?: (field: EffectiveField) => boolean;
+  /** What a filter can use at each level. Absent: every field, and links open. */
+  menu?: FilterMenu;
 }) {
   const [open, setOpen] = useState(false);
   const [opened, setOpened] = useState<string[]>([]);
   const [frame, setFrame] = useState({ top: 0, left: 0, minWidth: 0 });
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const roots = fields.filter((field) => !field.related);
-  const selected = roots.find((field) => field.api_name === value) ?? relatedField(value, roots, projectId);
+  const roots = levels?.roots ?? fields.filter((field) => !field.related);
+  const selected = levels ? levels.resolve(value) : (roots.find((field) => field.api_name === value) ?? relatedField(value, roots, projectId));
   const label = selected?.label ?? (value || placeholder);
 
   const place = () => {
@@ -93,12 +97,19 @@ export function HopSelect({
     };
   }, [open, opened]);
 
+  const renderChildren = (field: EffectiveField, depth: number) => {
+    const items = levels ? levels.childrenOf(field) : hopChildren(field, projectId);
+    if (items.length) return renderLevel(items, depth);
+    return <p className="px-2 py-1 text-sm whitespace-nowrap text-fg-subtle">{field.type === 'query' ? 'No values used yet.' : 'No fields to use here.'}</p>;
+  };
+
   const renderLevel = (items: EffectiveField[], depth: number) =>
     items.map((field) => {
       const branch = field.related?.field === '';
-      const canOpen = branch || !!hopLink(field);
+      const canOpen = levels ? levels.opens(field) : branch || !!hopLink(field);
       const isOpen = opened.includes(field.api_name);
-      const choosable = !branch && (leaf ? leaf(field) : true);
+      const choosable = !branch && (levels ? levels.usable(field) : leaf ? leaf(field) : true);
+      const inside = field.type === 'query' ? 'values' : 'fields';
       const name = depth === 0 ? field.label : (field.related?.fieldLabel ?? field.label);
       const typeName = branch ? '' : fieldTypeLabel(field);
       return (
@@ -110,7 +121,7 @@ export function HopSelect({
                 className="flex size-5 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-row-hover hover:text-fg"
                 aria-expanded={isOpen}
                 aria-label={`${isOpen ? 'Close' : 'Open'} ${field.label}`}
-                title={isOpen ? `${field.label} is open. Click to close it.` : `${field.label} links to other records. Click to see their fields.`}
+                title={isOpen ? `${field.label} is open. Click to close it.` : field.type === 'query' ? `${field.label} has a separate result for each value. Click to see them.` : `${field.label} links to other records. Click to see their fields.`}
                 onClick={() => setOpened((current) => (isOpen ? current.filter((code) => code !== field.api_name) : [...current, field.api_name]))}
               >
                 <Icon name={isOpen ? 'minus' : 'plus'} size={12} />
@@ -123,7 +134,7 @@ export function HopSelect({
               className={`flex items-center gap-2 rounded-sm px-1 text-left text-sm whitespace-nowrap ${value === field.api_name ? 'bg-accent-subtle' : 'hover:bg-row-hover'} ${choosable ? '' : 'text-fg-muted'}`}
               style={rowHeight}
               disabled={!choosable}
-              title={choosable ? `Use ${field.label}${typeName ? `, a ${typeName} field` : ''}` : `${field.label} opens into its fields.`}
+              title={choosable ? `Use ${field.label}${typeName ? `, a ${typeName} field` : ''}` : `${field.label} opens into its ${inside}. Click + to see them.`}
               onClick={() => {
                 onChange(field.api_name);
                 setOpen(false);
@@ -133,7 +144,7 @@ export function HopSelect({
               {typeName && <span className="text-xs text-fg-subtle">{typeName}</span>}
             </button>
           </div>
-          {isOpen && canOpen && <div className="border-l border-line" style={{ marginLeft: `${depth * 12 + 10}px` }}>{renderLevel(hopChildren(field, projectId), depth + 1)}</div>}
+          {isOpen && canOpen && <div className="border-l border-line" style={{ marginLeft: `${depth * 12 + 10}px` }}>{renderChildren(field, depth + 1)}</div>}
         </div>
       );
     });

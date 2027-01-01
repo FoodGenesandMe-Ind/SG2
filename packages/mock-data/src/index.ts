@@ -35,6 +35,8 @@ export {
   permissionsFor,
   proposalsForTemplate,
   flattenFilters,
+  projectFilterOf,
+  PROJECT_SCOPE_GROUP,
   normalizeFilterGroups,
   normalizeGroupMatch,
   resolvePageScope,

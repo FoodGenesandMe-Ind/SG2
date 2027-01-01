@@ -1,7 +1,7 @@
 import type { EffectiveField, Filter, FilterGroup, FilterMatch, QueryToken } from '@sgp/mock-data';
 import type { ThisRecord } from './filterEditor';
-import { isQueryToken, lacksValue } from './filterMatch';
-import { findRecord, idsOfValue } from './records';
+import { isQueryToken, splitScope, tokenIds } from './filterMatch';
+import { findRecord } from './records';
 import { reverseFieldsFor } from './reverseLinks';
 
 /** A linked record in an API query. The table is named when the link can point at several. */
@@ -20,7 +20,7 @@ export interface ApiFilter {
 
 export interface ApiQuery {
   table: string;
-  /** One group that matches all. */
+  /** Filters that always apply: the project a page is saved in, and a single group that matches all. */
   filters?: ApiFilter[];
   /** How several groups combine. */
   groupMatch?: FilterMatch;
@@ -67,7 +67,7 @@ export function toApiQuery({
 
   const toFilter = (filter: Filter): ApiFilter => {
     const { field: code, op, value } = filter;
-    if (op === 'is_null') return { field: code, op };
+    if (op === 'is_null' || op === 'is_not_null') return { field: code, op };
     if (op === 'is_type') return { field: code, op, value: typeof value === 'string' ? value : null };
     const field = fieldOf(code);
     const named = linksSeveralTables(field);
@@ -85,7 +85,7 @@ export function toApiQuery({
       const back = reverseOf(table, code, value, open.table);
       if (back) return { field: back.api_name, op: negative ? 'not_in' : 'in', value: [open.record.id] };
       const from = thisRecord!.fields.find((item) => item.api_name === value.field);
-      const ids = idsOfValue(open.record[value.field]);
+      const ids = tokenIds(value, open.record);
       return { field: code, op: negative ? 'not_in' : 'in', value: ids.map((id) => ref(id, findRecord(from?.linkTo ?? [], id)?.table)) };
     }
     if (field?.type === 'checkbox' && value != null) return { field: code, op, value: Array.isArray(value) ? value.map((item) => item === 'true') : value === 'true' };
@@ -94,13 +94,10 @@ export function toApiQuery({
     return { field: code, op, value };
   };
 
-  const used = groups
-    .map((group) => ({ match: group.match, filters: group.filters.filter((filter) => !lacksValue(filter)).map(toFilter) }))
-    .filter((group) => group.filters.length);
-  if (!used.length) return { table, filters: [] };
-  if (used.length === 1) {
-    const only = used[0]!;
-    return only.match === 'all' || only.filters.length === 1 ? { table, filters: only.filters } : { table, filterGroups: used };
-  }
-  return { table, groupMatch, filterGroups: used };
+  const { scope, rest } = splitScope(groups);
+  const always = scope.map(toFilter);
+  const used = rest.map((group) => ({ match: group.match, filters: group.filters.map(toFilter) }));
+  const only = used.length === 1 ? used[0]! : undefined;
+  if (!used.length || (only && (only.match === 'all' || only.filters.length === 1))) return { table, filters: [...always, ...(only?.filters ?? [])] };
+  return { table, ...(always.length ? { filters: always } : {}), ...(only ? {} : { groupMatch }), filterGroups: used };
 }

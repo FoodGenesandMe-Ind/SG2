@@ -596,14 +596,16 @@ Align with architecture / design registry: one structured `PageQuery` (table, fi
 
 What Query (API) shows in Configure > Database is a query a script can send as it is.
 
-1. **Only what the API reads.** No ids of ours for filter groups, no empty groups. One group that matches all is a plain `filters` list. `filterGroups`, each with its `match`, appears for an `any` group or for several groups; `groupMatch` appears only when there are several.
+1. **Only what the API reads.** No ids of ours for filter groups, no empty groups. `filters` always apply: the project a page is saved in, and a single group that matches all. `filterGroups`, each with its `match`, appears beside them for an `any` group or for several groups; `groupMatch` appears only when there are several, and combines only the groups.
 2. **Real IDs.** Where the saved query says `this_record`, the API query has the open record's ID. "ID is any of This Shot's Assets" becomes the Asset field that lists its Shots (`shot_assets_reverse`) with the Shot's ID, so the answer follows the links.
 3. **A link that can point at several tables names the table with the ID**, as Flow does: `{ "table": "Shot", "id": "…" }`. A link to one table takes the ID alone. Table and ID stay in one value because a separate table filter would return every Shot's records in a group that matches any.
 4. **`is_type` asks for any record in one table**: `{ "field": "link", "op": "is_type", "value": "Shot" }`. It is for links that can point at several tables, and is "is a record in" in the filter builder.
    **`contains` finds part of a text value** and ignores capitals: `{ "field": "task_link_reverse.assigned_to.name", "op": "contains", "value": "hana" }` on Shot. To match one person exactly, use their ID: `{ "field": "task_link_reverse.assigned_to", "op": "is", "value": "p11" }`. A path through a link that holds many records matches when any one of them does.
 5. **An ID is not a name.** To query by name, go through the link, which also names the table, and add the project, because names can repeat across projects: `link.Shot.name` is `010_0010`.
-6. A filter that ties a page to one project always applies, whatever `groupMatch` says.
-7. **A filter with no value yet is left out**, on the page and in the query, until it has one. The line above the query says how many are left out. "Is empty" needs no value.
+6. The project a page is saved in is in `filters`, so it always applies, whatever `groupMatch` says. A project filter inside `filterGroups` is an ordinary filter.
+7. **A filter with no value yet is left out**, on the page and in the query, until it has one. The line above the query says how many are left out. "Is empty" (`is_null`) and "is not empty" (`is_not_null`) need no value.
+8. **A query field with a result for each value is named with the value**: `{ "field": "asset_status~apr", "op": "is", "value": 1 }` is "Asset status > Approved is 100%". The code is the one its split column has. Percentages are shares, so 100% is `1`, and they compare as they are shown, to the whole percent.
+9. **Operators follow the kind of value.** `lt` and `gt` are for numbers and dates; dates are `YYYY-MM-DD` and compare by day. An operator that does not fit its field is an error that names the field, never an empty result.
 
 ```json
 {

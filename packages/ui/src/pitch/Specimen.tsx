@@ -76,7 +76,7 @@ import { findRecord, idsOfValue, isTemplateProject, recordById, recordName, reco
 import { GlobalSearch, type SearchHit } from './GlobalSearch';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
 import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
-import { canReadLinkedRecord, canReadRecord, conditionBlock, EditBlockContext, LinkReadContext, type EditBlock } from './editRules';
+import { canReadLinkedRecord, canReadRecord, canReadField, conditionBlock, EditBlockContext, FieldReadContext, LinkReadContext, type EditBlock } from './editRules';
 import { addLockReason, archiveLockReason, deleteLockReason, lockOf, setLockContext, writeLockReason } from './recordLocks';
 import { projectConfigWrites, writeLock, type RoleDraft } from './roles';
 import { CreateProjectDialog } from './CreateProjectDialog';
@@ -717,6 +717,19 @@ export function Specimen({
       extraByTable[key] = [...(extraByTable[key] ?? []).filter((field) => field.api_name !== apiName), { ...base, ...patch }];
     }
   }
+  const projectFields: FieldsOf = (code, project) => {
+    const key = scoped(code);
+    const fields = [
+      ...(resolveTableConfig(code, project)?.fields ?? []).filter((field) => !field.reverseOf).map((field) => withProjectValues({ ...field, ...fieldPatchesBy[key]?.[field.api_name] }, project)),
+      ...(customFieldsBy[key] ?? []),
+    ];
+    return [
+      ...fields,
+      ...reverseFieldsFor(code, project, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatchesBy[key]?.[field.api_name] })),
+    ];
+  };
+  // Set before any filter runs, so filters read this session's records and fields.
+  setLinkContext(liveRecordsOf, (code, project) => projectFields(code, project).filter((field) => !(removedFieldsBy[code] ?? []).includes(field.api_name)), extraByTable);
   // Field edits (status order, formulas) apply before sorting and grouping, so both follow them.
   const patchedFields = [
     ...recordsEdited.fields.filter((field) => !field.reverseOf).map((field) => withProjectValues({ ...field, ...fieldPatches[field.api_name] }, statusProjectId)),
@@ -875,11 +888,6 @@ export function Specimen({
     !!current && (current.shared ? permissionsFor(viewerId).creates_shared_pages : current.ownerId === viewerId);
   const canManageSchema = permissionsFor(viewerId).manages_schema;
   const lockedField: EffectiveField = { api_name: 'locked', label: 'Locked', type: 'checkbox', system: true, hidden: false };
-  setLinkContext(
-    liveRecordsOf,
-    (code) => projectFields(code, projectId),
-    extraByTable,
-  );
   setReverseWriter(writeRecords);
   setLockContext(locks, liveRecordsOf, (code) => projectFields(code, projectId));
   const reverseFields = reverseFieldsFor(table, projectId, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatches[field.api_name] }));
@@ -1286,17 +1294,6 @@ export function Specimen({
     fieldsOf: (code) => (code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : undefined),
     onOpen: recordNav.openRecord,
   };
-  const projectFields: FieldsOf = (code, project) => {
-    const key = scoped(code);
-    const fields = [
-      ...(resolveTableConfig(code, project)?.fields ?? []).filter((field) => !field.reverseOf).map((field) => withProjectValues({ ...field, ...fieldPatchesBy[key]?.[field.api_name] }, project)),
-      ...(customFieldsBy[key] ?? []),
-    ];
-    return [
-      ...fields,
-      ...reverseFieldsFor(code, project, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatchesBy[key]?.[field.api_name] })),
-    ];
-  };
   /** Saves a table's fields for every page and tab that shows it: Settings > Database, and a tab's Configure. */
   const saveTableFields = (code: string, fields: DraftField[]) => {
     const own = resolveTableConfig(code, null)?.fields ?? [];
@@ -1389,6 +1386,7 @@ export function Specimen({
   };
   /** A field the viewer may edit only under a condition reads only on records that do not meet it. */
   const editBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, projectId, table, record, field, manageFields);
+  const fieldRead = (code: string, field: EffectiveField) => canReadField(projectRoles, viewerId, projectId, code, field);
   const linkRead = (linkedTableCode: string, id: string) =>
     canReadLinkedRecord(projectRoles, viewerId, projectId, linkedTableCode, id, projectFields(linkedTableCode, projectId), recordSource.overrides);
   const detailLabel = (item: SpecimenDetail | null | undefined): string => {
@@ -2462,7 +2460,9 @@ export function Specimen({
       <QuerySourceContext.Provider value={querySource}>
         <EditBlockContext.Provider value={editBlock}>
           <LinkReadContext.Provider value={linkRead}>
+            <FieldReadContext.Provider value={fieldRead}>
             <NewRecordContext.Provider value={newRecordSignal}>{screen}</NewRecordContext.Provider>
+            </FieldReadContext.Provider>
           </LinkReadContext.Provider>
         </EditBlockContext.Provider>
       </QuerySourceContext.Provider>

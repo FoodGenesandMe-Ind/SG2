@@ -1,7 +1,7 @@
-import type { EffectiveField, Filter, FilterGroup, FilterMatch, QueryToken } from '@sgp/mock-data';
-import { readHop, relatedField } from './relatedFields';
-import { idsOfValue, type AnyRecord } from './records';
-import { reverseFieldByCode, reverseIdsOf, tableHolds } from './reverseLinks';
+import { PROJECT_SCOPE_GROUP, type EffectiveField, type Filter, type FilterGroup, type FilterMatch, type QueryToken } from '@sgp/mock-data';
+import { readForFilter } from './filterFields';
+import type { AnyRecord } from './records';
+import { tableHolds } from './reverseLinks';
 
 export function isQueryToken(value: unknown): value is QueryToken {
   return !!value && typeof value === 'object' && !Array.isArray(value) && (value as QueryToken).token === 'this_record';
@@ -13,100 +13,71 @@ export interface MatchContext {
   projectId?: string | null;
   /** The record a query field is being read for. Page filters leave this out. */
   thisRecord?: AnyRecord;
-  overrides?: Partial<Record<string, AnyRecord[]>>;
 }
 
-function rawOf(record: AnyRecord, filter: Filter, ctx?: MatchContext): unknown {
-  const reverse = ctx?.fields?.find((field) => field.api_name === filter.field && field.reverseOf) ?? reverseFieldByCode(filter.field);
-  if (reverse?.reverseOf && !filter.field.includes('.')) return reverseIdsOf(record, reverse);
-  if (!filter.field.includes('.') || !ctx?.fields) return record[filter.field];
-  const hop = relatedField(filter.field, ctx.fields, ctx.projectId ?? null);
-  return hop ? readHop(record, hop, ctx.overrides) : record[filter.field];
-}
-
-function tokenIds(token: QueryToken, ctx?: MatchContext): string[] {
-  const record = ctx?.thisRecord;
+/** The ids a token stands for: the open record, or the records one of its fields links to. */
+export function tokenIds(token: QueryToken, record: AnyRecord | undefined): string[] {
   if (!record) return [];
-  if (!token.field) return [record.id];
-  return idsOfValue(record[token.field]);
+  return token.field ? readForFilter(record, token.field, undefined, null).values.map(String) : [record.id];
 }
 
-function list(raw: unknown): unknown[] {
-  return Array.isArray(raw) ? raw : raw == null || raw === '' ? [] : [raw];
-}
-
-/** Prototype filter match for one filter against a record. A to-many hop matches when any linked value matches. */
+/** Whether one filter matches a record. A field with several values, or a path to several records, matches when any one does. */
 export function recordMatchesFilter(record: AnyRecord, filter: Filter, ctx?: MatchContext): boolean {
-  const stored = rawOf(record, filter, ctx);
-  // A filter names a checkbox's value as text, and a box nobody ticked has no stored value.
-  const box = typeof stored === 'boolean' || (!Array.isArray(stored) && ctx?.fields?.some((field) => field.api_name === filter.field && field.type === 'checkbox'));
-  const raw = box ? String(!!stored) : stored;
-  const value = filter.value;
-  if (isQueryToken(value)) {
-    const ids = new Set(tokenIds(value, ctx));
-    const have = list(raw).map(String);
-    if (filter.op === 'is' || filter.op === 'in') return have.some((id) => ids.has(id));
-    if (filter.op === 'is_not' || filter.op === 'not_in') return have.every((id) => !ids.has(id));
-    return false;
-  }
-  if (filter.op === 'is_type') return typeof value === 'string' && !!value && idsOfValue(raw).some((id) => tableHolds(value, id));
-  if (filter.op === 'is_null') {
-    if (Array.isArray(raw)) return raw.length === 0;
-    return raw == null || raw === '';
-  }
-  if (filter.op === 'contains') {
+  const { kind, values } = readForFilter(record, filter.field, ctx?.fields, ctx?.projectId ?? null);
+  const { op, value } = filter;
+  if (op === 'is_null') return values.length === 0;
+  if (op === 'is_not_null') return values.length > 0;
+  if (op === 'is_type') return typeof value === 'string' && !!value && values.some((id) => tableHolds(value, String(id)));
+  if (op === 'contains') {
     const needle = String(value ?? '').trim().toLowerCase();
-    return list(raw).some((item) => String(item).toLowerCase().includes(needle));
+    return values.some((item) => String(item).toLowerCase().includes(needle));
   }
-  if (!Array.isArray(raw)) {
-    if (filter.op === 'is') return raw === value;
-    if (filter.op === 'is_not') return raw !== value;
-    if (filter.op === 'in') return Array.isArray(value) && value.includes(String(raw));
-    if (filter.op === 'not_in') return Array.isArray(value) && !value.includes(String(raw));
-    if (filter.op === 'lt') return typeof raw === 'number' && typeof value === 'number' && raw < value;
-    if (filter.op === 'gt') return typeof raw === 'number' && typeof value === 'number' && raw > value;
-    return true;
+  if (op === 'lt' || op === 'gt') {
+    if (kind === 'number' ? typeof value !== 'number' : kind !== 'date' || typeof value !== 'string') return false;
+    return values.some((item) => (op === 'lt' ? (item as string | number) < (value as string | number) : (item as string | number) > (value as string | number)));
   }
-  if (filter.op === 'is') return raw.some((item) => item === value);
-  if (filter.op === 'is_not') return raw.every((item) => item !== value);
-  if (filter.op === 'in') return Array.isArray(value) && raw.some((item) => value.includes(String(item)));
-  if (filter.op === 'not_in') return Array.isArray(value) && raw.every((item) => !value.includes(String(item)));
-  if (filter.op === 'lt') return typeof value === 'number' && raw.some((item) => typeof item === 'number' && item < value);
-  if (filter.op === 'gt') return typeof value === 'number' && raw.some((item) => typeof item === 'number' && item > value);
-  return true;
+  const wanted: unknown[] = isQueryToken(value) ? tokenIds(value, ctx?.thisRecord) : Array.isArray(value) ? value : [value];
+  const same = (item: unknown) => wanted.some((want) => (typeof item === 'number' ? Math.abs(item - Number(want)) < 1e-9 : String(item) === String(want)));
+  return op === 'is' || op === 'in' ? values.some(same) : !values.some(same);
 }
 
 /**
  * A filter still being made: it has a field and an operator but no value. It is left out until it has one, so a list
- * does not empty while someone is choosing. "Is empty" needs no value, and an empty list of ids is a real answer.
+ * does not empty while someone is choosing. "Is empty" and "is not empty" need no value, and an empty list of ids is a real answer.
  */
 export function lacksValue(filter: Filter): boolean {
-  return !filter.field || (filter.op !== 'is_null' && (filter.value === undefined || filter.value === ''));
+  return !filter.field || (filter.op !== 'is_null' && filter.op !== 'is_not_null' && (filter.value === undefined || filter.value === ''));
 }
 
-/** True when this filter is the single-project binding that places a page. */
+/** True for a filter that names exactly one project. */
 export function isProjectBinding(filter: Filter): boolean {
   if (filter.field !== 'project') return false;
   if (filter.op === 'is' && typeof filter.value === 'string') return true;
   return filter.op === 'in' && Array.isArray(filter.value) && filter.value.length === 1;
 }
 
+/** The project a page is saved in, apart from the filters someone chose. It always applies; the rest combine as they say. */
+export function splitScope(groups: FilterGroup[]): { scope: Filter[]; rest: FilterGroup[] } {
+  return {
+    scope: groups.filter((group) => group.id === PROJECT_SCOPE_GROUP).flatMap((group) => group.filters),
+    rest: groups
+      .filter((group) => group.id !== PROJECT_SCOPE_GROUP)
+      .map((group) => ({ ...group, filters: group.filters.filter((filter) => !lacksValue(filter)) }))
+      .filter((group) => group.filters.length),
+  };
+}
+
 /**
  * Groups combine with groupMatch (all/any). Within a group, match is all or any.
- * Project-binding filters are always required, outside the group boolean.
+ * The project a page is saved in is always required, outside the groups.
  */
 export function recordMatchesFilterGroups(record: AnyRecord, groups: FilterGroup[], groupMatch: FilterMatch = 'all', ctx?: MatchContext): boolean {
-  const bindings = groups.flatMap((group) => group.filters.filter(isProjectBinding));
-  if (!bindings.every((filter) => recordMatchesFilter(record, filter, ctx))) return false;
-  const stripped = groups
-    .map((group) => ({ ...group, filters: group.filters.filter((filter) => !isProjectBinding(filter) && !lacksValue(filter)) }))
-    .filter((group) => group.filters.length);
-  if (!stripped.length) return true;
-  const groupOk = (group: FilterGroup) =>
-    group.match === 'any'
-      ? group.filters.some((filter) => recordMatchesFilter(record, filter, ctx))
-      : group.filters.every((filter) => recordMatchesFilter(record, filter, ctx));
-  return groupMatch === 'any' ? stripped.some(groupOk) : stripped.every(groupOk);
+  const { scope, rest } = splitScope(groups);
+  const matches = (filter: Filter) => recordMatchesFilter(record, filter, ctx);
+  if (!scope.every(matches)) return false;
+  if (!rest.length) return true;
+  const groupOk = (group: FilterGroup) => (group.match === 'any' ? group.filters.some(matches) : group.filters.every(matches));
+  return groupMatch === 'any' ? rest.some(groupOk) : rest.every(groupOk);
 }
 
 export function mentionsThisRecord(groups: FilterGroup[]): boolean {

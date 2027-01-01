@@ -11,14 +11,15 @@ import {
 } from '@sgp/mock-data';
 import { Fragment, useState, type ReactNode } from 'react';
 import { FieldRow, PlaceList, type ListPlace } from './fieldRows';
-import { FilterGroupsEditor, filterComplete } from './filterEditor';
+import { FilterGroupsEditor } from './filterEditor';
+import { filterFieldOf, filterProblem } from './filterFields';
 import { mentionsThisRecord } from './filterMatch';
 import { FlipList } from './FlipList';
 import { fieldSystemName } from './formulaEditor';
 import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
 import { fieldsFor, linkBack, queryableTableCodes, queryFromTab, splitHeaderChoices, summaryKinds, thisRecordLabel } from './queryEngine';
-import { hopChildren, hopLink, relatedField } from './relatedFields';
+import { fieldsWithReverse, hopChildren, hopLink, relatedField } from './relatedFields';
 import { nameKey } from './records';
 import { isChoiceField } from './StatusPill';
 
@@ -57,8 +58,8 @@ export function emptyQueryDraft(): QueryDraft {
 
 function filtersReady(draft: QueryDraft) {
   const filters = draft.filterGroups.flatMap((group) => group.filters);
-  const fields = resolveTableConfig(draft.table, null)?.fields ?? [];
-  return filters.length > 0 && filters.every((filter) => filterComplete(filter, fields));
+  const fields = fieldsWithReverse(draft.table, null);
+  return filters.length > 0 && filters.every((filter) => !filterProblem(filter, filterFieldOf(filter.field, fields, null), draft.table, null));
 }
 
 function clearShow(draft: QueryDraft): QueryDraft {

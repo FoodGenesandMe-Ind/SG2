@@ -375,7 +375,7 @@ export function ManageFieldsDialog({
           : 'Page name already taken in Company pages.'
         : null;
   // Locked from the page as opened: relocating the page is how the project filter becomes editable.
-  const projectLocked = surface === 'page' && isProjectScopedPage(viewFields?.queryFilterGroups ?? []);
+  const projectLocked = surface === 'page' && isProjectScopedPage(viewFields?.queryFilterGroups ?? [], viewFields?.queryGroupMatch);
   // The field list's width in Manage fields, once its divider is dragged; until then it fits its content.
   const [paneWidth, setPaneWidth] = useState<number | null>(null);
   // Display view panes: field list and field settings as shares of the row (preview takes the rest). Default 25% / 25% / 50%.

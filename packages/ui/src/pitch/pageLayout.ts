@@ -1,5 +1,5 @@
 import {
-  flattenFilters,
+  projectFilterOf,
   normalizeFilterGroups,
   normalizeGroupMatch,
   resolveTableConfig,
@@ -75,7 +75,7 @@ export interface PageLayout {
 
 
 function projectIdOf(page: TablePage) {
-  const value = flattenFilters(page.query).find((filter) => filter.field === 'project')?.value;
+  const value = projectFilterOf(page.query)?.value;
   return typeof value === 'string' ? value : null;
 }
 

@@ -13,6 +13,10 @@ export type LinkRead = (table: string, id: string) => boolean;
 
 export const LinkReadContext = createContext<LinkRead | null>(null);
 
+/** Whether the viewer may read a field at all. A filter on a field they cannot read would give its values away. */
+export type FieldRead = (table: string, field: EffectiveField) => boolean;
+export const FieldReadContext = createContext<FieldRead | null>(null);
+
 function readConditionMet(when: string, record: AnyRecord, fields: EffectiveField[], viewerId: string): boolean | null {
   const named = (label: string) => fields.find((item) => item.label === label);
   const both = when.match(/^'(.+)' is the current person and '(.+)' is (true|false)$/);
@@ -65,6 +69,26 @@ export function roleForRecord(roles: RoleDraft[], viewerId: string, table: strin
 /** Whether the viewer may read this record. Permissions follow the record, not the page. */
 export function canReadRecord(roles: RoleDraft[], viewerId: string, table: string, record: AnyRecord, fields: EffectiveField[]): boolean {
   return roleAccessAllowsRead(roleForRecord(roles, viewerId, table, record), table, record, fields, viewerId);
+}
+
+/**
+ * False when a permission hides this field from the viewer. A page over several projects can hold records from any of
+ * them, so there one project permission that hides the field is enough.
+ */
+export function canReadField(roles: RoleDraft[], viewerId: string, projectId: string | null, table: string, field: EffectiveField): boolean {
+  const def = tables.find((item) => item.api_name === table);
+  const code = field.related?.field || field.api_name;
+  const companyRoleId = getCompanyAssignments().find((item) => item.personId === viewerId)?.roleId ?? 'co-default';
+  const governing =
+    def && tableHasProject(def)
+      ? getMemberships()
+          .filter((item) => item.personId === viewerId && (!projectId || item.projectId === projectId))
+          .map((item) => roles.find((role) => role.id === item.roleId))
+      : [getCompanyRoles().find((role) => role.id === companyRoleId)];
+  if (governing.some((role) => role?.tables[table]?.[code]?.kind === 'hidden')) return false;
+  const [ownerTable, ownerField] = field.reverseOf?.split('.') ?? [];
+  if (!ownerTable || !ownerField || ownerTable === 'links') return true;
+  return canReadField(roles, viewerId, projectId, ownerTable, { api_name: ownerField, label: ownerField, type: 'link', hidden: false });
 }
 
 /** False when the viewer cannot read the linked record, or its read condition is not met. */

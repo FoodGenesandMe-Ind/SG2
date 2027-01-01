@@ -1,9 +1,10 @@
 import {
   flattenFilters,
   normalizeFilterGroups,
+  PROJECT_SCOPE_GROUP,
+  projectFilterOf,
   projects,
   resolveTableConfig,
-  choiceLabel,
   tables,
   type EffectiveField,
   type Filter,
@@ -14,12 +15,13 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { ApiJson } from './ApiJson';
 import { listsLinkedNow, toApiQuery } from './apiQuery';
 import { LinkReadContext, type LinkRead } from './editRules';
-import { FilterGroupsEditor, OPS, pickedLabel, pickSource, type ThisRecord } from './filterEditor';
-import { isQueryToken, lacksValue } from './filterMatch';
+import { FilterGroupsEditor, filterValueText, type ThisRecord } from './filterEditor';
+import { filterFieldOf, opLabel, shapeOf } from './filterFields';
+import { isProjectBinding, isQueryToken, lacksValue } from './filterMatch';
 import { Icon } from './Icon';
 import { ThemedPortal } from './Popover';
 import { indexRequested, queryProblem, queryResultText, queryWarning, type IndexRequest, type QueryWarning } from './queryCheck';
-import { fieldsWithReverse, relatedField } from './relatedFields';
+import { fieldsWithReverse } from './relatedFields';
 import { useToast } from './Toast';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -31,16 +33,15 @@ const LOCK_MESSAGE =
 const LOCK_TITLE =
   'Project filter is locked: this page is saved inside a project. Save it into another project, or as a company-level or multi-project page, to change the project filter.';
 
-/** True when this filter is the single-project binding that places the page. */
-export function isProjectBindingFilter(filter: Filter): boolean {
-  if (filter.field !== 'project') return false;
-  if (filter.op === 'is' && typeof filter.value === 'string') return true;
-  return filter.op === 'in' && Array.isArray(filter.value) && filter.value.length === 1;
+/** The filter that ties a query to one project, when every record has to pass it. */
+function projectBindingOf(groups: FilterGroup[], groupMatch: FilterMatch): Filter | undefined {
+  const filter = projectFilterOf({ filterGroups: groups, groupMatch });
+  return filter && isProjectBinding(filter) ? filter : undefined;
 }
 
 /** True when the saved query already binds the page to exactly one project. */
-export function isProjectScopedPage(groups: FilterGroup[]): boolean {
-  return flattenFilters({ filterGroups: groups }).some(isProjectBindingFilter);
+export function isProjectScopedPage(groups: FilterGroup[], groupMatch: FilterMatch = 'all'): boolean {
+  return !!projectBindingOf(groups, groupMatch);
 }
 
 function tableLabel(code: string) {
@@ -49,35 +50,31 @@ function tableLabel(code: string) {
 
 function fieldOf(table: string, code: string, projectId: string | null): EffectiveField | undefined {
   const fields = fieldsWithReverse(table, projectId);
-  if (code.includes('.')) return relatedField(code, fields, projectId);
-  return fields.find((field) => field.api_name === code && !field.hidden);
+  return filterFieldOf(code, fields.filter((field) => !field.hidden), projectId);
 }
 
 function projectName(id: string) {
   return projects.find((item) => item.id === id)?.name ?? id;
 }
 
-function valueLabel(table: string, field: EffectiveField | undefined, value: Filter['value'], owner?: ThisRecord, linkRead?: LinkRead | null): string {
+function valueLabel(table: string, field: EffectiveField | undefined, value: Filter['value'], projectId: string | null, owner?: ThisRecord, linkRead?: LinkRead | null): string {
   if (isQueryToken(value)) {
     const record = owner ? `this ${owner.label}` : 'this record';
     return value.field ? `${record}'s ${owner?.fields.find((item) => item.api_name === value.field)?.label ?? value.field}` : record;
   }
   if (value == null || value === '') return 'empty';
-  if (Array.isArray(value)) return value.map((item) => valueLabel(table, field, item, owner, linkRead)).join(', ');
+  if (Array.isArray(value)) return value.map((item) => valueLabel(table, field, item, projectId, owner, linkRead)).join(', ');
   if (field?.api_name === 'project') return projectName(String(value));
-  const source = pickSource(field, table);
-  if (source) return pickedLabel(source, String(value), linkRead);
-  if (field?.type === 'status' || field?.type === 'list') return choiceLabel(field, String(value)) || String(value);
-  return String(value);
+  return field ? filterValueText(shapeOf(field, table, projectId), value, linkRead) : String(value);
 }
 
 function describeFilter(table: string, filter: Filter, projectId: string | null, owner?: ThisRecord, linkRead?: LinkRead | null): string {
   const field = fieldOf(table, filter.field, projectId);
   const label = field?.label ?? filter.field;
-  const op = OPS.find((item) => item.value === filter.op)?.label ?? filter.op;
-  if (filter.op === 'is_null') return `${label} ${op}`;
+  const op = opLabel(filter.op, field && shapeOf(field, table, projectId).kind);
+  if (filter.op === 'is_null' || filter.op === 'is_not_null') return `${label} ${op}`;
   if (filter.op === 'is_type') return `${label} ${op} ${tableLabel(String(filter.value ?? ''))}`;
-  return `${label} ${op} ${valueLabel(table, field, filter.value, owner, linkRead)}`;
+  return `${label} ${op} ${valueLabel(table, field, filter.value, projectId, owner, linkRead)}`;
 }
 
 function describeGroup(table: string, group: FilterGroup, projectId: string | null, owner?: ThisRecord, linkRead?: LinkRead | null): string {
@@ -89,19 +86,13 @@ function describeGroup(table: string, group: FilterGroup, projectId: string | nu
 
 /** Plain-language line for the current table and filter groups. */
 export function querySummary(table: string, groups: FilterGroup[], groupMatch: FilterMatch = 'all', owner?: ThisRecord, linkRead?: LinkRead | null): string {
-  const flat = flattenFilters({ filterGroups: groups });
-  const project = flat.find(isProjectBindingFilter);
-  const projectId =
-    project && typeof project.value === 'string'
-      ? project.value
-      : project && Array.isArray(project.value)
-        ? project.value[0]
-        : null;
+  const project = projectBindingOf(groups, groupMatch);
+  const projectId = projectIdFrom(groups, groupMatch);
   const base = projectId ? `${tableLabel(table)} in ${projectName(projectId)}` : tableLabel(table);
   const rest = groups
     .map((group) => ({
       ...group,
-      filters: group.filters.filter((filter) => !isProjectBindingFilter(filter) && !lacksValue(filter)),
+      filters: group.filters.filter((filter) => filter !== project && !lacksValue(filter)),
     }))
     .filter((group) => group.filters.length)
     .map((group) => describeGroup(table, group, projectId, owner, linkRead))
@@ -115,22 +106,17 @@ function filterFields(table: string, projectId: string | null): EffectiveField[]
   return resolveTableConfig(table, projectId) ? fieldsWithReverse(table, projectId) : [];
 }
 
-function projectIdFrom(groups: FilterGroup[]): string | null {
-  const binding = flattenFilters({ filterGroups: groups }).find(isProjectBindingFilter);
-  if (!binding) return null;
-  if (typeof binding.value === 'string') return binding.value;
-  if (Array.isArray(binding.value) && binding.value[0]) return binding.value[0];
-  return null;
+function projectIdFrom(groups: FilterGroup[], groupMatch: FilterMatch): string | null {
+  const value = projectBindingOf(groups, groupMatch)?.value;
+  return (Array.isArray(value) ? value[0] : typeof value === 'string' ? value : undefined) ?? null;
 }
-
-const SCOPE_GROUP_ID = 'fg-project-scope';
 
 function newGroupId() {
   return `fg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 /** On a project page, the project binding sits outside user groups; reassemble it for storage. */
-function splitProjectScope(groups: FilterGroup[], projectLocked: boolean): { scope: Filter | null; userGroups: FilterGroup[] } {
+function splitProjectScope(groups: FilterGroup[], groupMatch: FilterMatch, projectLocked: boolean): { scope: Filter | null; userGroups: FilterGroup[] } {
   const source = groups.length ? groups : normalizeFilterGroups({ filters: [] });
   if (!projectLocked) {
     return {
@@ -139,12 +125,12 @@ function splitProjectScope(groups: FilterGroup[], projectLocked: boolean): { sco
       userGroups: source.filter((group) => group.filters.length).map((group) => ({ ...group, filters: [...group.filters] })),
     };
   }
-  const scope = flattenFilters({ filterGroups: source }).find(isProjectBindingFilter) ?? null;
+  const scope = projectBindingOf(source, groupMatch) ?? null;
   // Drop groups that were only the project binding (empty after peeling it out).
   const userGroups = source
     .map((group) => ({
       ...group,
-      filters: group.filters.filter((filter) => !isProjectBindingFilter(filter)),
+      filters: group.filters.filter((filter) => filter !== scope),
     }))
     .filter((group) => group.filters.length > 0);
   return { scope, userGroups };
@@ -153,7 +139,7 @@ function splitProjectScope(groups: FilterGroup[], projectLocked: boolean): { sco
 function assembleGroups(scope: Filter | null, userGroups: FilterGroup[]): FilterGroup[] {
   const users = userGroups.length ? userGroups : [];
   if (!scope) return users.length ? users : [{ id: newGroupId(), match: 'all', filters: [] }];
-  return [{ id: SCOPE_GROUP_ID, match: 'all', filters: [scope] }, ...users];
+  return [{ id: PROJECT_SCOPE_GROUP, match: 'all', filters: [scope] }, ...users];
 }
 
 /** What the groups ask for, without the ids that only the editor uses. */
@@ -217,11 +203,11 @@ export function QueryBuilder({
   const [flash, setFlash] = useState(0);
   const stored = filterGroups.length ? filterGroups : normalizeFilterGroups({ filters: [] });
   const savedMatch = groupMatch === 'any' ? 'any' : 'all';
-  const { scope, userGroups: savedGroups } = splitProjectScope(stored, projectLocked);
+  const { scope, userGroups: savedGroups } = splitProjectScope(stored, savedMatch, projectLocked);
   const userGroups = draft?.userGroups ?? savedGroups;
   const match = draft?.groupMatch ?? savedMatch;
   const changed = !!draft && queryShape(match, userGroups) !== queryShape(savedMatch, savedGroups);
-  const projectId = projectIdFrom(assembleGroups(scope, userGroups));
+  const projectId = projectIdFrom(assembleGroups(scope, userGroups), match);
   const fields = filterFields(table, projectId).filter((field) => !(projectLocked && field.api_name === 'project'));
   const allGroups = assembleGroups(scope, userGroups);
   const apiQuery = toApiQuery({ table, groupMatch: match, groups: allGroups, fieldOf: (code) => fieldOf(table, code, projectId), thisRecord });
@@ -237,10 +223,10 @@ export function QueryBuilder({
   ].filter(Boolean);
 
   const fieldFor = (code: string) => fieldOf(table, code, projectId);
-  const problem = changed ? queryProblem(userGroups, fieldFor) : undefined;
+  const problem = changed ? queryProblem(userGroups, fieldFor, table, projectId) : undefined;
   const warning =
     changed && !problem
-      ? queryWarning({ table, groups: allGroups, groupMatch: match, fieldOf: fieldFor, describe: (filter) => describeFilter(table, filter, projectId, thisRecord, linkRead) })
+      ? queryWarning({ table, projectId, groups: allGroups, groupMatch: match, fieldOf: fieldFor, describe: (filter) => describeFilter(table, filter, projectId, thisRecord, linkRead) })
       : undefined;
 
   const index: IndexRequest | undefined = warning?.indexFields && { table, fields: warning.indexFields };
@@ -332,11 +318,7 @@ export function QueryBuilder({
               <option value="project">{projectField?.label ?? 'Project'}</option>
             </select>
             <select className={`${control} w-[9rem]`} style={height} value={scope.op} disabled aria-label="Project operator" title={LOCK_TITLE}>
-              {OPS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
+              <option value={scope.op}>{opLabel(scope.op)}</option>
             </select>
             <select className={`${control} w-[14rem]`} style={height} value={typeof scope.value === 'string' ? scope.value : ''} disabled aria-label="Project" title={LOCK_TITLE}>
               <option value={typeof scope.value === 'string' ? scope.value : ''}>current_project</option>

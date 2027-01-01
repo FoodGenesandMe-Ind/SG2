@@ -18,19 +18,43 @@ export interface ReverseWrite {
 }
 
 let liveRecords: (table: string) => AnyRecord[] = (table) => recordsOf(table);
-let fieldsOfTable: (table: string) => EffectiveField[] = (table) => resolveTableConfig(table, null)?.fields ?? [];
+let fieldsOfTable: (table: string, projectId: string | null) => EffectiveField[] = (table, projectId) => resolveTableConfig(table, projectId)?.fields ?? [];
 let sessionExtra: Record<string, EffectiveField[]> = {};
 
 /** Session records and fields, so reverse values follow edits made on this page. */
 export function setLinkContext(
   records: (table: string) => AnyRecord[],
-  fields: (table: string) => EffectiveField[],
+  fields: (table: string, projectId: string | null) => EffectiveField[],
   extra: Record<string, EffectiveField[]> = {},
 ) {
   liveRecords = records;
   fieldsOfTable = fields;
   sessionExtra = extra;
   reverseFieldCache.clear();
+  turn = new Map();
+}
+
+/** A table's fields with this session's changes: added ones in, renames and new values applied. */
+export function liveFieldsFor(table: string, projectId: string | null): EffectiveField[] {
+  return perTurn(`fields\0${table}\0${projectId ?? ''}`, () => fieldsOfTable(table, projectId));
+}
+
+let turn = new Map<string, unknown>();
+let turnPending = false;
+
+/** Worked out once for the code that is running now, then forgotten, so a filter over many records reads each thing once. */
+export function perTurn<T>(key: string, make: () => T): T {
+  if (turn.has(key)) return turn.get(key) as T;
+  const made = make();
+  turn.set(key, made);
+  if (!turnPending) {
+    turnPending = true;
+    queueMicrotask(() => {
+      turn = new Map();
+      turnPending = false;
+    });
+  }
+  return made;
 }
 
 /** A table's records with this session's changes: added ones in, deleted ones out, renames applied. */
@@ -186,25 +210,10 @@ function tableOf(record: AnyRecord) {
   return tables[0]?.api_name ?? '';
 }
 
-let reverseIdsCache = new Map<string, string[]>();
-let reverseIdsPending = false;
-
 /** Ids the reverse field lists for this record, read from the owning side. */
 export function reverseIdsOf(record: AnyRecord, field: EffectiveField): string[] {
   if (!field.reverseOf) return [];
-  const cacheKey = `${record.id}\0${field.api_name}\0${field.reverseOf}`;
-  const cached = reverseIdsCache.get(cacheKey);
-  if (cached) return cached;
-  const ids = readReverseIds(record, field);
-  reverseIdsCache.set(cacheKey, ids);
-  if (!reverseIdsPending) {
-    reverseIdsPending = true;
-    queueMicrotask(() => {
-      reverseIdsCache = new Map();
-      reverseIdsPending = false;
-    });
-  }
-  return ids;
+  return perTurn(`reverse\0${record.id}\0${field.api_name}\0${field.reverseOf}`, () => readReverseIds(record, field));
 }
 
 function readReverseIds(record: AnyRecord, field: EffectiveField): string[] {
@@ -229,7 +238,7 @@ function ownerOf(field: EffectiveField) {
   if (!field.reverseOf || reverseReadOnly(field)) return null;
   const [table, code] = field.reverseOf.split('.');
   if (!table || !code || table === 'links') return null;
-  const def = fieldsOfTable(table).find((item) => item.api_name === code) ?? resolveTableConfig(table, null)?.fields.find((item) => item.api_name === code);
+  const def = fieldsOfTable(table, null).find((item) => item.api_name === code) ?? resolveTableConfig(table, null)?.fields.find((item) => item.api_name === code);
   return { table, code, linkTo: def?.linkTo, single: def?.type === 'link' || def?.type === 'person' };
 }
 
