@@ -12,6 +12,7 @@ import { formatDate, parseDateText } from './dates';
 import { DatePicker } from './DatePicker';
 import { filterFieldOf, filterMenu, filterProblem, holdsNoValue, ID_FIELD, opLabel, operatorsFor, shapeOf, type FilterShape } from './filterFields';
 import { isQueryToken, lacksValue } from './filterMatch';
+import { GrowSelect } from './GrowSelect';
 import { HopSelect } from './hopPicker';
 import { Icon } from './Icon';
 import { parseNumberText } from './numberDisplay';
@@ -310,7 +311,7 @@ export function FilterGroupsEditor({
                 const problem = filter.field && operatorReady && !(fits && lacksValue(filter)) ? filterProblem(filter, field, table, projectId) : undefined;
                 return (
                   <div key={`${group.id}-${filterIndex}`} className="flex flex-wrap items-center gap-2">
-                    <span className="relative inline-flex w-[12rem]">
+                    <span className="inline-grid max-w-full min-w-[min(12rem,100%)]">
                     <HopSelect
                       fields={all}
                       menu={menu}
@@ -318,7 +319,7 @@ export function FilterGroupsEditor({
                       value={filter.field}
                       placeholder="Pick a field…"
                       ariaLabel={`Group ${groupIndex + 1} filter ${filterIndex + 1} field`}
-                      className={`${filterControl} w-[12rem]`}
+                      className={`${filterControl} w-full`}
                       disabled={locked}
                       title={`Field for group ${groupIndex + 1} filter ${filterIndex + 1}. Open a link to use one of its fields, or a query field to use one of its values.`}
                       onChange={(code) => {
@@ -332,10 +333,9 @@ export function FilterGroupsEditor({
                     />
                     </span>
                     {!!filter.field && shape && ops.length > 0 && (
-                      <span className="relative inline-flex w-[9rem]">
-                      <select
-                        className={`${filterControl} w-[9rem]`}
-                        style={height}
+                      <GrowSelect
+                        className={filterControl}
+                        minWidth="9rem"
                         value={operatorReady ? filter.op : ''}
                         disabled={locked}
                         aria-label={`Group ${groupIndex + 1} filter ${filterIndex + 1} operator`}
@@ -366,8 +366,7 @@ export function FilterGroupsEditor({
                             {opLabel(op, shape.kind)}
                           </option>
                         ))}
-                      </select>
-                      </span>
+                      </GrowSelect>
                     )}
                     {!!filter.field && shape && operatorReady && fits && filter.op !== 'is_null' && filter.op !== 'is_not_null' && (
                       <FilterValue
@@ -440,23 +439,21 @@ function FilterValue({
   const title = `Value for ${label}`;
   if (filter.op === 'is_type') {
     return (
-      <span className="relative inline-flex w-[12rem]">
-        <select
-          className={`${filterControl} w-[12rem]`}
-          style={height}
-          value={typeof filter.value === 'string' ? filter.value : ''}
-          disabled={locked}
-          aria-label={`${label} table`}
-          title={`Matches when ${field?.label ?? 'the link'} points at any record in this table.`}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          {tablesOf(shape).map((code) => (
-            <option key={code} value={code}>
-              {tableLabel(code)}
-            </option>
-          ))}
-        </select>
-      </span>
+      <GrowSelect
+        className={filterControl}
+        minWidth="12rem"
+        value={typeof filter.value === 'string' ? filter.value : ''}
+        disabled={locked}
+        aria-label={`${label} table`}
+        title={`Matches when ${field?.label ?? 'the link'} points at any record in this table.`}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {tablesOf(shape).map((code) => (
+          <option key={code} value={code}>
+            {tableLabel(code)}
+          </option>
+        ))}
+      </GrowSelect>
     );
   }
   const multi = filter.op === 'in' || filter.op === 'not_in';
@@ -472,10 +469,9 @@ function FilterValue({
     const tokenKey = pending ? '__unset' : token ? (token.field ? `field:${token.field}` : 'this') : '';
     return (
       <span className="flex min-w-0 flex-wrap items-center gap-1">
-        <span className="relative inline-flex w-[11rem]">
-        <select
-          className={`${filterControl} w-[11rem]`}
-          style={height}
+        <GrowSelect
+          className={filterControl}
+          minWidth="11rem"
           value={tokenKey}
           disabled={locked}
           aria-label={`${label} record`}
@@ -496,8 +492,7 @@ function FilterValue({
               This {thisRecord.label}&apos;s {item.label}
             </option>
           ))}
-        </select>
-        </span>
+        </GrowSelect>
         {tokenKey ? null : <ScalarValue shape={shape} filter={{ ...filter, value: isQueryToken(filter.value) ? '' : filter.value }} projectId={projectId} locked={locked} label={label} title={title} multi={multi} onChange={onChange} />}
       </span>
     );
@@ -721,30 +716,26 @@ function ScalarValue({
   if (shape.kind === 'date') return <DateValue value={filter.value} locked={locked} label={label} title={title} onChange={onChange} />;
   if (shape.kind === 'link' && !multi && shape.tables.length === 1 && shape.tables[0] === 'Project') {
     return (
-      <span className="relative inline-flex w-[14rem]">
-        <select className={`${filterControl} w-[14rem]`} style={height} value={oneValue} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(event.target.value)}>
-          {!oneValue && <option value="">Pick a project…</option>}
-          {liveProjects().map((item) => (
-            <option key={item.id} value={item.id}>
-              {String(item.name ?? item.id)}
-            </option>
-          ))}
-        </select>
-      </span>
+      <GrowSelect className={filterControl} minWidth="14rem" value={oneValue} disabled={locked} aria-label={`${label} value`} title={title} onChange={(event) => onChange(event.target.value)}>
+        {!oneValue && <option value="">Pick a project…</option>}
+        {liveProjects().map((item) => (
+          <option key={item.id} value={item.id}>
+            {String(item.name ?? item.id)}
+          </option>
+        ))}
+      </GrowSelect>
     );
   }
   if (shape.kind === 'choice' && !multi) {
     return (
-      <span className="relative inline-flex w-[12rem]">
-        <select className={`${filterControl} w-[12rem]`} style={height} value={oneValue} disabled={locked} aria-label={`${label} value`} title={pending ? 'Pick the value this counts.' : title} onChange={(event) => onChange(event.target.value)}>
-          {!oneValue && <option value="">Pick a value…</option>}
-          {fieldChoices(shape.by).map((item) => (
-            <option key={item.code} value={item.code}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-      </span>
+      <GrowSelect className={filterControl} minWidth="12rem" value={oneValue} disabled={locked} aria-label={`${label} value`} title={pending ? 'Pick the value this counts.' : title} onChange={(event) => onChange(event.target.value)}>
+        {!oneValue && <option value="">Pick a value…</option>}
+        {fieldChoices(shape.by).map((item) => (
+          <option key={item.code} value={item.code}>
+            {item.label}
+          </option>
+        ))}
+      </GrowSelect>
     );
   }
   if (shape.kind === 'choice' || (pickSource(shape) && filter.op !== 'contains')) {

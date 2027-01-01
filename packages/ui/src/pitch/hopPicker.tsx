@@ -7,8 +7,12 @@ import type { FilterMenu } from './filterFields';
 import { hopChildren, hopLink, relatedField } from './relatedFields';
 
 const rowHeight = { height: 'var(--sgp-row-compact)' };
-const menuMaxHeight = 288;
 const menuMargin = 8;
+
+/** Every level above a path: "sequence.project.name" is under "sequence" and "sequence.project", "asset_status~apr" under "asset_status". */
+function levelsAbove(code: string): string[] {
+  return [...code.matchAll(/[.~]/g)].map((mark) => code.slice(0, mark.index));
+}
 
 /**
  * A field menu that opens links as far as you click. The same disclosure as Display > Table, for a single choice:
@@ -58,7 +62,7 @@ export function HopSelect({
     if (!trigger || !list) return;
     const rect = trigger.getBoundingClientRect();
     const width = list.offsetWidth;
-    const height = Math.min(list.scrollHeight, menuMaxHeight);
+    const height = list.offsetHeight;
     let left = rect.left;
     if (left + width > window.innerWidth - menuMargin) left = Math.max(menuMargin, window.innerWidth - menuMargin - width);
     let top = rect.bottom + 4;
@@ -69,6 +73,18 @@ export function HopSelect({
   useLayoutEffect(() => {
     if (open) place();
   }, [open, opened]);
+
+  // Opens at the chosen field. When that field is no longer offered, at the closest level above it.
+  useLayoutEffect(() => {
+    const list = menu.current;
+    if (!open || !list || !value) return;
+    const rows = [...list.querySelectorAll<HTMLElement>('[data-hop-code]')];
+    const row = [value, ...levelsAbove(value).reverse()].map((code) => rows.find((item) => item.dataset.hopCode === code)).find(Boolean);
+    if (!row) return;
+    const at = row.getBoundingClientRect();
+    const frameAt = list.getBoundingClientRect();
+    list.scrollTop += at.top - frameAt.top - (list.clientHeight - at.height) / 2;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -114,7 +130,7 @@ export function HopSelect({
       const typeName = branch ? '' : fieldTypeLabel(field);
       return (
         <div key={field.api_name}>
-          <div className="flex w-max items-center gap-0.5 pr-2 whitespace-nowrap" style={{ paddingLeft: `${depth * 12}px` }}>
+          <div data-hop-code={field.api_name} className="flex w-max items-center gap-0.5 pr-2 whitespace-nowrap" style={{ paddingLeft: `${depth * 12}px` }}>
             {canOpen ? (
               <button
                 type="button"
@@ -153,15 +169,18 @@ export function HopSelect({
     <div ref={box} className="relative min-w-0">
       <button
         type="button"
-        className={`inline-flex min-w-0 items-center ${className ?? ''}`}
-        style={rowHeight}
+        className={`inline-flex min-w-0 items-center py-0.5 text-left ${className ?? ''}`}
+        style={{ minHeight: 'var(--sgp-row-compact)' }}
         disabled={disabled}
         aria-label={ariaLabel}
         aria-expanded={open}
         title={title ?? (open ? `${label}. Click to close the field list.` : `${label}. Click to choose a field, and open a link to use one of its fields.`)}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          if (!open && value) setOpened(levelsAbove(value));
+          setOpen(!open);
+        }}
       >
-        <span className="truncate">{label}</span>
+        <span className="min-w-0 wrap-anywhere">{label}</span>
       </button>
       {open &&
         createPortal(
