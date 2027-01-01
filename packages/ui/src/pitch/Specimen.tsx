@@ -76,7 +76,7 @@ import { findRecord, idsOfValue, isTemplateProject, recordById, recordName, reco
 import { GlobalSearch, type SearchHit } from './GlobalSearch';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
 import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
-import { canReadLinkedRecord, canReadRecord, canReadField, conditionBlock, EditBlockContext, FieldReadContext, LinkReadContext, type EditBlock } from './editRules';
+import { canConfigurePages, canEditRecord, canEditTable, canReadLinkedRecord, canReadRecord, canReadField, conditionBlock, EditBlockContext, FieldReadContext, LinkReadContext, type EditBlock } from './editRules';
 import { addLockReason, archiveLockReason, deleteLockReason, lockOf, setLockContext, writeLockReason } from './recordLocks';
 import { projectConfigWrites, writeLock, type RoleDraft } from './roles';
 import { CreateProjectDialog } from './CreateProjectDialog';
@@ -679,6 +679,17 @@ export function Specimen({
   const writeRecords = (writes: ReverseWrite[]) => {
     // Every page checks locks before it gets here and says why. This keeps a route that did not from writing.
     if (writeLockReason(writes)) return;
+    // The same for permissions: a link edited from the other side can reach a record in a project the viewer cannot edit.
+    for (const { table: code, id, patch } of writes) {
+      const record = liveRecordsOf(code).find((item) => item.id === id);
+      if (!record) continue;
+      const own = projectFields(code, typeof record.project === 'string' ? record.project : null);
+      const blocked = own.filter((field) => field.api_name in patch && !field.reverseOf).map((field) => conditionBlock(projectRoles, viewerId, null, code, record, field, own)).find(Boolean);
+      if (blocked) {
+        setOffPageNotice(blocked);
+        return;
+      }
+    }
     for (const write of writes) {
       noteRecordEdit(write.table, write.id);
       if (write.table === 'Project' && typeof write.patch.icon === 'string') setProjectIcon(write.id, write.patch.icon);
@@ -832,7 +843,7 @@ export function Specimen({
   /** Who may edit records, and each record's lock: shared by the table, cards, kanban, and thumbnails. */
   const recordEditProps = {
     lockOf,
-    onEditRecord: permissionsFor(viewerId).read_only ? undefined : patchRecord,
+    onEditRecord: canEditTable(projectRoles, viewerId, basePage.projectId ?? null, table, projectFields(table, projectId)) ? patchRecord : undefined,
     onToggleLock: permissionsFor(viewerId).manages_schema && table !== 'Event'
       ? (id: string) => {
           const currentLock = locks[id] ?? 'open';
@@ -885,7 +896,7 @@ export function Specimen({
 
   const ganttProps = { layout: draft.gantt, onLayout: (gantt: GanttLayout) => update(() => ({ gantt })) };
   const canFormat =
-    !!current && (current.shared ? permissionsFor(viewerId).creates_shared_pages : current.ownerId === viewerId);
+    !!current && (current.shared ? canConfigurePages(projectRoles, viewerId, basePage.projectId ?? null) : current.ownerId === viewerId);
   const canManageSchema = permissionsFor(viewerId).manages_schema;
   const lockedField: EffectiveField = { api_name: 'locked', label: 'Locked', type: 'checkbox', system: true, hidden: false };
   setReverseWriter(writeRecords);
@@ -1141,8 +1152,8 @@ export function Specimen({
     <PageMenu
       pageName={current.name}
       shared={current.shared}
-      ownerId={current.ownerId}
       viewerId={viewerId}
+      canSave={canFormat}
       changes={layoutChanges(completeLayout(savedLayout, current), draft, fieldLabel)}
       levelLabel={projectName}
       folders={folderChoices(spaceOfPage(current))}
@@ -1279,10 +1290,11 @@ export function Specimen({
     },
     fieldsFor: (code) =>
       code === table ? manageFields.filter((field) => !field.related) : code === 'Task' ? taskFields : connectionDef(code) ? projectFields(code, projectId) : undefined,
-    onEditRecord: recordEditProps.onEditRecord ? editDetailRecord : undefined,
+    onEditRecord: editDetailRecord,
+    canEdit: (code, record) => canEditRecord(projectRoles, viewerId, code, record, projectFields(code, typeof record.project === 'string' ? record.project : null)),
     lockOf: (_code, id) => lockOf(id),
     editBlock: (code, record, field) =>
-      conditionBlock(projectRoles, viewerId, projectId, code, record, field, code === table ? manageFields : projectFields(code, projectId)),
+      conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, code, record, field, code === table ? manageFields : projectFields(code, projectId)),
   };
   /** Query fields read linked records with this session's edits, and open them like any link. */
   const querySource: QuerySource = {
@@ -1365,7 +1377,9 @@ export function Specimen({
     },
     fieldsOf: tabFieldsOf,
     canRead: (code, record) => canReadRecord(projectRoles, viewerId, code, record, tabFieldsOf(code, typeof record.project === 'string' ? record.project : null)),
-    onEditRecord: permissionsFor(viewerId).read_only ? undefined : (code, id, patch) => writeRecords([{ table: code, id, patch }]),
+    canEdit: (code, project) => canEditTable(projectRoles, viewerId, project, code, tabFieldsOf(code, project)),
+    canConfigure: (project) => canConfigurePages(projectRoles, viewerId, project),
+    onEditRecord: (code, id, patch) => writeRecords([{ table: code, id, patch }]),
     lockOf,
     editBlockFor: (code) => (record, field) => {
       const project = typeof record.project === 'string' ? record.project : projectId;
@@ -1385,7 +1399,8 @@ export function Specimen({
     undoableSave,
   };
   /** A field the viewer may edit only under a condition reads only on records that do not meet it. */
-  const editBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, projectId, table, record, field, manageFields);
+  const editBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, table, record, field, manageFields);
+  const taskEditBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, 'Task', record, field, taskFields);
   const fieldRead = (code: string, field: EffectiveField) => canReadField(projectRoles, viewerId, projectId, code, field);
   const linkRead = (linkedTableCode: string, id: string) =>
     canReadLinkedRecord(projectRoles, viewerId, projectId, linkedTableCode, id, projectFields(linkedTableCode, projectId), recordSource.overrides);
@@ -1659,7 +1674,8 @@ export function Specimen({
               zoom={draft.zoom}
               taskList={ganttTasks}
               fields={taskFields}
-              onEditTask={permissionsFor(viewerId).read_only ? undefined : patchTask}
+              onEditTask={canEditTable(projectRoles, viewerId, basePage.projectId ?? null, 'Task', taskFields) ? patchTask : undefined}
+              editBlock={taskEditBlock}
               lockOf={lockOf}
               levels={draft.taskGrouping}
               {...ganttProps}
@@ -2102,7 +2118,7 @@ export function Specimen({
           linkCount={(code, linked) => linksTo(liveRecordsOf(table), code, linked)}
           taskLinkCount={(code, linked) => linksTo(liveRecordsOf('Task'), code, linked)}
           usage={(code, value) => valueCount(liveRecordsOf(table), code, value)}
-          onIndexQuery={requestIndex}
+          onIndexQuery={canConfigurePages(projectRoles, viewerId, basePage.projectId ?? null) ? requestIndex : undefined}
           onRunQuery={(query) => readableOf(matchedBy(query.filterGroups, query.groupMatch)).length}
           taskUsage={(code, value) => valueCount(liveRecordsOf('Task'), code, value)}
           fieldPlaces={(code) => {

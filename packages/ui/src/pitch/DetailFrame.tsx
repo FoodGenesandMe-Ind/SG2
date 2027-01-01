@@ -1,4 +1,4 @@
-import { permissionsFor, tables, type TablePage } from '@sgp/mock-data';
+import { tables, type TablePage } from '@sgp/mock-data';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { DetailTabs } from './detailParts';
 import { addTab, deleteTab, saveTab, draftLayoutOf, homeTabs, infoTab, newTabPage, startQuery, tabScope, tabsOf, useTabState, type DetailTab } from './detailTabStore';
@@ -87,7 +87,7 @@ export function DetailFrame({
     window.addEventListener('pointerup', up);
   };
 
-  const mayChange = home ? home === host.viewerId : permissionsFor(host.viewerId).creates_shared_pages;
+  const mayChange = home ? home === host.viewerId : host.canConfigure(scope.projectId ?? null);
   const blocked = scope.blocked ?? (mayChange ? undefined : 'Your permission does not include changing shared pages and tabs.');
   /** Who sees a change to these tabs. */
   const reach = home ? 'Only your Home page changes.' : scope.projectId ? `It applies to every ${noun} in this project.` : `It applies to every ${noun}, in every project.`;
@@ -101,8 +101,8 @@ export function DetailFrame({
     noun: 'Tab',
     pageName: item.label,
     shared: !home,
-    ownerId: home ?? host.viewerId,
     viewerId: host.viewerId,
+    canSave: mayChange,
     configureBlocked: blocked ?? (item.kind === 'info' ? `This tab lists the fields of the ${noun} that is open, so it has no query or views to configure.` : undefined),
     saveBlocked: blocked,
     onDelete: () => setDeleting(item),

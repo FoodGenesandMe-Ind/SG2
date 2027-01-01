@@ -25,7 +25,7 @@ import { PersonLink, personName } from './people';
 import { relatedField, withRelatedValues } from './relatedFields';
 import { findRecord, recordName, type AnyRecord } from './records';
 import { EditableCell, RecordCell, RecordNameLink, useInlineEdit } from './TableGrid';
-import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
+import { LinkReadContext, type EditBlock, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { useRecordNav } from './recordNav';
 import { ChoicePill } from './StatusPill';
 import { ProjectFieldsContext } from './projectFields';
@@ -225,6 +225,7 @@ export function TasksGantt({
   onAddFields,
   fields,
   onEditTask,
+  editBlock,
   lockOf,
 }: {
   direction: Direction;
@@ -242,6 +243,8 @@ export function TasksGantt({
   fields?: EffectiveField[];
   /** Saves one task's edited values. Absent for viewers who can only read tasks. */
   onEditTask?: (taskId: string, patch: Partial<AnyRecord>) => void;
+  /** Why the viewer cannot change a task's field. A page of another table passes its own, or its fields would be checked instead. */
+  editBlock?: EditBlock;
   /** Each task's lock, so a locked task says so instead of opening an editor. */
   lockOf?: (taskId: string) => LockState;
 }) {
@@ -257,7 +260,7 @@ export function TasksGantt({
   const shownCodes = layout?.shown ?? DEFAULT_GANTT_COLUMNS;
   const hopFields = shownCodes.map((code) => relatedField(code, taskFields, projectId)).filter((field): field is EffectiveField => !!field);
   const rowsSource = source.map((task) => withRelatedValues(task, hopFields));
-  const edit = useInlineEdit({ rootRef, shots: rowsSource as unknown as AnyRecord[], nameField: 'name', table: 'Task', lockOf, onEditRecord: onEditTask });
+  const edit = useInlineEdit({ rootRef, shots: rowsSource as unknown as AnyRecord[], nameField: 'name', table: 'Task', lockOf, onEditRecord: onEditTask, editBlock });
   const linkRead = useContext(LinkReadContext);
   const cannotRead = (id: string) => !!linkRead && !linkRead('Task', id);
   const columns: GanttColumn[] = shownCodes

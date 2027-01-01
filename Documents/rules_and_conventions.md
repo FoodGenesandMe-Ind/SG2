@@ -216,5 +216,9 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2026-12-31        | A query field with a result for each value is filtered by one value: Asset status > Approved, saved as `asset_status~apr`, the same code as a split column. A query field's own filters can't use query fields, so two can never wait for each other. | A breakdown has no single value to compare |
 | 2026-12-31        | A filter compares what people see: percentages and formatted numbers as shown (67% finds two of three), dates by day. A percentage is sent to the API as a share, so 100% is 1. | Nephi's example, "asset_status is 100%", matched nothing |
 | 2026-12-31        | Only the project a page is saved in is always required. A project filter someone adds to an "any" group is one of the choices, and does not move the page into that project. | It was silently required, so "any" did not mean any |
+| 2026-12-31        | A task has one person in `assigned_to`, never several. | Nephi |
+| 2026-12-31        | Where a project and a Company permission meet, the greater one wins. A view-only Company permission no longer stops edits that the project permission allows, on project pages and Company pages alike. The other direction (a greater Company permission over a smaller project one) waits for Nephi, because it can show records a project hides. | Nephi |
+| 2026-12-31        | Anyone whose permission lets them configure shared pages may request an index there. It follows the permission, not the Admin name. | Nephi |
+| 2026-12-31        | Date filters read "is before" and "is after". | Nephi |
 
 When a new naming decision is made, add it here.

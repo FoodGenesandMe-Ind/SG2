@@ -121,7 +121,6 @@ function SavePageDialog({
 export function PageMenu({
   pageName,
   shared,
-  ownerId,
   viewerId,
   changes,
   levelLabel,
@@ -136,6 +135,7 @@ export function PageMenu({
   personalPageNames = [],
   pageSpace = 'company',
   noun = 'Page',
+  canSave,
   configureBlocked,
   saveBlocked,
   onDelete,
@@ -143,8 +143,9 @@ export function PageMenu({
 }: {
   pageName: string;
   shared: boolean;
-  ownerId: string;
   viewerId: string;
+  /** Whether the viewer may save over this page or tab: their own, or a shared one their permission lets them configure. */
+  canSave: boolean;
   changes: string[];
   levelLabel: string;
   folders: FolderOption[];
@@ -177,7 +178,6 @@ export function PageMenu({
   const dirty = changes.length > 0;
   const perms = permissionsFor(viewerId);
   const viewer = people.find((p) => p.id === viewerId);
-  const canSave = shared ? perms.creates_shared_pages : ownerId === viewerId;
   const canSaveAs = perms.creates_shared_pages;
 
   useEffect(() => {

@@ -1,7 +1,7 @@
-import { tableHasProject, tables, type EffectiveField } from '@sgp/mock-data';
+import { permissionsFor, tableHasProject, tables, type EffectiveField } from '@sgp/mock-data';
 import { createContext } from 'react';
 import { findRecord, idsOfValue, nameKey, type AnyRecord } from './records';
-import { conditionOf, type RoleDraft } from './roles';
+import { conditionOf, projectConfigWrites, type RoleDraft } from './roles';
 import { getCompanyAssignments, getCompanyRoles, getMemberships } from './roleStore';
 
 /** Shown in place of a linked record the viewer cannot read. */
@@ -106,6 +106,41 @@ export function canReadLinkedRecord(
   return canReadRecord(roles, viewerId, table, found.record, fields);
 }
 
+/** Whether a role may ever edit one of these fields. Conditions on single records are checked field by field, by conditionBlock. */
+function roleEditsAny(role: RoleDraft | undefined, table: string, fields: EffectiveField[]): boolean {
+  return fields.some((field) => {
+    if (field.reverseOf) return false;
+    const access = role?.tables[table]?.[field.api_name];
+    return access?.kind === 'write' && access.edit;
+  });
+}
+
+/** Whether the viewer may edit anything on this record. The record decides, so the answer is the same on every page. */
+export function canEditRecord(roles: RoleDraft[], viewerId: string, table: string, record: AnyRecord, fields: EffectiveField[]): boolean {
+  return roleEditsAny(roleForRecord(roles, viewerId, table, record), table, fields);
+}
+
+/**
+ * Whether the viewer may edit some records of this table on a page. A Company page can hold records from every project
+ * they are on, so one project permission that allows it opens the page for editing, and each record then decides.
+ */
+export function canEditTable(roles: RoleDraft[], viewerId: string, projectId: string | null, table: string, fields: EffectiveField[]): boolean {
+  const def = tables.find((item) => item.api_name === table);
+  const byProject = !!def && tableHasProject(def);
+  const inProjects = byProject ? getMemberships().filter((item) => item.personId === viewerId && (!projectId || item.projectId === projectId)) : [];
+  if (inProjects.some((item) => roleEditsAny(roles.find((role) => role.id === item.roleId), table, fields))) return true;
+  // Records with no project follow the Company permission.
+  return (!byProject || !projectId) && canEditRecord(roles, viewerId, table, { id: '' } as AnyRecord, fields);
+}
+
+/**
+ * Whether the viewer may configure shared pages here, which is also who may ask for an index. Either permission is
+ * enough: Company, or "Configure pages" on the project.
+ */
+export function canConfigurePages(roles: RoleDraft[], viewerId: string, projectId: string | null): boolean {
+  return permissionsFor(viewerId).creates_shared_pages || (!!projectId && projectConfigWrites(viewerId, projectId, 'configure', getMemberships(), roles));
+}
+
 /** Why the viewer cannot change this field on this record, or null when they can. */
 export type EditBlock = (record: AnyRecord, field: EffectiveField) => string | null;
 
@@ -129,10 +164,11 @@ export function conditionBlock(
   // A reverse field writes to the records that link here (a person's Tasks set Assigned to), so that field's permission counts.
   const [ownerTable, ownerField] = field.reverseOf?.split('.') ?? [];
   const role = field.reverseOf ? roleForRecord(roles, viewerId, ownerTable!, { id: '', project: record.project ?? projectId } as AnyRecord) : roleForRecord(roles, viewerId, table, record);
-  const access = role?.tables[ownerTable ?? table]?.[ownerField ?? field.api_name];
-  if (role && access && !(access.kind === 'write' && access.edit)) return `${field.label}: Read only (your permission: ${role.name}).`;
-  const condition = role ? conditionOf(role, table, field.api_name) : undefined;
-  if (!role || !condition || condition.column !== 'edit') return null;
+  if (!role) return `${field.label}: Read only (you have no permission on this project).`;
+  const access = role.tables[ownerTable ?? table]?.[ownerField ?? field.api_name];
+  if (access && !(access.kind === 'write' && access.edit)) return `${field.label}: Read only (your permission: ${role.name}).`;
+  const condition = conditionOf(role, table, field.api_name);
+  if (!condition || condition.column !== 'edit') return null;
   const named = (label: string) => fields.find((item) => item.label === label);
   const person = condition.when.match(/^'(.+)' is the current person$/);
   const flag = condition.when.match(/^'(.+)' is (true|false)$/);

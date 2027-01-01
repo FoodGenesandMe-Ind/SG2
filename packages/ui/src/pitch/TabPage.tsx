@@ -237,7 +237,7 @@ export function TabPage({
 
   const labelOf = (code: string) => fields.find((field) => field.api_name === code)?.label ?? taskFields.find((field) => field.api_name === code)?.label ?? code;
   const enabled = draft.enabledViews ? kind.views.filter((item) => draft.enabledViews!.includes(item)) : kind.views;
-  const editRecord = host.onEditRecord ? (id: string, patch: Partial<AnyRecord>) => host.onEditRecord!(table, id, patch) : undefined;
+  const editRecord = host.canEdit(table, projectId) ? (id: string, patch: Partial<AnyRecord>) => host.onEditRecord(table, id, patch) : undefined;
   const openRecord = nav ? (id: string) => nav.openRecord(table, id) : undefined;
   const openConfigure = (section: 'fields' | 'formats' | 'data' | 'summary' = 'fields', field?: string) => {
     if (!menu.configureBlocked) setConfigure({ section, field });
@@ -504,7 +504,8 @@ export function TabPage({
                 zoom={draft.zoom}
                 taskList={ganttTasks}
                 fields={taskFields}
-                onEditTask={host.onEditRecord ? (id, patch) => host.onEditRecord!('Task', id, patch) : undefined}
+                onEditTask={host.canEdit('Task', projectId) ? (id, patch) => host.onEditRecord('Task', id, patch) : undefined}
+                editBlock={host.editBlockFor('Task')}
                 lockOf={host.lockOf}
                 levels={draft.taskGrouping}
                 layout={draft.gantt}
@@ -569,7 +570,7 @@ export function TabPage({
                 linkCount={(code, linked) => linksTo(host.recordsOf(table), code, linked)}
                 taskLinkCount={(code, linked) => linksTo(host.recordsOf('Task'), code, linked)}
                 usage={(code, value) => valueCount(host.recordsOf(table), code, value)}
-                onIndexQuery={requestIndex}
+                onIndexQuery={host.canConfigure(projectId) ? requestIndex : undefined}
                 onRunQuery={(query) => tabRows(tab, { ...draft, queryGroupMatch: query.groupMatch, queryFilterGroups: query.filterGroups }, record, projectId, host).length}
                 taskUsage={(code, value) => valueCount(host.recordsOf('Task'), code, value)}
                 noun={kind.noun}

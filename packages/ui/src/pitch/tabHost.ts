@@ -19,8 +19,11 @@ export interface TabHost {
   /** Every field of the table, hidden ones included, with this session's changes. */
   fieldsOf: (table: string, projectId: string | null) => EffectiveField[];
   canRead: (table: string, record: AnyRecord) => boolean;
-  /** Absent for people who can only read records. */
-  onEditRecord?: (table: string, id: string, patch: Partial<AnyRecord>) => void;
+  /** Whether the viewer may edit some records of this table, in this project or, without one, anywhere. */
+  canEdit: (table: string, projectId: string | null) => boolean;
+  /** Whether the viewer may configure shared pages and tabs here, and so ask for an index. */
+  canConfigure: (projectId: string | null) => boolean;
+  onEditRecord: (table: string, id: string, patch: Partial<AnyRecord>) => void;
   lockOf: (id: string) => LockState;
   editBlockFor: (table: string) => EditBlock;
   canManageStatuses: (projectId: string | null) => boolean;

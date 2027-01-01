@@ -50,8 +50,10 @@ interface Ctx {
 export interface RecordSource {
   overrides?: Partial<Record<string, AnyRecord[]>>;
   fieldsFor?: (table: string) => EffectiveField[] | undefined;
-  /** Saves a change made on a record's detail page. Absent for viewers who can only read records. */
+  /** Saves a change made on a record's detail page. Absent when records open to read only. */
   onEditRecord?: (table: string, id: string, patch: Partial<AnyRecord>) => void;
+  /** Whether the viewer may edit anything on this record. Without it, every record can be edited. */
+  canEdit?: (table: string, record: AnyRecord) => boolean;
   /** Each record's lock, so a locked record says so instead of opening an editor. */
   lockOf?: (table: string, id: string) => LockState;
   /** Why the viewer's permission stops a change to this field on this record, or null. */
@@ -419,6 +421,7 @@ export function RecordDetail({
   const rootRef = useRef<HTMLDivElement>(null);
   const kindForEdit = tableKind(table, record?.project ?? PROJECT_ID);
   const editBlock: EditBlock | null = source.editBlock ? (row, field) => source.editBlock!(table, row, field) : null;
+  const onEditRecord = record && (source.canEdit?.(table, record) ?? true) ? source.onEditRecord : undefined;
   const inline = useInlineEdit({
     editBlock,
     rootRef,
@@ -426,7 +429,7 @@ export function RecordDetail({
     nameField: kindForEdit?.nameField ?? nameKey(table),
     table,
     lockOf: source.lockOf ? (shotId) => source.lockOf!(table, shotId) : undefined,
-    onEditRecord: source.onEditRecord ? (shotId, patch) => source.onEditRecord!(table, shotId, patch) : undefined,
+    onEditRecord: onEditRecord ? (shotId, patch) => onEditRecord(table, shotId, patch) : undefined,
   });
   const edit: DetailEdit = inline;
   if (!record) {
@@ -445,7 +448,7 @@ export function RecordDetail({
   const name = recordName(table, record);
   const label = tableLabel(table);
   const lock = source.lockOf?.(table, record.id) ?? 'open';
-  const readOnly = !source.onEditRecord ? { icon: 'eye', text: VIEW_ONLY } : lock !== 'open' ? { icon: 'lock', text: lockedMessage(lock === 'system') } : undefined;
+  const readOnly = !onEditRecord ? { icon: 'eye', text: VIEW_ONLY } : lock !== 'open' ? { icon: 'lock', text: lockedMessage(lock === 'system') } : undefined;
   const siblings = recordsOf(table, source.overrides).filter((row) => row.project == null || row.project === record.project);
   const index = siblings.findIndex((row) => row.id === record.id);
   const status = fields.find((f) => f.type === 'status' && record[f.api_name]);
