@@ -134,11 +134,38 @@ export function canEditTable(roles: RoleDraft[], viewerId: string, projectId: st
 }
 
 /**
- * Whether the viewer may configure shared pages here, which is also who may ask for an index. Either permission is
- * enough: Company, or "Configure pages" on the project.
+ * Whether the viewer may configure shared pages here, which is also who may ask for an index. The two permissions never
+ * mix: "Configure pages" on the project decides in a project, and the Company permission decides on Company pages.
  */
 export function canConfigurePages(roles: RoleDraft[], viewerId: string, projectId: string | null): boolean {
-  return permissionsFor(viewerId).creates_shared_pages || (!!projectId && projectConfigWrites(viewerId, projectId, 'configure', getMemberships(), roles));
+  return projectId ? projectConfigWrites(viewerId, projectId, 'configure', getMemberships(), roles) : permissionsFor(viewerId).creates_shared_pages;
+}
+
+/** The name of the one permission that decides here: the project's in a project, the Company one on Company pages. */
+export function permissionNameFor(roles: RoleDraft[], viewerId: string, projectId: string | null): string {
+  return roleForRecord(roles, viewerId, projectId ? 'Shot' : 'Person', { id: '', ...(projectId ? { project: projectId } : {}) } as AnyRecord)?.name ?? 'none';
+}
+
+/** Shown where configuring a shared page or tab is greyed out. */
+export const CONFIGURE_BLOCKED = "You don't have permission to configure this page. You can still sort, group, and filter, and save your own copy.";
+
+/**
+ * Why the viewer cannot create or delete these records, or undefined when they can. Each record follows its own
+ * permission: its project's, or the Company one when it has no project. The name field decides, as every record has one.
+ */
+export function recordBlock(roles: RoleDraft[], viewerId: string, column: 'create' | 'delete', table: string, records: AnyRecord[]): string | undefined {
+  const doing = column === 'create' ? 'creating' : 'deleting';
+  const plural = tables.find((item) => item.api_name === table)?.label ?? table;
+  for (const record of records) {
+    const role = roleForRecord(roles, viewerId, table, record);
+    if (!role) return `You have no permission on this project, so you cannot change its ${plural}.`;
+    const access = role.tables[table]?.[nameKey(table)];
+    if (access?.kind !== 'write' || !access[column]) return `Your permission (${role.name}) does not include ${doing} ${plural}.`;
+    const condition = conditionOf(role, table, nameKey(table));
+    const known = (tables.find((item) => item.api_name === table)?.fields ?? []).map((field) => ({ ...field, hidden: false }));
+    if (condition?.column === column && readConditionMet(condition.when, record, known, viewerId) === false) return `${condition.summary} (your permission: ${role.name}).`;
+  }
+  return undefined;
 }
 
 /** Why the viewer cannot change this field on this record, or null when they can. */
@@ -166,6 +193,8 @@ export function conditionBlock(
   const role = field.reverseOf ? roleForRecord(roles, viewerId, ownerTable!, { id: '', project: record.project ?? projectId } as AnyRecord) : roleForRecord(roles, viewerId, table, record);
   if (!role) return `${field.label}: Read only (you have no permission on this project).`;
   const access = role.tables[ownerTable ?? table]?.[ownerField ?? field.api_name];
+  // No permission lists Locked as a field yet, so locking asks for Edit on something else on the record.
+  if (!access && field.api_name === 'locked' && !roleEditsAny(role, table, fields)) return `${field.label}: Read only (your permission: ${role.name}).`;
   if (access && !(access.kind === 'write' && access.edit)) return `${field.label}: Read only (your permission: ${role.name}).`;
   const condition = conditionOf(role, table, field.api_name);
   if (!condition || condition.column !== 'edit') return null;

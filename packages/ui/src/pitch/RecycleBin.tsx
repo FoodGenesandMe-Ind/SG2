@@ -4,11 +4,22 @@ import { restoreLockReason, writeLockReason } from './recordLocks';
 import { Icon } from './Icon';
 import { emptyRecycleBin, restoreRecycled, restoreRecycleBin, snapshotRecycleBin, useRecycled, type RecycleSnapshot } from './recycleStore';
 import { applyLinkWrites } from './reverseLinks';
+import { canReadRecord, recordBlock } from './editRules';
+import { useProjectRoles } from './roleStore';
 
 const height = { height: 'var(--sgp-row-compact)' };
 
-export function RecycleBinPage({ onAction }: { onAction?: (label: string, undo: () => void) => void }) {
-  const items = useRecycled();
+/** The deleted records the viewer may read: the bin follows the same permissions as the pages they came from. */
+export function useReadableRecycled(viewerId: string) {
+  const all = useRecycled();
+  const [roles] = useProjectRoles();
+  return { all, roles, items: all.filter((item) => canReadRecord(roles, viewerId, item.table, item.record, [])) };
+}
+
+export function RecycleBinPage({ viewerId, onAction }: { viewerId: string; onAction?: (label: string, undo: () => void) => void }) {
+  const { all, roles, items } = useReadableRecycled(viewerId);
+  const mayDelete = (item: (typeof all)[number]) => recordBlock(roles, viewerId, 'delete', item.table, [item.record]);
+  const emptyBlocked = all.some(mayDelete) ? 'Recycle bin holds records your permission does not let you delete, so you cannot empty it.' : undefined;
   const [confirmEmpty, setConfirmEmpty] = useState(false);
 
   const act = (label: string, run: () => void) => {
@@ -25,8 +36,8 @@ export function RecycleBinPage({ onAction }: { onAction?: (label: string, undo: 
           type="button"
           className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover disabled:cursor-default disabled:opacity-50"
           style={height}
-          title={items.length ? 'Empty Recycle bin. Deleted records leave for good.' : 'Recycle bin is empty. There is nothing to empty.'}
-          disabled={!items.length}
+          title={emptyBlocked && items.length ? emptyBlocked : items.length ? 'Empty Recycle bin. Deleted records leave for good.' : 'Recycle bin is empty. There is nothing to empty.'}
+          disabled={!items.length || !!emptyBlocked}
           onClick={() => setConfirmEmpty(true)}
         >
           Empty Recycle bin
@@ -48,7 +59,7 @@ export function RecycleBinPage({ onAction }: { onAction?: (label: string, undo: 
             <tbody>
               {items.map((item) => {
                 const relink = relinkPlan(item);
-                const blocked = relink ? ('reason' in relink ? relink.reason : writeLockReason(relink.writes)) : restoreLockReason(item);
+                const blocked = mayDelete(item) ? `Restoring needs the same permission as deleting. ${mayDelete(item)}` : relink ? ('reason' in relink ? relink.reason : writeLockReason(relink.writes)) : restoreLockReason(item);
                 return (
                 <tr key={`${item.table}:${item.id}`} className="border-b border-line">
                   <td className="px-3 py-2">{item.name}</td>

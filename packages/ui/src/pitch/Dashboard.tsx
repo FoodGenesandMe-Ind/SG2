@@ -6,7 +6,7 @@ import { pageFolderPath } from './navStore';
 import { AddButton } from './PageControls';
 import { personName } from './people';
 import { openTodos } from './TasksPage';
-import { readsInSpace } from './records';
+import { readsInSpace, type AnyRecord } from './records';
 
 const LAMPLIGHTER_ID = 'prj01';
 
@@ -25,6 +25,8 @@ const weekLabel = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 interface DashboardData {
+  /** Records the viewer cannot read, left out of every widget. */
+  restricted: number;
   shots: Shot[];
   topTasks: Task[];
   allTasks: Task[];
@@ -37,14 +39,23 @@ interface DashboardData {
   weeks: string[];
 }
 
+/** Whether the viewer may read a record. Widgets count only those, as the pages do. */
+type CanRead = (table: string, record: AnyRecord) => boolean;
+
 /** Records for one project, or every project when projectId is null. */
-function dashboardData(projectId: string | null): DashboardData {
-  const inScope = (record: { project: string }) => (projectId ? record.project === projectId : readsInSpace(record, null));
-  const scopedShots = shots.filter(inScope);
-  const allTasks = tasks.filter(inScope);
+function dashboardData(projectId: string | null, canRead: CanRead): DashboardData {
+  let restricted = 0;
+  const inScope = (table: string) => (record: { id: string; project: string }) => {
+    if (!(projectId ? record.project === projectId : readsInSpace(record, null))) return false;
+    if (canRead(table, record)) return true;
+    restricted += 1;
+    return false;
+  };
+  const scopedShots = shots.filter(inScope('Shot'));
+  const allTasks = tasks.filter(inScope('Task'));
   const topTasks = allTasks.filter((task) => !task.parent_task);
-  const scopedVersions = versions.filter(inScope);
-  const scopedSequences = sequences.filter(inScope);
+  const scopedVersions = versions.filter(inScope('Version'));
+  const scopedSequences = sequences.filter(inScope('Sequence'));
   const taskFields = resolveTableConfig('Task', projectId)?.fields ?? [];
   const stageField = taskFields.find((field) => field.api_name === 'stage');
   const taskStatusField = taskFields.find((field) => field.api_name === 'status') ?? { type: 'status' as const };
@@ -53,6 +64,7 @@ function dashboardData(projectId: string | null): DashboardData {
   const shotStages = stages.filter((stage) => topTasks.some((task) => task.link_table === 'Shot' && task.stage === stage.code));
   const weeks = [...new Set(scopedVersions.map((version) => weekOf(version.submitted_at)))].sort();
   return {
+    restricted,
     shots: scopedShots,
     topTasks,
     allTasks,
@@ -255,13 +267,15 @@ function ChartDashboard({
   title,
   crumbs,
   projectId,
+  canRead,
 }: {
   title: string;
   crumbs: string[];
   projectId: string | null;
+  canRead: CanRead;
 }) {
   const height = { height: 'var(--sgp-row-compact)' };
-  const data = dashboardData(projectId);
+  const data = dashboardData(projectId, canRead);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-col gap-2 border-b border-line bg-surface px-4 py-3">
@@ -275,7 +289,10 @@ function ChartDashboard({
         </div>
         <div className="flex items-center gap-2">
           <h1 className="mr-2 text-xl font-semibold">{title}</h1>
-          <span className="text-sm text-fg-subtle">3 rows by 3 columns, 9 widgets</span>
+          <span className="text-sm text-fg-subtle">
+            3 rows by 3 columns, 9 widgets
+            {data.restricted > 0 && `. Excludes ${data.restricted} restricted ${data.restricted === 1 ? 'record' : 'records'}.`}
+          </span>
           <span
             className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-sm text-fg-muted"
             style={height}
@@ -315,13 +332,13 @@ function dashboardCrumbs(page: DashboardPageDef): string[] {
   return [projectLabel, ...pageFolderPath(page), page.name];
 }
 
-export function DashboardPage({ page }: { page?: DashboardPageDef }) {
+export function DashboardPage({ page, canRead = () => true }: { page?: DashboardPageDef; canRead?: CanRead }) {
   const height = { height: 'var(--sgp-row-compact)' };
   if (page?.id === 'pg-studio-dashboard') {
-    return <ChartDashboard title="Studio dashboard" crumbs={dashboardCrumbs(page)} projectId={null} />;
+    return <ChartDashboard title="Studio dashboard" crumbs={dashboardCrumbs(page)} projectId={null} canRead={canRead} />;
   }
   if (!page || page.id === 'pg-lmp-producer-dashboard') {
-    return <ChartDashboard title="Producer dashboard" crumbs={page ? dashboardCrumbs(page) : ['The Last Lamplighter', 'Budget', 'Producer dashboard']} projectId={LAMPLIGHTER_ID} />;
+    return <ChartDashboard title="Producer dashboard" crumbs={page ? dashboardCrumbs(page) : ['The Last Lamplighter', 'Budget', 'Producer dashboard']} projectId={LAMPLIGHTER_ID} canRead={canRead} />;
   }
   const crumbs = dashboardCrumbs(page);
   return (

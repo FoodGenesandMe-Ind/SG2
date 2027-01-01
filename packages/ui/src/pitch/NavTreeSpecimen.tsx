@@ -1,4 +1,4 @@
-import { buildNavTree, company as studio, pages as savedPages, resolvePageScope, resolveTableConfig, tablePlacements, sameScope, type EffectiveTable, type NavLevel, type Page, type PageScope } from '@sgp/mock-data';
+import { buildNavTree, company as studio, pages as savedPages, permissionsFor, resolvePageScope, resolveTableConfig, tablePlacements, sameScope, type EffectiveTable, type NavLevel, type Page, type PageScope } from '@sgp/mock-data';
 import {
   createContext,
   useContext,
@@ -19,6 +19,7 @@ import { useProjectIcons } from './projectIconStore';
 import { useTableIcons } from './tableIconStore';
 import { recordById, tableIcon } from './records';
 import { recycledProjectIds, useRecycled } from './recycleStore';
+import { useReadableRecycled } from './RecycleBin';
 import { ADMIN_FOLDER_ID, COMPANY_PAGES_FOLDER_ID, isPageDeleted, liveFolderId, liveFolders, pageFolder, pageWasMoved, useNavState } from './navStore';
 import type { NavTarget } from './pageActions';
 
@@ -289,7 +290,7 @@ function pagesNotShownAsTables(
 }
 
 function TableRows({ tables, depth, projectId, folderId }: { tables: EffectiveTable[]; depth: number; projectId: string | null; folderId: string | null }) {
-  const { activePageId, onOpenPage, navVisible, pages, projectIds } = useContext(NavCtx);
+  const { activePageId, onOpenPage, navVisible, pages, projectIds, viewerId } = useContext(NavCtx);
   useTableIcons();
   const menu = useNavMenu();
   const fixed = folderId === ADMIN_FOLDER_ID ? ADMIN_FIXED : undefined;
@@ -300,6 +301,8 @@ function TableRows({ tables, depth, projectId, folderId }: { tables: EffectiveTa
       return !navId || navVisible(navId);
     })
     .map((table) => {
+      // Whoever can open Permissions can give themselves any permission, so it takes the Company permission to manage them.
+      if (table.api_name === 'Permission' && !permissionsFor(viewerId).manages_schema) return null;
       if (table.api_name === 'Permission') {
         return (
           <Row
@@ -395,8 +398,8 @@ function SettingsRow({ depth }: { depth: number }) {
 }
 
 function RecycleBinRow({ depth }: { depth: number }) {
-  const { activePageId, onOpenPage } = useContext(NavCtx);
-  const recycled = useRecycled();
+  const { activePageId, onOpenPage, viewerId } = useContext(NavCtx);
+  const { items: recycled } = useReadableRecycled(viewerId);
   const menu = useNavMenu();
   return (
     <Row

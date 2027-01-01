@@ -1,4 +1,4 @@
-import { people, permissionsFor } from '@sgp/mock-data';
+import { people } from '@sgp/mock-data';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { blankName, nameTaken } from './nameRules';
@@ -136,6 +136,8 @@ export function PageMenu({
   pageSpace = 'company',
   noun = 'Page',
   canSave,
+  canShare,
+  permissionName,
   configureBlocked,
   saveBlocked,
   onDelete,
@@ -146,6 +148,10 @@ export function PageMenu({
   viewerId: string;
   /** Whether the viewer may save over this page or tab: their own, or a shared one their permission lets them configure. */
   canSave: boolean;
+  /** Whether the viewer may add a shared page here. */
+  canShare: boolean;
+  /** The permission these options follow, named at the foot of the menu. */
+  permissionName: string;
   changes: string[];
   levelLabel: string;
   folders: FolderOption[];
@@ -176,9 +182,7 @@ export function PageMenu({
   const [notice, setNotice] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const dirty = changes.length > 0;
-  const perms = permissionsFor(viewerId);
   const viewer = people.find((p) => p.id === viewerId);
-  const canSaveAs = perms.creates_shared_pages;
 
   useEffect(() => {
     if (!open) return;
@@ -307,7 +311,7 @@ export function PageMenu({
               </span>
             </button>
           )}
-          {canSaveAs && (
+          {canShare && (
             <button
               role="menuitem"
               className={item}
@@ -359,7 +363,7 @@ export function PageMenu({
             </>
           )}
           <p className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-xs text-fg-subtle">
-            Options follow your permissions ({perms.setNames.join(', ') || 'none'}). Viewing as {viewer?.name ?? viewerId}.
+            Options follow your permissions ({permissionName}). Viewing as {viewer?.name ?? viewerId}.
           </p>
         </div>
       )}

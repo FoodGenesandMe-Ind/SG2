@@ -217,7 +217,8 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2026-12-31        | A filter compares what people see: percentages and formatted numbers as shown (67% finds two of three), dates by day. A percentage is sent to the API as a share, so 100% is 1. | Nephi's example, "asset_status is 100%", matched nothing |
 | 2026-12-31        | Only the project a page is saved in is always required. A project filter someone adds to an "any" group is one of the choices, and does not move the page into that project. | It was silently required, so "any" did not mean any |
 | 2026-12-31        | A task has one person in `assigned_to`, never several. | Nephi |
-| 2026-12-31        | Where a project and a Company permission meet, the greater one wins. A view-only Company permission no longer stops edits that the project permission allows, on project pages and Company pages alike. The other direction (a greater Company permission over a smaller project one) waits for Nephi, because it can show records a project hides. | Nephi |
+| 2026-12-31        | Project and Company permissions never compete. A record with a project follows that project's permission everywhere, including Company pages. A record with no project follows the Company permission. This holds for Company admins too: with no permission on a project, they see none of its records until they are added to it. | Nephi |
+| 2026-12-31        | Creating, pasting, and deleting records follow Create and Delete on the record's own permission, and are greyed out with the reason. Restoring from Recycle bin needs Delete. | Nephi |
 | 2026-12-31        | Anyone whose permission lets them configure shared pages may request an index there. It follows the permission, not the Admin name. | Nephi |
 | 2026-12-31        | Date filters read "is before" and "is after". | Nephi |
 

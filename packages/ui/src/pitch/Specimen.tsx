@@ -76,7 +76,7 @@ import { findRecord, idsOfValue, isTemplateProject, recordById, recordName, reco
 import { GlobalSearch, type SearchHit } from './GlobalSearch';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
 import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
-import { canConfigurePages, canEditRecord, canEditTable, canReadLinkedRecord, canReadRecord, canReadField, conditionBlock, EditBlockContext, FieldReadContext, LinkReadContext, type EditBlock } from './editRules';
+import { canConfigurePages, canEditRecord, canEditTable, CONFIGURE_BLOCKED, canReadLinkedRecord, canReadRecord, canReadField, conditionBlock, permissionNameFor, recordBlock, EditBlockContext, FieldReadContext, LinkReadContext, type EditBlock } from './editRules';
 import { addLockReason, archiveLockReason, deleteLockReason, lockOf, setLockContext, writeLockReason } from './recordLocks';
 import { projectConfigWrites, writeLock, type RoleDraft } from './roles';
 import { CreateProjectDialog } from './CreateProjectDialog';
@@ -819,8 +819,10 @@ export function Specimen({
   const stepCardColumns = (delta: number) => update((l) => ({ cardColumns: clampColumns(l.cardColumns + delta) }));
   const setZoom = (zoom: number) => update(() => ({ zoom }));
   /** Why nobody can create or delete records of this table: the platform or a link writes them. */
+  /** A new record on this page belongs to its project, so that project's permission decides. */
+  const newHere = { id: '', ...(basePage.projectId ? { project: basePage.projectId } : {}) } as AnyRecord;
   const createLock = writeLock(table, 'create');
-  const deleteLock = (records: AnyRecord[]) => writeLock(table, 'delete') ?? deleteLockReason(table, records);
+  const deleteLock = (records: AnyRecord[]) => writeLock(table, 'delete') ?? recordBlock(projectRoles, viewerId, 'delete', table, records) ?? deleteLockReason(table, records);
   const onRecordCommand = (command: 'copy' | 'export' | 'delete', shots: AnyRecord[]) => {
     if (command === 'copy') copyShots(model, shots, statusDisplay);
     else if (command === 'export') exportShotsCsv(shotClip(model, shots, statusDisplay));
@@ -1102,7 +1104,7 @@ export function Specimen({
   const currentSpace = current ? pageSpaceOf(current) : 'company';
   const spaceName = (scope: PageScope) => (scope.level === 'project' ? String(recordById('Project', scope.projectId)?.name ?? scope.projectId) : company.name);
   const folderChoices = (scope: PageScope) => [{ id: '', label: `${spaceName(scope)} (top level)` }, ...foldersOfSpace(scope).map((place) => ({ id: place.id, label: place.path }))];
-  const mayShare = permissionsFor(viewerId).creates_shared_pages;
+  const mayShare = canConfigurePages(projectRoles, viewerId, basePage.projectId ?? null);
   const placesFor: TabHost['placesFor'] = (project) => {
     const scope: PageScope = project ? { level: 'project', projectId: project } : { level: 'company' };
     return {
@@ -1154,6 +1156,8 @@ export function Specimen({
       shared={current.shared}
       viewerId={viewerId}
       canSave={canFormat}
+      canShare={mayShare}
+      permissionName={permissionNameFor(projectRoles, viewerId, basePage.projectId ?? null)}
       changes={layoutChanges(completeLayout(savedLayout, current), draft, fieldLabel)}
       levelLabel={projectName}
       folders={folderChoices(spaceOfPage(current))}
@@ -1181,6 +1185,7 @@ export function Specimen({
         undoablePageChange(`undo: save to My Pages ${name}`, () => saveCopy(name, { shared: false, folderId: undefined }))
       }
       onConfigure={() => openFields('view')}
+      configureBlocked={canFormat ? undefined : CONFIGURE_BLOCKED}
     />
   );
 
@@ -1213,7 +1218,7 @@ export function Specimen({
     createLock ??
     (recordsBelongToProject && !basePage.projectId
       ? `Each ${kind.noun} belongs to a project. Add ${kind.noun}s from that project's ${kind.label} page.`
-      : undefined);
+      : recordBlock(projectRoles, viewerId, 'create', table, [newHere]));
   /** Every record of the table, for a unique field's check. */
   const tableRecords = () => [
     ...recordsOf(table)
@@ -1261,7 +1266,10 @@ export function Specimen({
     },
   };
   /** Pasted copies keep their links, so a copy that links to a locked record cannot be added. */
-  const pasteLock = () => createLock ?? (copiedRecords ? addLockReason(table, copiedRecords.records) : undefined);
+  const pasteLock = () =>
+    createLock ??
+    recordBlock(projectRoles, viewerId, 'create', table, basePage.projectId || !copiedRecords ? [newHere] : copiedRecords.records) ??
+    (copiedRecords ? addLockReason(table, copiedRecords.records) : undefined);
   const showAdded = (records: AnyRecord[]) => {
     if (!records.length) return;
     const locked = addLockReason(table, records);
@@ -1379,6 +1387,7 @@ export function Specimen({
     canRead: (code, record) => canReadRecord(projectRoles, viewerId, code, record, tabFieldsOf(code, typeof record.project === 'string' ? record.project : null)),
     canEdit: (code, project) => canEditTable(projectRoles, viewerId, project, code, tabFieldsOf(code, project)),
     canConfigure: (project) => canConfigurePages(projectRoles, viewerId, project),
+    permissionName: (project) => permissionNameFor(projectRoles, viewerId, project),
     onEditRecord: (code, id, patch) => writeRecords([{ table: code, id, patch }]),
     lockOf,
     editBlockFor: (code) => (record, field) => {
@@ -1581,7 +1590,7 @@ export function Specimen({
             onEditRecord={recordEditProps.onEditRecord}
             recordActions={recordActions}
             onColumnContextMenu={(event, field) => setMenu({ x: event.clientX, y: event.clientY, field: field.api_name, label: field.label })}
-            onAddFields={() => openFields('view')}
+            onAddFields={canFormat ? () => openFields('view') : undefined}
           />
         )}
         {draft.view === 'card' && (
@@ -1603,7 +1612,7 @@ export function Specimen({
             wrap={draft.wrap}
             onToggleWrap={toggleWrapIn}
             linkDisplay={draft.viewDisplay?.card?.linkDisplay}
-            onAddFields={() => openFields('view')}
+            onAddFields={canFormat ? () => openFields('view') : undefined}
             {...recordEditProps}
             onCommand={onRecordCommand}
             deleteDisabledReason={deleteLock}
@@ -1625,7 +1634,7 @@ export function Specimen({
             wrap={draft.wrap}
             onToggleWrap={toggleWrapIn}
             linkDisplay={draft.viewDisplay?.thumb?.linkDisplay}
-            onAddFields={() => openFields('view')}
+            onAddFields={canFormat ? () => openFields('view') : undefined}
             {...recordEditProps}
             onCommand={onRecordCommand}
             deleteDisabledReason={deleteLock}
@@ -1653,7 +1662,7 @@ export function Specimen({
             wrap={draft.wrap}
             onToggleWrap={toggleWrapIn}
             linkDisplay={draft.viewDisplay?.kanban?.linkDisplay}
-            onAddFields={() => openFields('view')}
+            onAddFields={canFormat ? () => openFields('view') : undefined}
             {...recordEditProps}
             onCommand={onRecordCommand}
             deleteDisabledReason={deleteLock}
@@ -1680,7 +1689,7 @@ export function Specimen({
               levels={draft.taskGrouping}
               {...ganttProps}
               onColumnContextMenu={(event, column) => setMenu({ x: event.clientX, y: event.clientY, field: column.api_name, label: column.label })}
-              onAddFields={() => openFields('view')}
+              onAddFields={canFormat ? () => openFields('view') : undefined}
             />
           </>
         )}
@@ -1796,14 +1805,16 @@ export function Specimen({
                 : pageId === HOME_PAGE_ID
                   ? homeContent
                   : pageId === PERMISSIONS_PAGE_ID
-                    ? <RoleEditor fill pageCrumbs={pageTrailCrumbs()} onAction={(label, undo) => offerUndo(label, undo)} />
+                    ? !canManageSchema ? (
+                      <p className="p-8 text-center text-sm text-fg-subtle">Your Company permission does not include managing permissions.</p>
+                    ) : <RoleEditor fill pageCrumbs={pageTrailCrumbs()} onAction={(label, undo) => offerUndo(label, undo)} />
                     : pageId === RECYCLE_BIN_PAGE_ID
                       ? (
                         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                           <div className="shrink-0 border-b border-line bg-surface px-4 py-2.5">
                             <Breadcrumbs crumbs={pageTrailCrumbs()} />
                           </div>
-                          <RecycleBinPage onAction={(label, undo) => offerUndo(label, undo)} />
+                          <RecycleBinPage viewerId={viewerId} onAction={(label, undo) => offerUndo(label, undo)} />
                         </div>
                       )
                     : pageId === SETTINGS_PAGE_ID
@@ -1843,7 +1854,7 @@ export function Specimen({
                       ? pageContent()
                       : page === 'wiki'
                         ? <WikiPage page={wikiPage(pageId)!} />
-                        : <DashboardPage page={dashboardPage(pageId)} />}
+                        : <DashboardPage page={dashboardPage(pageId)} canRead={(code, record) => canReadRecord(projectRoles, viewerId, code, record, [])} />}
             </div>
           </RecordNavContext.Provider>
           {page === 'table' && pageId !== HOME_PAGE_ID && !detail && (
@@ -1896,7 +1907,7 @@ export function Specimen({
                   : undefined
             }
             ungroupBlocked="This view is not grouped."
-            onSummary={shotView ? () => openFields('view', menu.field, 'summary') : undefined}
+            onSummary={shotView && canFormat ? () => openFields('view', menu.field, 'summary') : undefined}
             {...(() => {
               if (draft.view !== 'gantt' && menu.field === kind.nameField) {
                 return { hideBlocked: `${menu.label} names each row, so it always shows. Hide other columns instead.` };
@@ -1917,8 +1928,8 @@ export function Specimen({
             conditionalFormatBlocked={
               canFormat ? undefined : 'Your permissions don\'t allow formats on this shared page. Save into My Pages to format your own copy.'
             }
-            onManageFields={() => openFields('view', splitParent(menu.field), 'data')}
-            onManageDisplay={() => openFields('view', splitParent(menu.field), 'fields')}
+            onManageFields={canFormat ? () => openFields('view', splitParent(menu.field), 'data') : undefined}
+            onManageDisplay={canFormat ? () => openFields('view', splitParent(menu.field), 'fields') : undefined}
             manageDisplayTitle={`Open Page > Configure > Display on the ${VIEW_LABEL[draft.view]} tab, with ${menu.label} selected`}
             manageFieldsTitle={
               splitParent(menu.field) === menu.field
@@ -2331,7 +2342,7 @@ export function Specimen({
       {navMenu && (
         <NavContextMenu
           {...navMenu}
-          canShare={mayShare}
+          canShare={canConfigurePages(projectRoles, viewerId, navMenu.target.scope.level === 'project' ? navMenu.target.scope.projectId : null)}
           onClose={() => setNavMenu(null)}
           onCreatePage={() => setNavAsk({ kind: 'createPage', target: navMenu.target })}
           onCreateFolder={() => setNavAsk({ kind: 'createFolder', target: navMenu.target })}

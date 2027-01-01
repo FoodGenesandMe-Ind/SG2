@@ -29,7 +29,7 @@ import { HeaderButton } from './detailParts';
 import type { TabMenuProps } from './TabPage';
 import { EditableCell, lockedMessage, MultiLinkCell, useInlineEdit, VIEW_ONLY } from './TableGrid';
 import { fieldEditable } from './cellEdit';
-import { EditBlockContext, type EditBlock } from './editRules';
+import { EditBlockContext, LinkReadContext, type EditBlock } from './editRules';
 import { linkedNameList, linkIdsOf, projectPermissionLinks, viewsFor } from './tablePage';
 import { reverseFieldsFor } from './reverseLinks';
 import { ChoicePill, isChoiceField } from './StatusPill';
@@ -419,6 +419,7 @@ export function RecordDetail({
     onTab?.(next);
   };
   const rootRef = useRef<HTMLDivElement>(null);
+  const linkRead = useContext(LinkReadContext);
   const kindForEdit = tableKind(table, record?.project ?? PROJECT_ID);
   const editBlock: EditBlock | null = source.editBlock ? (row, field) => source.editBlock!(table, row, field) : null;
   const onEditRecord = record && (source.canEdit?.(table, record) ?? true) ? source.onEditRecord : undefined;
@@ -449,7 +450,7 @@ export function RecordDetail({
   const label = tableLabel(table);
   const lock = source.lockOf?.(table, record.id) ?? 'open';
   const readOnly = !onEditRecord ? { icon: 'eye', text: VIEW_ONLY } : lock !== 'open' ? { icon: 'lock', text: lockedMessage(lock === 'system') } : undefined;
-  const siblings = recordsOf(table, source.overrides).filter((row) => row.project == null || row.project === record.project);
+  const siblings = recordsOf(table, source.overrides).filter((row) => (row.project == null || row.project === record.project) && (!linkRead || linkRead(table, row.id)));
   const index = siblings.findIndex((row) => row.id === record.id);
   const status = fields.find((f) => f.type === 'status' && record[f.api_name]);
   // A task's header shows every field of the Task table; other records show their links and a few key values.
@@ -602,7 +603,10 @@ export function LinkedRecordsPage({
   const [groupings, setGroupings] = useState<Record<string, GroupLevel[]>>({});
   const [page, setPage] = useState(0);
   const pageSize = 50;
-  const foundAll = ids.map((id) => findRecord(field.linkTo ?? [], id, source.overrides)).filter((item) => !!item);
+  const linkRead = useContext(LinkReadContext);
+  const linkedAll = ids.map((id) => findRecord(field.linkTo ?? [], id, source.overrides)).filter((item) => !!item);
+  const foundAll = linkedAll.filter((item) => !linkRead || linkRead(item.table, item.record.id));
+  const restricted = linkedAll.length - foundAll.length;
   const grouped = (field.linkTo ?? [])
     .map((table) => {
       const rows = foundAll.filter((item) => item.table === table).map((item) => item.record);
@@ -628,6 +632,7 @@ export function LinkedRecordsPage({
           <h1 className="text-2xl font-semibold">{field.label}</h1>
           <span className="text-sm text-fg-muted">
             {ids.length} {ids.length === 1 ? 'record' : 'records'} linked to {owner}
+            {restricted > 0 && `. Excludes ${restricted} restricted ${restricted === 1 ? 'record' : 'records'}.`}
           </span>
         </div>
       </div>

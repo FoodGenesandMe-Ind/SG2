@@ -487,6 +487,11 @@ export function useInlineEdit({
     // The lock itself stays editable on a locked record; only the system's lock is fixed.
     if (field.api_name === 'locked') {
       if (!onToggleLock) return;
+      const blocked = blockOf(shotId, field);
+      if (blocked) {
+        toast.show(blocked, 'lock');
+        return;
+      }
       if (lockOf?.(shotId) === 'system') {
         setLockedNotice((current) => ({ shotId, n: (current?.n ?? 0) + 1 }));
         return;
