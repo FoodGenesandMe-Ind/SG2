@@ -1,5 +1,5 @@
 import { isRestricted, withoutRestricted } from './hiddenFields';
-import { choiceOptions, people, type EffectiveField, type StatusDisplay } from '@sgp/mock-data';
+import { choiceOptions, people, type EffectiveField } from '@sgp/mock-data';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   isRequiredField,
@@ -10,6 +10,7 @@ import { Icon } from './Icon';
 import { uniquePeers } from './cellEdit';
 import { cellText, uniqueCopy, type TablePageModel } from './tablePage';
 import { linkableRecords, recordName, type AnyRecord } from './records';
+import { type ChoiceDisplays } from './viewDisplay';
 
 export interface ShotClip {
   /** The table's plural name, for the exported file: "shots.csv". */
@@ -40,7 +41,7 @@ export function useCopiedShots() {
   return value;
 }
 
-export function shotClip(page: TablePageModel, shots: AnyRecord[], statusDisplay: StatusDisplay): ShotClip {
+export function shotClip(page: TablePageModel, shots: AnyRecord[], statusDisplay: ChoiceDisplays): ShotClip {
   const columns = page.columns.filter((c) => c.type !== 'media');
   return {
     fileStem: page.kind.label.toLowerCase().replace(/\s+/g, '-'),
@@ -50,7 +51,7 @@ export function shotClip(page: TablePageModel, shots: AnyRecord[], statusDisplay
   };
 }
 
-export function copyShots(page: TablePageModel, shots: AnyRecord[], statusDisplay: StatusDisplay) {
+export function copyShots(page: TablePageModel, shots: AnyRecord[], statusDisplay: ChoiceDisplays) {
   const copied = shotClip(page, shots, statusDisplay);
   const text = [copied.columns.map((c) => c.label).join('\t'), ...copied.rows.map((r) => r.cells.join('\t'))].join('\n');
   navigator.clipboard?.writeText(text).catch(() => undefined);

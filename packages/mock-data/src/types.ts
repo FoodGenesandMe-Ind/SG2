@@ -137,7 +137,8 @@ export interface LinkDisplay {
 
 /** Display settings one view keeps for itself. Anything absent follows the page. */
 export interface ViewDisplay {
-  statusDisplay?: StatusDisplay;
+  /** Long name, short name, or icon only, per Status or List field code. */
+  statusDisplay?: Record<string, StatusDisplay>;
   /** Number display per field code. */
   numberDisplay?: Record<string, NumberDisplay>;
   /** Date format per field code. */
@@ -791,6 +792,8 @@ export interface GanttSettings {
   shownColumns?: string[];
   /** Order of the tasks, set by clicking a column header. */
   sort?: GroupLevel[];
+  /** How the tasks' Status and List columns show, per field. The gantt's own, so the table's columns do not follow it. */
+  statusDisplay?: Record<string, StatusDisplay>;
   /** Task fields written beside each bar, picked by right-clicking the chart. Absent: nothing. */
   barLabels?: { left?: string; right?: string };
   /**

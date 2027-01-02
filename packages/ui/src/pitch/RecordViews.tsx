@@ -3,7 +3,6 @@ import {
   type ConditionalFormat,
   type EffectiveField,
   type LinkDisplay,
-  type StatusDisplay,
 } from '@sgp/mock-data';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
@@ -28,6 +27,7 @@ import { recordName, recordsOf, type AnyRecord } from './records';
 import { writeLockReason } from './recordLocks';
 import { countLabel, defaultHeader, labelInText, recordLabel, type TableKind } from './tableKind';
 import { RecordPager, useNewRecordFlash, useRecordPage } from './recordPages';
+import { choiceDisplay, type ChoiceDisplays } from './viewDisplay';
 
 function TotalsBar({
   model,
@@ -133,7 +133,7 @@ export function CardsView({
   onAddFields,
 }: {
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   /** Cards per row, 1-10. */
   columns: number;
   onOpenRecord?: (shotId: string) => void;
@@ -340,7 +340,7 @@ function HeaderValue({
   field: EffectiveField;
   shot: AnyRecord;
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   format: ReturnType<typeof formatsFor>;
   fields: EffectiveField[];
   onOpen?: (shotId: string) => void;
@@ -388,7 +388,7 @@ function HeaderValue({
         {isChoiceField(field) ? (
           <>
             <span className="hidden @[15rem]:inline-flex">
-              <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} showIcon={listIconShown(field, linkDisplay)} />
+              <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display={choiceDisplay(statusDisplay, field.api_name)} showIcon={listIconShown(field, linkDisplay)} />
             </span>
             <span className="inline-flex @[15rem]:hidden">
               <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display="icon" showIcon={listIconShown(field, linkDisplay)} />
@@ -433,7 +433,7 @@ function RecordCardItem({
   open: boolean;
   selected: boolean;
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   format: ReturnType<typeof formatsFor>;
   /** Header fields in order: the first at the left, the rest together at the right. */
   headerFields: EffectiveField[];
@@ -828,7 +828,7 @@ export function KanbanView({
   onAddFields,
 }: {
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   fieldCode: string;
   visibleColumns: number;
   onOpenRecord?: (shotId: string) => void;
@@ -986,7 +986,7 @@ export function KanbanView({
             >
               <header className="flex items-center gap-2 px-1 text-sm">
                 {column.status && isChoiceField(field) ? (
-                  <ChoicePill field={field} code={column.status} pillStyle={direction.pillStyle} display={statusDisplay} showIcon={listIconShown(field, linkDisplay?.[field.api_name])} />
+                  <ChoicePill field={field} code={column.status} pillStyle={direction.pillStyle} display={choiceDisplay(statusDisplay, field.api_name)} showIcon={listIconShown(field, linkDisplay?.[field.api_name])} />
                 ) : (
                   <span className="min-w-0 truncate font-semibold">{column.label}</span>
                 )}
@@ -1140,7 +1140,7 @@ export function ThumbsView({
   onAddFields,
 }: {
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   /** Thumbnail width in pixels. */
   size: number;
   onOpenRecord?: (shotId: string) => void;
@@ -1400,7 +1400,7 @@ function fieldChoices(model: TablePageModel) {
 }
 
 /** Card columns stay compact: a long value is shortened so several fields can share a row. */
-function cardFieldWidth(field: EffectiveField, shots: AnyRecord[], statusDisplay: StatusDisplay) {
+function cardFieldWidth(field: EffectiveField, shots: AnyRecord[], statusDisplay: ChoiceDisplays) {
   if (isChoiceField(field)) return 156;
   if (field.type === 'query') return field.query?.splitBy ? 260 : 156;
   const longest = Math.max(field.label.length, ...shots.map((shot) => cellText(field, shot, statusDisplay).length));
@@ -1408,7 +1408,7 @@ function cardFieldWidth(field: EffectiveField, shots: AnyRecord[], statusDisplay
 }
 
 /** This thumbnail's own value. Fields wrap to the next row; only a value wider than the thumbnail is shortened. */
-function thumbValueWidth(field: EffectiveField, shot: AnyRecord, statusDisplay: StatusDisplay, labeled: boolean) {
+function thumbValueWidth(field: EffectiveField, shot: AnyRecord, statusDisplay: ChoiceDisplays, labeled: boolean) {
   const text = field.api_name === 'total_frames' && !field.display && !labeled ? `${cellText(field, shot, statusDisplay)}f` : cellText(field, shot, statusDisplay);
   if (field.type === 'query') return field.query?.splitBy ? 200 : 120;
   const pad = isChoiceField(field) ? 26 : 8;
@@ -1417,7 +1417,7 @@ function thumbValueWidth(field: EffectiveField, shot: AnyRecord, statusDisplay: 
   return Math.ceil(Math.max(1, text.length) * 7.2 + pad + label);
 }
 
-function thumbLayout(fields: EffectiveField[], shot: AnyRecord, statusDisplay: StatusDisplay, room: number, firstRoom = room, labeled = false) {
+function thumbLayout(fields: EffectiveField[], shot: AnyRecord, statusDisplay: ChoiceDisplays, room: number, firstRoom = room, labeled = false) {
   const widths = fields.map((field) => thumbValueWidth(field, shot, statusDisplay, labeled));
   const rows = packThumbRows(widths, firstRoom, room);
   const clips = new Map<string, boolean>();
@@ -1461,7 +1461,7 @@ function thumbField(
   field: EffectiveField,
   shot: AnyRecord,
   direction: Direction,
-  statusDisplay: StatusDisplay,
+  statusDisplay: ChoiceDisplays,
   format: ReturnType<typeof formatsFor>,
   clips: Map<string, boolean>,
   onOpenRecord: ((shotId: string) => void) | undefined,
@@ -1504,7 +1504,7 @@ function thumbField(
           lock={lockOf?.(shot.id)}
           {...cellProps(shot, field, 'below')}
         >
-          {isChoiceField(field) ? <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} showIcon={listIconShown(field, linkDisplay)} /> : undefined}
+          {isChoiceField(field) ? <ChoicePill field={field} code={String(shot[field.api_name] ?? '')} pillStyle={direction.pillStyle} display={choiceDisplay(statusDisplay, field.api_name)} showIcon={listIconShown(field, linkDisplay)} /> : undefined}
         </EditableCell>
       </span>
     );

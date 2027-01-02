@@ -17,14 +17,15 @@ import { groupingFromQuery, groupingLabel } from './grouping';
 import { VIEW_LABEL } from './tablePage';
 import { sameWrap, type WrapByPlace } from './wrap';
 import { defaultColumns, defaultHeader, kindOf } from './tableKind';
-import { SHOT_VIEWS, VIEW_NAME, type ViewDisplays } from './viewDisplay';
+import { sameChoiceDisplays, SHOT_VIEWS, statusDisplaysOf, VIEW_NAME, type ViewDisplays } from './viewDisplay';
 
 /** Everything a user can change on a table page, including its structured query. Saved with the page. */
 export interface PageLayout {
   view: TableView;
   columns: string[];
   widths: Record<string, number>;
-  statusDisplay: StatusDisplay;
+  /** Long name, short name, or icon only, per Status or List field code. Each view can set its own. */
+  statusDisplay: Record<string, StatusDisplay>;
   thumbSize: number;
   cardColumns: number;
   /** Fields shown in the body of each card, in page-column order. */
@@ -148,7 +149,7 @@ export function layoutFromPage(page: TablePage, overrides: Partial<PageLayout> =
     view: page.view,
     columns: page.query.columns ?? (table ? defaultColumns(table) : []),
     widths,
-    statusDisplay: settings.status?.statusDisplay ?? 'long',
+    statusDisplay: statusDisplaysOf(settings),
     thumbSize: page.thumbSettings?.size ?? 192,
     cardColumns: page.cardSettings?.columns ?? 4,
     cardBody: page.cardSettings?.expandedFields ?? [],
@@ -161,6 +162,7 @@ export function layoutFromPage(page: TablePage, overrides: Partial<PageLayout> =
       pane: page.ganttSettings?.paneWidth,
       shown: page.ganttSettings?.shownColumns,
       sort: page.ganttSettings?.sort,
+      statusDisplay: page.ganttSettings?.statusDisplay,
       barLeft: page.ganttSettings?.barLabels?.left,
       barRight: page.ganttSettings?.barLabels?.right,
     },
@@ -192,11 +194,11 @@ export function layoutFromPage(page: TablePage, overrides: Partial<PageLayout> =
 export function pageWithLayout(page: TablePage, layout: PageLayout, changes: Partial<TablePage> = {}): TablePage {
   const columnSettings: Record<string, ColumnSettings> = {};
   for (const [code, s] of Object.entries(page.columnSettings ?? {})) {
-    const { width: _width, ...rest } = s;
+    const { width: _width, statusDisplay: _display, ...rest } = s;
     columnSettings[code] = rest;
   }
   for (const [code, width] of Object.entries(layout.widths)) columnSettings[code] = { ...columnSettings[code], width };
-  columnSettings.status = { ...columnSettings.status, statusDisplay: layout.statusDisplay };
+  for (const [code, statusDisplay] of Object.entries(layout.statusDisplay)) columnSettings[code] = { ...columnSettings[code], statusDisplay };
   return {
     ...page,
     view: layout.view,
@@ -235,6 +237,7 @@ export function pageWithLayout(page: TablePage, layout: PageLayout, changes: Par
       paneWidth: layout.gantt.pane,
       shownColumns: layout.gantt.shown,
       sort: layout.gantt.sort,
+      statusDisplay: layout.gantt.statusDisplay,
       barLabels: layout.gantt.barLeft || layout.gantt.barRight ? { left: layout.gantt.barLeft, right: layout.gantt.barRight } : undefined,
       taskGrouping: layout.taskGrouping,
     },
@@ -263,7 +266,7 @@ export function layoutChanges(saved: PageLayout, draft: PageLayout, labelOf: (co
     (code) => saved.widths[code] !== draft.widths[code],
   );
   if (resized.length) changes.push(`Width: ${resized.map(labelOf).join(', ')}`);
-  if (saved.statusDisplay !== draft.statusDisplay) changes.push('Status display');
+  if (!sameChoiceDisplays(saved.statusDisplay, draft.statusDisplay)) changes.push('Status display');
   if (saved.thumbSize !== draft.thumbSize) changes.push('Thumbnail size');
   if (saved.cardColumns !== draft.cardColumns) changes.push('Card columns');
   if (saved.cardBody.join() !== draft.cardBody.join()) changes.push('Card body fields');
@@ -277,6 +280,7 @@ export function layoutChanges(saved: PageLayout, draft: PageLayout, labelOf: (co
   if (saved.gantt.pane !== draft.gantt.pane) changes.push('Gantt divider');
   if ((saved.gantt.shown ?? []).join() !== (draft.gantt.shown ?? []).join()) changes.push('Gantt task columns');
   if (JSON.stringify(saved.gantt.sort ?? []) !== JSON.stringify(draft.gantt.sort ?? [])) changes.push('Gantt sort');
+  if (!sameChoiceDisplays(saved.gantt.statusDisplay, draft.gantt.statusDisplay)) changes.push('Gantt status display');
   if ((saved.gantt.barLeft ?? '') !== (draft.gantt.barLeft ?? '') || (saved.gantt.barRight ?? '') !== (draft.gantt.barRight ?? '')) changes.push('Gantt bar labels');
   if (!sameWrap(saved.wrap, draft.wrap)) changes.push('Wrap text');
   if ((saved.enabledViews ?? []).join() !== (draft.enabledViews ?? []).join()) changes.push('Views enabled');

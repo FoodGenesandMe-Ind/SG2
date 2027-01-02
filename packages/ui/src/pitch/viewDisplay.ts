@@ -1,4 +1,4 @@
-import type { TableView, ViewDisplay } from '@sgp/mock-data';
+import type { ColumnSettings, StatusDisplay, TableView, ViewDisplay } from '@sgp/mock-data';
 
 /** Views of a page's own records. The gantt is a view of their tasks and keeps its own settings. */
 export type ShotView = 'table' | 'card' | 'thumb' | 'kanban';
@@ -25,4 +25,26 @@ export function withFieldEntry<T>(map: Record<string, T> | undefined, code: stri
   const { [code]: _old, ...rest } = map ?? {};
   const next = value === undefined ? rest : { ...rest, [code]: value };
   return Object.keys(next).length ? next : undefined;
+}
+
+/** How Status and List fields show, by field code. Each field has its own setting. One value alone applies to every field. */
+export type ChoiceDisplays = StatusDisplay | Record<string, StatusDisplay>;
+
+/** One field's setting. A field that was never set shows long names. */
+export function choiceDisplay(displays: ChoiceDisplays | undefined, code: string): StatusDisplay {
+  return typeof displays === 'string' ? displays : (displays?.[code] ?? 'long');
+}
+
+/** A view's own settings over the page's. */
+export function choiceDisplaysIn(page: Record<string, StatusDisplay>, own: Record<string, StatusDisplay> | undefined): Record<string, StatusDisplay> {
+  return own ? { ...page, ...own } : page;
+}
+
+export function sameChoiceDisplays(a: Record<string, StatusDisplay> = {}, b: Record<string, StatusDisplay> = {}): boolean {
+  return [...Object.keys(a), ...Object.keys(b)].every((code) => choiceDisplay(a, code) === choiceDisplay(b, code));
+}
+
+/** The page's saved settings, kept with each column. */
+export function statusDisplaysOf(settings: Record<string, ColumnSettings> = {}): Record<string, StatusDisplay> {
+  return Object.fromEntries(Object.entries(settings).flatMap(([code, setting]) => (setting.statusDisplay ? [[code, setting.statusDisplay]] : [])));
 }

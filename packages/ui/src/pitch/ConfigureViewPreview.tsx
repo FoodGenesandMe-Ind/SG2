@@ -3,7 +3,6 @@ import type {
   EffectiveField,
   LinkDisplay,
   GroupLevel,
-  StatusDisplay,
   SummarySetting,
   Task,
 } from '@sgp/mock-data';
@@ -15,6 +14,7 @@ import { withRelatedValues } from './relatedFields';
 import { withGrouping, withSort, type TablePageModel } from './tablePage';
 import { TasksGantt } from './TasksPage';
 import type { WrapByPlace } from './wrap';
+import { type ChoiceDisplays } from './viewDisplay';
 
 type PreviewSection = 'table' | 'card' | 'thumb' | 'kanban' | 'gantt';
 
@@ -97,7 +97,7 @@ export function ConfigureViewPreview({
   preview: ConfigurePreview;
   fields: EffectiveField[];
   columns: string[];
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   grouping: GroupLevel[];
   sort: GroupLevel[];
   formats: ConditionalFormat[];

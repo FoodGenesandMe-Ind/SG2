@@ -14,7 +14,6 @@ import {
   type ColumnSettings,
   type EffectiveField,
   type GroupLevel,
-  type StatusDisplay,
   type SummarySetting,
   type TableView,
 } from '@sgp/mock-data';
@@ -31,6 +30,7 @@ import { isProjectArchived } from './archiveStore';
 import { recycledProjectIds } from './recycleStore';
 import { getMemberships, getSessionProjects } from './roleStore';
 import { defaultColumns, kindOf, tableKind, type TableKind } from './tableKind';
+import { choiceDisplay, type ChoiceDisplays } from './viewDisplay';
 
 export const VIEW_ICON: Record<TableView, string> = {
   table: 'table',
@@ -350,7 +350,7 @@ export function todoCounts(raw: unknown): { open: number; total: number } {
 }
 
 /** The text a cell shows, for copy, CSV export, grouping, and search. */
-export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: StatusDisplay = 'long', fields: EffectiveField[] = [field]) {
+export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: ChoiceDisplays = 'long', fields: EffectiveField[] = [field]) {
   if (isRestricted(shot, field.api_name)) return RESTRICTED;
   if (field.type === 'media') return '';
   if (field.type === 'calculated') {
@@ -366,7 +366,7 @@ export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: 
         if (field.type === 'status' || field.type === 'list') {
           const value = choiceOf(field, String(item ?? ''));
           if (!value) return item == null || item === '' ? '' : String(item);
-          return statusDisplay === 'long' ? value.label : value.shortLabel || value.label;
+          return choiceDisplay(statusDisplay, field.api_name) === 'long' ? value.label : value.shortLabel || value.label;
         }
         return item == null ? '' : String(item);
       })
@@ -377,7 +377,7 @@ export function cellText(field: EffectiveField, shot: AnyRecord, statusDisplay: 
   if (field.type === 'status' || field.type === 'list') {
     const value = raw ? choiceOf(field, String(raw)) : undefined;
     if (!value) return raw == null ? '' : String(raw);
-    return statusDisplay === 'long' ? value.label : value.shortLabel || value.label;
+    return choiceDisplay(statusDisplay, field.api_name) === 'long' ? value.label : value.shortLabel || value.label;
   }
   if (field.type === 'todos') {
     const { open, total } = todoCounts(raw);

@@ -7,7 +7,6 @@ import {
   versions,
   type Asset,
   type Note,
-  type StatusDisplay,
   type Task,
   type Version,
 } from '@sgp/mock-data';
@@ -22,6 +21,7 @@ import { useRecordNav } from './recordNav';
 import { savedFields, statusFieldIn, type ChoiceFieldDef, type FieldsOf } from './projectFields';
 import { formatDate, viewsFor } from './tablePage';
 import { linkName, taskBucket, TasksGantt, TodoSummary } from './TasksPage';
+import { choiceDisplay, type ChoiceDisplays } from './viewDisplay';
 
 function addressLabel(id: string) {
   return teams.find((team) => team.id === id)?.name ?? personName(id);
@@ -31,7 +31,7 @@ const PROJECT_ID = 'prj01';
 
 interface Ctx {
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   /** Fields per table and project, with the session's schema edits. Absent: the saved configuration. */
   fieldsOf?: FieldsOf;
 }
@@ -49,7 +49,7 @@ function statusBucket(field: ChoiceFieldDef, code: string): GroupBucket {
 }
 
 const pill = (ctx: Ctx, table: string, record: { status: string; project: string | null }) => (
-  <ChoicePill field={statusOf(ctx, table, record.project)} code={record.status} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />
+  <ChoicePill field={statusOf(ctx, table, record.project)} code={record.status} pillStyle={ctx.direction.pillStyle} display={choiceDisplay(ctx.statusDisplay, 'status')} />
 );
 
 function dependencyText(task: Task) {
@@ -110,7 +110,7 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
         ? [{ key: 'link', label: 'Link', width: '7rem', render: (t: Task) => <span className="font-medium text-accent">{linkName(t)}</span>, sortValue: (t: Task) => linkName(t) }]
         : []),
       { key: 'assignee', label: 'Assigned to', width: '10rem', render: (t) => <PersonLink personId={t.assigned_to} />, sortValue: (t) => personName(t.assigned_to) },
-      { key: 'status', label: 'Status', width: ctx.statusDisplay === 'long' ? '8.5rem' : '5rem', render: (t) => pill(ctx, 'Task', t) },
+      { key: 'status', label: 'Status', width: choiceDisplay(ctx.statusDisplay, 'status') === 'long' ? '8.5rem' : '5rem', render: (t) => pill(ctx, 'Task', t) },
       { key: 'start', label: 'Start', width: '7rem', render: (t) => formatDate(t.start_date), sortValue: (t) => t.start_date },
       { key: 'due', label: 'Due', width: '7rem', render: (t) => formatDate(t.due_date), sortValue: (t) => t.due_date },
       { key: 'deps', label: 'Depends on', width: '7rem', render: (t) => <span className="text-xs text-fg-muted">{dependencyText(t) || '-'}</span>, sortValue: (t) => dependencyText(t) },
@@ -207,7 +207,7 @@ export function versionSpec(list: Version[], ctx: Ctx): RecordSpec<Version> {
       { key: 'name', label: 'Version', width: 'minmax(13rem, 1fr)', render: (v) => <span className="font-mono text-xs text-accent">{v.name}</span> },
       { key: 'task', label: 'Task', width: '7rem', render: taskName, sortValue: taskName },
       { key: 'created_by', label: 'Created by', width: '10rem', render: (v) => <PersonLink personId={v.created_by} />, sortValue: (v) => personName(v.created_by) },
-      { key: 'status', label: 'Status', width: ctx.statusDisplay === 'long' ? '8.5rem' : '5rem', render: (v) => pill(ctx, 'Version', v) },
+      { key: 'status', label: 'Status', width: choiceDisplay(ctx.statusDisplay, 'status') === 'long' ? '8.5rem' : '5rem', render: (v) => pill(ctx, 'Version', v) },
       { key: 'submitted', label: 'Submitted', width: '8.5rem', render: (v) => formatDateTime(v.submitted_at), sortValue: (v) => v.submitted_at },
       { key: 'desc', label: 'Description', width: 'minmax(12rem, 1fr)', render: (v) => <span className="truncate text-fg-muted">{v.description}</span>, sortValue: (v) => v.description },
     ],

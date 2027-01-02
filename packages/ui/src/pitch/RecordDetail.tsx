@@ -4,7 +4,6 @@ import {
   type EffectiveField,
   type GroupLevel,
   type Note,
-  type StatusDisplay,
   type TablePage,
   type Task,
   type Version,
@@ -40,6 +39,7 @@ import { ChoicePill, isChoiceField } from './StatusPill';
 import { QueryCell } from './queryFields';
 import type { LockState } from './recordLocks';
 import { labelInText, singular, tableKind } from './tableKind';
+import { choiceDisplay, type ChoiceDisplays } from './viewDisplay';
 
 const PROJECT_ID = 'prj01';
 /** Platform bookkeeping every table has; the Info tab lists it, the header and list columns skip it. */
@@ -47,7 +47,7 @@ const META = new Set(['id', 'project', 'created_at', 'created_by', 'updated_at',
 
 interface Ctx {
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
 }
 
 /** Live records and fields from this session, so a link added in a cell shows on the record it points to. */
@@ -153,7 +153,7 @@ export function RecordValue({
     return <MultiLinkCell field={field} ids={ids} names={linkedNameList(field, ids, record)} wrap linkDisplay={{ icon: true, hyperlink: true }} owner={owner} />;
   }
   if (raw === undefined || raw === null || raw === '') return <span className="text-fg-subtle">-</span>;
-  if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw)} pillStyle={ctx.direction.pillStyle} display={ctx.statusDisplay} />;
+  if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw)} pillStyle={ctx.direction.pillStyle} display={choiceDisplay(ctx.statusDisplay, field.api_name)} />;
   if (field.type === 'person') return <PersonLink personId={String(raw)} />;
   if (field.type === 'date') return <span className="tabular-nums">{formatDate(String(raw).slice(0, 10))}</span>;
   if (field.type === 'datetime') return <span className="tabular-nums">{formatDateTime(String(raw), field.dateFormat)}</span>;
@@ -415,7 +415,7 @@ export function RecordDetail({
   table: string;
   id: string;
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   source?: RecordSource;
   onBack: () => void;
   backLabel: string;
@@ -611,7 +611,7 @@ export function LinkedRecordsPage({
   ids: string[];
   owner: string;
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   source?: RecordSource;
   onBack: () => void;
   backLabel: string;

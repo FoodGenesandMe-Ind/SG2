@@ -884,7 +884,7 @@ export function RecordPage<T>({
           sections={spec.views}
           viewFields={{ ...viewFields, cardColumns: columns, thumbSize, kanbanColumns, taskGrouping }}
           taskFields={spec.views.includes('gantt') ? taskSchemaFields : []}
-          displayDefaults={{ sort: [], grouping, statusDisplay: 'long' }}
+          displayDefaults={{ sort: [], grouping, statusDisplay: {} }}
           initialField={fieldsStart}
           mode="view"
           initialSection={fieldsSection}

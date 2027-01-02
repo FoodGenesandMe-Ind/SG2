@@ -10,7 +10,6 @@ import {
   resolveTableConfig,
   type EffectiveField,
   type GroupLevel,
-  type StatusDisplay,
   type TablePage,
   type Task,
 } from '@sgp/mock-data';
@@ -33,6 +32,7 @@ import type { LockState } from './recordLocks';
 import { isRestricted, mayRead, RESTRICTED } from './hiddenFields';
 import { cellText, formatDate, RESTRICTED_BUCKET } from './tablePage';
 import { calculateField } from './formulaValue';
+import { choiceDisplay, type ChoiceDisplays } from './viewDisplay';
 
 export const TASKS_PAGE_ID = 'pg-lmp-tasks';
 
@@ -172,7 +172,7 @@ export const TASK_LABEL_OPTIONS: GanttLabelOption[] = [
 ];
 
 /** Every gantt in SGPipeline is a gantt of tasks; only the grouping changes. `fields`: the Task fields of the task's project, when the caller has them. */
-export function taskBucket(task: Task, field: string, statusDisplay: StatusDisplay, fields?: EffectiveField[]): GroupBucket {
+export function taskBucket(task: Task, field: string, statusDisplay: ChoiceDisplays, fields?: EffectiveField[]): GroupBucket {
   if (isRestricted(task, field)) return RESTRICTED_BUCKET;
   if (field === 'link') {
     const label = linkName(task);
@@ -191,7 +191,7 @@ export function taskBucket(task: Task, field: string, statusDisplay: StatusDispl
   if (raw == null || raw === '') return { key: 'none', label: 'None', detail: '', sort: '\uffff' };
   if (def?.type === 'list' || def?.type === 'status') {
     const order = choiceOptions(def).findIndex((value) => value.code === String(raw));
-    return { key: String(raw), label: choiceLabel(def, String(raw), statusDisplay === 'long' ? 'long' : 'short'), detail: '', sort: order < 0 ? 999 : order };
+    return { key: String(raw), label: choiceLabel(def, String(raw), choiceDisplay(statusDisplay, field) === 'long' ? 'long' : 'short'), detail: '', sort: order < 0 ? 999 : order };
   }
   if (typeof raw === 'number') return { key: String(raw), label: String(raw), detail: '', sort: raw };
   if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) {
@@ -206,7 +206,7 @@ export const DEFAULT_GANTT_COLUMNS = ['name', 'assigned_to', 'status', 'todos'];
 const GANTT_WIDTH: Record<string, string> = { name: '12rem', assigned_to: '10rem', todos: '7rem', start_date: '6.5rem', due_date: '6.5rem', bid_days: '4rem', logged_days: '4.5rem' };
 
 /** Any Task field as plain text, for a gantt column. */
-function taskFieldText(task: Task, code: string, statusDisplay: StatusDisplay, fields: EffectiveField[]): string {
+function taskFieldText(task: Task, code: string, statusDisplay: ChoiceDisplays, fields: EffectiveField[]): string {
   const def = fields.find((field) => field.api_name === code);
   if (isRestricted(task, code)) return RESTRICTED;
   if (def?.type === 'calculated') return cellText(def, task as unknown as AnyRecord, statusDisplay, fields);
@@ -235,7 +235,7 @@ export function TasksGantt({
   lockOf,
 }: {
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   zoom: number;
   taskList?: Task[];
   /** The page's task grouping. Empty: no groups. */
@@ -275,7 +275,7 @@ export function TasksGantt({
     .map((field) => ({
       key: field.api_name,
       label: field.label,
-      width: field.api_name === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : field.type === 'status' ? (statusDisplay === 'long' ? '8rem' : '4.5rem') : GANTT_WIDTH[field.api_name] ?? '8rem',
+      width: field.type === 'status' || field.type === 'list' ? (choiceDisplay(statusDisplay, field.api_name) === 'long' ? '8rem' : '4.5rem') : GANTT_WIDTH[field.api_name] ?? '8rem',
     }));
 
   const itemRow = (task: Task): GanttRow => {
@@ -326,7 +326,7 @@ export function TasksGantt({
         } else if (column.key === 'assigned_to') value = task.assigned_to ? <PersonLink personId={task.assigned_to} /> : <span className="text-fg-subtle">-</span>;
         else if (column.key === 'todos') value = <TodoSummary task={task} />;
         else if (def.type === 'list' || def.type === 'status') {
-          value = <ChoicePill field={def} code={String(task[column.key as keyof Task] ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
+          value = <ChoicePill field={def} code={String(task[column.key as keyof Task] ?? '')} pillStyle={direction.pillStyle} display={choiceDisplay(statusDisplay, def.api_name)} />;
         } else value = <span className="truncate tabular-nums">{taskFieldText(task, column.key, statusDisplay, taskFields)}</span>;
         return (
           <EditableCell key={column.key} field={def} shot={record} direction={direction} statusDisplay={statusDisplay} {...edit.cellProps(record, def)}>

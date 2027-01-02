@@ -1,4 +1,4 @@
-import { choiceOptions, resolveTableConfig, type EffectiveField, type QueryDef, type QueryShow, type StatusDisplay, type SummaryKind } from '@sgp/mock-data';
+import { choiceOptions, resolveTableConfig, type EffectiveField, type QueryDef, type QueryShow, type SummaryKind } from '@sgp/mock-data';
 import { createContext, useContext, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { placeholderThumb } from './color';
 import type { Direction } from './directions';
@@ -35,6 +35,7 @@ import { ChoicePill, isChoiceField, StatusPill } from './StatusPill';
 import type { SummaryResult } from './summaries';
 import { singularLabel } from './tableKind';
 import { cellText } from './tablePage';
+import { choiceDisplay, type ChoiceDisplays } from './viewDisplay';
 
 /**
  * Where query fields read linked records: the page's table, records with this session's edits, and how to open one.
@@ -126,7 +127,7 @@ function QueryDetailRow({
   fields: EffectiveField[];
   shown: string[];
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   projectId?: string | null;
   onOpen?: (table: string, id: string) => void;
 }) {
@@ -164,7 +165,7 @@ function QueryDetailRow({
         const record = def.related ? withRelatedValues(row, [def]) : row;
         if (isRestricted(record, code)) return <RestrictedValue key={code} />;
         const raw = record[code];
-        if (!Array.isArray(raw) && isChoiceField(def)) return <ChoicePill key={code} field={def} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} />;
+        if (!Array.isArray(raw) && isChoiceField(def)) return <ChoicePill key={code} field={def} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={choiceDisplay(statusDisplay, code)} />;
         if (def.type === 'person' && typeof raw === 'string' && raw) return <PersonLink key={code} personId={raw} />;
         const text = cellText(def, record, statusDisplay, fields);
         return text ? (
@@ -208,7 +209,7 @@ function QueryList({
   fields: EffectiveField[];
   shown: string[];
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   projectId?: string | null;
   onOpen?: (table: string, id: string) => void;
   wrap: boolean;
@@ -258,11 +259,13 @@ interface QueryCellProps {
   record: AnyRecord;
   table?: string;
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
 }
 
 /** A query field's value. A summary opens the records under it. One record links to that record. Zero reads 0. */
-export function QueryCell({ field, record, table, direction, statusDisplay, wrap = true }: QueryCellProps & { wrap?: boolean }) {
+export function QueryCell({ field, record, table, direction, statusDisplay: displays, wrap = true }: QueryCellProps & { wrap?: boolean }) {
+  // What a query shows follows the query field, never the page's own Status field.
+  const statusDisplay = choiceDisplay(displays, field.api_name);
   const source = useQuerySource(table);
   const expand = useContext(QueryExpandContext);
   const [localOpen, setLocalOpen] = useState<boolean | null>(null);
@@ -346,7 +349,8 @@ export function SplitHeaderLabel({ splitOf, direction }: { splitOf: NonNullable<
 }
 
 /** A split query field outside the table: one small summary per value, in a row. */
-export function QueryStrip({ field, record, table, direction, statusDisplay }: QueryCellProps) {
+export function QueryStrip({ field, record, table, direction, statusDisplay: displays }: QueryCellProps) {
+  const statusDisplay = choiceDisplay(displays, field.api_name);
   const source = useQuerySource(table);
   const [opened, setOpened] = useState<string | null>(null);
   if (!source) return null;

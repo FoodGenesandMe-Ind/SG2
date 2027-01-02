@@ -1,4 +1,4 @@
-import { choiceLabel, notes, shots, tasks, teams, versions, type StatusDisplay } from '@sgp/mock-data';
+import { choiceLabel, notes, shots, tasks, teams, versions } from '@sgp/mock-data';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import type { Direction } from './directions';
 import { Icon } from './Icon';
@@ -9,6 +9,7 @@ import { PersonChip, personName } from './people';
 import { ChoicePill } from './StatusPill';
 import { useStatusField } from './projectFields';
 import { ThreadedDetail, type ThreadEvent, type ThreadedRecord } from './ThreadedDetail';
+import { choiceDisplay, type ChoiceDisplays } from './viewDisplay';
 
 function Chip({ children }: { children: string }) {
   return <span className="rounded-sm bg-accent-subtle px-1.5 text-xs">{children}</span>;
@@ -27,7 +28,7 @@ export function NoteDetail({
   breadcrumbs?: Breadcrumb[];
   noteId: string;
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   onBackToShot: (shotId: string) => void;
   onBackToShots: () => void;
 }) {
@@ -145,7 +146,7 @@ export function NoteDetail({
             ),
           },
           { label: 'Version', value: <span className="truncate font-mono text-xs">{version.name}</span> },
-          { label: 'Version status', value: <ChoicePill field={versionStatus} code={version.status} pillStyle={direction.pillStyle} display={statusDisplay} /> },
+          { label: 'Version status', value: <ChoicePill field={versionStatus} code={version.status} pillStyle={direction.pillStyle} display={choiceDisplay(statusDisplay, 'status')} /> },
           { label: 'Task', value: task.name },
           { label: 'Frame', value: <span className="font-mono text-xs">{note.frame ?? '-'}</span> },
         ],

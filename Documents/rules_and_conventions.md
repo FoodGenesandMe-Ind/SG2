@@ -233,5 +233,6 @@ Older planning prose may still say “permission set”; the pick is **Permissio
 | 2027-01-01        | Everyone can change their own avatar. Changing someone else's follows the Company permission for the Avatar field. The starter Default permission can read Avatar, as it can Person name. | Proposal |
 | 2027-01-01        | A custom field obeys its permissions from the moment it is created. They are part of its configuration, in the third pane of Configure > Database. A field that a permission does not list is hidden for it. | Nephi |
 | 2027-01-01        | The third pane sets a field's access for project permissions and for Company permissions, because records with no project follow the Company one. Tables whose records have no project, such as People, list Company permissions only. The Permissions page lists custom fields too. | Follows from the rule above and the project link rule |
+| 2027-01-01        | Every Status and List field has its own display setting in each view: long name, short name, or icon only. Changing one field never changes another. The gantt's task columns keep their own, apart from the table's. A query field does not follow the page's Status field. | Nephi; the gantt and query parts follow from the rule |
 
 When a new naming decision is made, add it here.

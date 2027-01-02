@@ -43,7 +43,8 @@ import { countLabel, kindOf, singularLabel } from './tableKind';
 import { VIEW_LABEL, withGrouping, withSort, type TablePageModel } from './tablePage';
 import { DEFAULT_GANTT_COLUMNS, TasksGantt } from './TasksPage';
 import { useTabHost, type TabHost } from './tabHost';
-import { isShotView, withViewDisplay, type ShotView } from './viewDisplay';
+import { isChoiceField } from './StatusPill';
+import { choiceDisplay, choiceDisplaysIn, isShotView, withFieldEntry, withViewDisplay, type ShotView } from './viewDisplay';
 import { canWrap, toggleWrap, type WrapPlace } from './wrap';
 
 /** Everything the Tab menu needs that does not depend on what the tab shows. */
@@ -224,7 +225,7 @@ export function TabPage({
   const shotView: ShotView | null = isShotView(view) ? view : null;
   const sortFor = (item: ShotView) => draft.viewDisplay[item]?.sort ?? draft.sort;
   const groupingFor = (item: ShotView) => shownLevels(draft.viewDisplay[item]?.grouping ?? draft.grouping, table, projectId, fields);
-  const statusFor = (item: ShotView) => draft.viewDisplay[item]?.statusDisplay ?? draft.statusDisplay;
+  const statusFor = (item: ShotView) => choiceDisplaysIn(draft.statusDisplay, draft.viewDisplay[item]?.statusDisplay);
   const setViewDisplay = (item: ShotView, change: Parameters<typeof withViewDisplay>[2]) => update({ viewDisplay: withViewDisplay(draft.viewDisplay, item, change) });
   const projectFormats = host.projectFormatsOf(table, projectId);
   const formatsIn = (item: TableView) => [...draft.formats, ...projectFormats].filter((rule) => !rule.views || rule.views.includes(item));
@@ -484,9 +485,14 @@ export function TabPage({
                 x={columnMenu.x}
                 y={columnMenu.y}
                 columnLabel={columnMenu.label}
-                statusDisplay={shotView && fieldByCode(columnMenu.field)?.type === 'status' ? statusFor(shotView) : undefined}
+                statusDisplay={shotView && isChoiceField(fieldByCode(columnMenu.field)) ? choiceDisplay(statusFor(shotView), columnMenu.field) : undefined}
                 onStatusDisplay={
-                  shotView && fieldByCode(columnMenu.field)?.type === 'status' ? (statusDisplay) => setViewDisplay(shotView, (own) => ({ ...own, statusDisplay })) : undefined
+                  shotView && isChoiceField(fieldByCode(columnMenu.field))
+                    ? (value) => {
+                        const stored = value === choiceDisplay(draft.statusDisplay, columnMenu.field) ? undefined : value;
+                        setViewDisplay(shotView, (own) => ({ ...own, statusDisplay: withFieldEntry(own.statusDisplay, columnMenu.field, stored) }));
+                      }
+                    : undefined
                 }
                 onSort={
                   shotView

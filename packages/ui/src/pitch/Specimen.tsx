@@ -64,7 +64,8 @@ import { TableGrid } from './TableGrid';
 import { kanbanFields, CardsView, KanbanView, ThumbsView } from './RecordViews';
 import { DEFAULT_GANTT_COLUMNS, TASKS_PAGE_ID, TasksGantt } from './TasksPage';
 import { canWrap, toggleWrap, type WrapPlace } from './wrap';
-import { isShotView, withViewDisplay, type ShotView } from './viewDisplay';
+import { isChoiceField } from './StatusPill';
+import { choiceDisplay, choiceDisplaysIn, isShotView, withFieldEntry, withViewDisplay, type ShotView } from './viewDisplay';
 import { nextSort } from './columns';
 import { choiceOptions, notes, parentStatusChanges, tasks as allTasks, type GroupLevel } from '@sgp/mock-data';
 import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
@@ -524,7 +525,7 @@ export function Specimen({
     return {
       [initialPageId]: layoutFromPage(start, {
         ...(initialView ? { view: initialView } : {}),
-        ...(initialStatusDisplay ? { statusDisplay: initialStatusDisplay } : {}),
+        ...(initialStatusDisplay ? { statusDisplay: { status: initialStatusDisplay } } : {}),
         ...(initialFormats ? { formats: initialFormats } : {}),
       }),
     };
@@ -827,7 +828,7 @@ export function Specimen({
   const narrowed = filtersAreActive || !!pageSearch.trim();
   const page: 'table' | 'dashboard' | 'wiki' = current ? 'table' : wikiPage(pageId) ? 'wiki' : 'dashboard';
   const statusDisplay = draft.statusDisplay;
-  const setStatusDisplay = (value: StatusDisplay) => update(() => ({ statusDisplay: value }));
+  const ganttDisplay = choiceDisplaysIn(statusDisplay, draft.gantt.statusDisplay);
   const setView = (view: TableView) => update(() => ({ view }));
   const setThumbSize = (thumbSize: number) => update(() => ({ thumbSize }));
   const stepCardColumns = (delta: number) => update((l) => ({ cardColumns: clampColumns(l.cardColumns + delta) }));
@@ -982,7 +983,7 @@ export function Specimen({
   const sortFor = (view: ShotView) => draft.viewDisplay?.[view]?.sort ?? pageSort;
   const groupingFor = (view: ShotView) => groupLevels(draft.viewDisplay?.[view]?.grouping ?? draft.grouping);
   const taskLevels = shownLevels(draft.taskGrouping, 'Task', basePage.projectId ?? null, taskFields);
-  const statusFor = (view: ShotView) => draft.viewDisplay?.[view]?.statusDisplay ?? statusDisplay;
+  const statusFor = (view: ShotView) => choiceDisplaysIn(statusDisplay, draft.viewDisplay?.[view]?.statusDisplay);
   const formatsIn = (view: TableView) => [...draft.formats, ...projectFormats].filter((rule) => !rule.views || rule.views.includes(view));
   const setViewDisplay = (view: ShotView, change: (current: ViewDisplay) => ViewDisplay) =>
     update((layout) => ({ viewDisplay: withViewDisplay(layout.viewDisplay ?? draft.viewDisplay, view, change) }));
@@ -1692,7 +1693,7 @@ export function Specimen({
             />
             <TasksGantt
               direction={direction}
-              statusDisplay={statusDisplay}
+              statusDisplay={ganttDisplay}
               zoom={draft.zoom}
               taskList={ganttTasks}
               fields={taskFields.filter((field) => !leavesOut('Task', basePage.projectId ?? null, field))}
@@ -1892,10 +1893,14 @@ export function Specimen({
             x={menu.x}
             y={menu.y}
             columnLabel={menu.label}
-            statusDisplay={fieldIsStatus(menu.field) ? (shotView ? statusFor(shotView) : statusDisplay) : undefined}
+            statusDisplay={fieldIsChoice(menu.field) ? choiceDisplay(shotView ? statusFor(shotView) : ganttDisplay, menu.field) : undefined}
             onStatusDisplay={
-              fieldIsStatus(menu.field)
-                ? (value) => (shotView ? setViewDisplay(shotView, (own) => ({ ...own, statusDisplay: value })) : setStatusDisplay(value))
+              fieldIsChoice(menu.field)
+                ? (value) => {
+                    const stored = value === choiceDisplay(statusDisplay, menu.field) ? undefined : value;
+                    if (shotView) setViewDisplay(shotView, (own) => ({ ...own, statusDisplay: withFieldEntry(own.statusDisplay, menu.field, stored) }));
+                    else update((layout) => ({ gantt: { ...layout.gantt, statusDisplay: withFieldEntry(layout.gantt.statusDisplay, menu.field, stored) } }));
+                  }
                 : undefined
             }
             onSort={
@@ -2459,8 +2464,9 @@ export function Specimen({
     </TabHostContext.Provider>
   );
 
-  function fieldIsStatus(code: string) {
-    return (model.fieldByCode(code) ?? taskFields.find((field) => field.api_name === code))?.type === 'status';
+  function fieldIsChoice(code: string) {
+    // The gantt's columns are Task fields; every other view's are the page's, with the custom ones.
+    return isChoiceField((draft.view === 'gantt' ? taskFields : manageFields).find((field) => field.api_name === code));
   }
 }
 

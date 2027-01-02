@@ -52,6 +52,7 @@ import {
 import { summariesFor, summaryShowsIn, type SummaryPlace, type SummaryResult } from './summaries';
 import type { AnyRecord } from './records';
 import { countLabel, recordLabel } from './tableKind';
+import { choiceDisplay, statusDisplaysOf, type ChoiceDisplays } from './viewDisplay';
 
 /** Default thumbnail column width; widening the column enlarges the thumbnail, and the rows grow to keep it 16:9. */
 const THUMB_COLUMN = '3.5rem';
@@ -227,7 +228,7 @@ export function RecordCell({
   /** The table's name field: it reads as the record's name, a link to its detail page. */
   nameField: string;
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   onOpenRecord?: (shotId: string) => void;
   /** Other fields, so a calculated field can use their formulas too. */
   fields?: EffectiveField[];
@@ -278,12 +279,12 @@ export function RecordCell({
     return (
       <span className="flex min-w-0 flex-wrap items-center gap-1">
         {raw.map((code, index) => (
-          <ChoicePill key={`${String(code)}-${index}`} field={field} code={String(code ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} showIcon={listIconShown(field, linkDisplay)} />
+          <ChoicePill key={`${String(code)}-${index}`} field={field} code={String(code ?? '')} pillStyle={direction.pillStyle} display={choiceDisplay(statusDisplay, field.api_name)} showIcon={listIconShown(field, linkDisplay)} />
         ))}
       </span>
     );
   }
-  if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={statusDisplay} showIcon={listIconShown(field, linkDisplay)} />;
+  if (isChoiceField(field)) return <ChoicePill field={field} code={String(raw ?? '')} pillStyle={direction.pillStyle} display={choiceDisplay(statusDisplay, field.api_name)} showIcon={listIconShown(field, linkDisplay)} />;
   if (field.type === 'todos') return <TodoCell raw={raw} />;
   if (field.type === 'multi_link') {
     if (field.api_name === 'project_permissions') {
@@ -743,7 +744,7 @@ export function EditableCell({
   shot: AnyRecord;
   nameField: string;
   direction: Direction;
-  statusDisplay: StatusDisplay;
+  statusDisplay: ChoiceDisplays;
   onOpenRecord?: (shotId: string) => void;
   fields?: EffectiveField[];
   /** Table code for Event read-only system fields. */
@@ -896,7 +897,7 @@ export function TableGrid({
   onAddFields,
 }: {
   direction: Direction;
-  statusDisplay?: StatusDisplay;
+  statusDisplay?: ChoiceDisplays;
   onColumnContextMenu?: (event: MouseEvent, field: EffectiveField) => void;
   onOpenRecord?: (shotId: string) => void;
   model: TablePageModel;
@@ -942,10 +943,10 @@ export function TableGrid({
   const columns: SplitField[] = (columnOrder ? columnOrder.map(model.fieldByCode).filter((f): f is EffectiveField => !!f) : model.columns).flatMap((field) =>
     splitColumns(field, querySource, allRecords),
   );
-  const statusDisplay = statusDisplayOverride ?? settings.status?.statusDisplay ?? 'long';
+  const statusDisplay = statusDisplayOverride ?? statusDisplaysOf(settings);
   const fieldOf = (code: string) => columns.find((c) => c.api_name === code);
   const widthOf = (code: string) =>
-    trackWidth(columnWidths, code, isChoiceField(fieldOf(code)) ? STATUS_WIDTH[statusDisplay] : startWidth(fieldOf(code), model.kind.nameField));
+    trackWidth(columnWidths, code, isChoiceField(fieldOf(code)) ? STATUS_WIDTH[choiceDisplay(statusDisplay, code)] : startWidth(fieldOf(code), model.kind.nameField));
   const layout = useColumnLayout({
     tableRef,
     order: columns.map((c) => c.api_name),

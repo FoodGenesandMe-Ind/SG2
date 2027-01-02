@@ -21,7 +21,7 @@ import { Icon } from './Icon';
 import { VIEW_ICON } from './tablePage';
 import { CURRENCIES, DISPLAY_STYLES, formatNumber } from './numberDisplay';
 import { DEFAULT_PERSON_PARTS } from './people';
-import { isShotView, VIEW_NAME, withFieldEntry, withViewDisplay, type ShotView, type ViewDisplays } from './viewDisplay';
+import { choiceDisplay, isShotView, VIEW_NAME, withFieldEntry, withViewDisplay, type ShotView, type ViewDisplays } from './viewDisplay';
 import { canWrap, toggleWrap, type WrapByPlace, type WrapPlace } from './wrap';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -42,7 +42,8 @@ export interface DisplayDraft {
 export interface DisplayDefaults {
   sort: GroupLevel[];
   grouping: GroupLevel[];
-  statusDisplay: StatusDisplay;
+  /** Per Status or List field code. */
+  statusDisplay: Record<string, StatusDisplay>;
   /** The page's column summaries, by field code. */
   summaries?: Record<string, SummarySetting>;
 }
@@ -65,8 +66,8 @@ const WRAP_PLACES_OF: Record<ShotView, WrapPlace[]> = {
 /**
  * The display options a field has, by the kind of value it holds, the same for a table's own fields and related ones:
  * text and links to many records wrap; every number (and formula that gives one) has number display; every date (and
- * formula that gives one) has date display; every status has status display; multi_link links can show icons and
- * hyperlinks; a List can show each value's icon.
+ * formula that gives one) has date display; every Status and List shows long names, short names, or icons only, each
+ * field on its own; multi_link links can show icons and hyperlinks; a List can also hide its values' icons.
  */
 export function displayOptionsOf(field: EffectiveField, fields: EffectiveField[]) {
   const kind = kindOf(field, fields);
@@ -74,11 +75,22 @@ export function displayOptionsOf(field: EffectiveField, fields: EffectiveField[]
     wrap: canWrap(field),
     number: kind === 'number',
     date: kind === 'date',
-    status: field.type === 'status',
+    /** Long name, short name, or icon only. Each Status and List field has its own. */
+    choice: field.type === 'status' || field.type === 'list',
     multiLink: field.type === 'multi_link' || field.type === 'link',
     person: field.type === 'person' || ((field.type === 'multi_link' || field.type === 'link') && (field.linkTo ?? []).includes('Person')),
     list: field.type === 'list',
   };
+}
+
+/** How a Status or List field can show its value. */
+function choiceDisplays(list: boolean): Array<{ id: StatusDisplay; label: string; title: string }> {
+  const each = list ? 'Each value' : 'Each status';
+  return [
+    { id: 'long', label: 'Long name', title: `${each} shows its full name.` },
+    { id: 'short', label: 'Short name', title: `${each} shows its short name.${list ? ' A value with no short name shows its full name.' : ''}` },
+    { id: 'icon', label: 'Icon only', title: `${each} shows only its icon; its name is in the tooltip.${list ? ' A value with no icon shows its short name.' : ''}` },
+  ];
 }
 
 /** The Display with icon checkbox Link, Multiple links, and List already share. */
@@ -198,7 +210,7 @@ export function FieldViewDisplayOptions({
       return { ...current, wrap };
     });
 
-  const status = own?.statusDisplay ?? defaults.statusDisplay;
+  const status = own?.statusDisplay?.[code] ?? choiceDisplay(defaults.statusDisplay, code);
   const numberOf = (): NumberDisplay => own?.numberDisplay?.[code] ?? field.display ?? DEFAULT_NUMBER;
   const money = (display: NumberDisplay) => display.style === 'currency' || display.style === 'accounting';
   const setNumber = (change: Partial<NumberDisplay>) => {
@@ -288,16 +300,10 @@ export function FieldViewDisplayOptions({
           </label>
         )}
 
-        {has.status && (
+        {has.choice && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Status display</span>
-            {(
-              [
-                { id: 'long' as const, label: 'Long name', title: 'Each status shows its full name.' },
-                { id: 'short' as const, label: 'Short name', title: 'Each status shows its short code.' },
-                { id: 'icon' as const, label: 'Icon only', title: 'Each status shows only its icon; its name is in the tooltip.' },
-              ] as const
-            ).map((item) => (
+            <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">{has.list ? 'List display' : 'Status display'}</span>
+            {choiceDisplays(has.list).map((item) => (
               <label
                 key={item.id}
                 className={`flex items-center gap-2 ${locked ? '' : 'cursor-pointer'}`}
@@ -313,7 +319,12 @@ export function FieldViewDisplayOptions({
                   name={`status-display-${code}-${view}`}
                   className="accent-[var(--sgp-color-accent)]"
                   checked={status === item.id}
-                  onChange={() => setDisplay((current) => ({ ...current, statusDisplay: item.id }))}
+                  onChange={() =>
+                    setDisplay((current) => ({
+                      ...current,
+                      statusDisplay: withFieldEntry(current.statusDisplay, code, item.id === choiceDisplay(defaults.statusDisplay, code) ? undefined : item.id),
+                    }))
+                  }
                 />
                 {item.label}
               </label>
@@ -421,10 +432,11 @@ export function FieldViewDisplayOptions({
 
         {has.list && (
           <DisplayWithIcon
-            checked={listIconsOn}
-            disabled={!!locked}
+            checked={listIconsOn || status === 'icon'}
+            disabled={!!locked || status === 'icon'}
             title={
               locked ??
+              (status === 'icon' ? `Icon only is picked, so ${field.label} always shows icons. Pick Long name or Short name to turn icons off.` : undefined) ??
               (listIconsOn
                 ? `${field.label} shows each value's icon in ${viewLabel}. A value with no icon shows its name. Untick to hide icons.`
                 : `${field.label} shows names only in ${viewLabel}. Tick to show each value's icon. A value with no icon still shows its name.`)
@@ -796,17 +808,13 @@ export function FieldDisplayOptions({
     }
   };
 
-  if (has.status) {
-    rows.push({ kind: 'title', id: 'status', label: 'Status display' });
+  if (has.choice) {
+    rows.push({ kind: 'title', id: 'status', label: has.list ? 'List display' : 'Status display' });
     choices(
       'status',
-      [
-        { id: 'long', label: 'Long name', text: 'Long name', title: 'Each status shows its full name.' },
-        { id: 'short', label: 'Short name', text: 'Short name', title: 'Each status shows its short code.' },
-        { id: 'icon', label: 'Icon only', text: 'Icon only', title: 'Each status shows only its icon; its name is in the tooltip.' },
-      ],
-      (view) => displayOf(view)?.statusDisplay ?? defaults.statusDisplay,
-      (view, value) => setDisplay(view, (current) => ({ ...current, statusDisplay: value as StatusDisplay })),
+      choiceDisplays(has.list).map((item) => ({ ...item, text: item.label })),
+      (view) => displayOf(view)?.statusDisplay?.[code] ?? choiceDisplay(defaults.statusDisplay, code),
+      (view, value) => setDisplay(view, (current) => ({ ...current, statusDisplay: withFieldEntry(current.statusDisplay, code, value as StatusDisplay) })),
     );
   }
 

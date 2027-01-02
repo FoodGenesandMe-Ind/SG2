@@ -1899,7 +1899,7 @@ export function ManageFieldsDialog({
                       preview={viewPreview}
                       fields={previewFields}
                       columns={visible}
-                      statusDisplay={own?.statusDisplay ?? displayDefaults?.statusDisplay ?? 'long'}
+                      statusDisplay={{ ...displayDefaults?.statusDisplay, ...own?.statusDisplay }}
                       grouping={section === 'gantt' ? views.taskGrouping : (own?.grouping ?? displayDefaults?.grouping ?? [])}
                       sort={section === 'gantt' ? views.ganttSort : (own?.sort ?? displayDefaults?.sort ?? [])}
                       formats={[...views.formats, ...views.projectFormats].filter((rule) => !rule.views || rule.views.includes(section))}

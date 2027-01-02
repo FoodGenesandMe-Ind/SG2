@@ -1,5 +1,5 @@
 import { isRestricted, leavesOut, shownRecord } from './hiddenFields';
-import { people, projects, type StatusDisplay } from '@sgp/mock-data';
+import { people, projects } from '@sgp/mock-data';
 import { useContext, useState, type ReactNode } from 'react';
 import { ProjectFieldsContext } from './projectFields';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
@@ -16,6 +16,7 @@ import {
 } from './roles';
 import { getCompanyAssignments, getCompanyRoles, getMemberships, getProjectRoles, getSessionProjects } from './roleStore';
 import { HeaderButton } from './detailParts';
+import { type ChoiceDisplays } from './viewDisplay';
 
 const defaultDirection = directions[1]!;
 
@@ -103,7 +104,7 @@ export function PersonDetail({
   onBack?: () => void;
   onNavigate?: (personId: string, peerIndex: number) => void;
   direction?: Direction;
-  statusDisplay?: StatusDisplay;
+  statusDisplay?: ChoiceDisplays;
   memberships?: Membership[];
   companyAssignments?: CompanyAssignment[];
   projectRoles?: RoleDraft[];

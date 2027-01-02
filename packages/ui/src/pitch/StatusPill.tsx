@@ -29,12 +29,12 @@ export function ChoicePill({
   code: string;
   pillStyle: PillStyle;
   display?: StatusDisplay;
-  /** False hides a List value's icon and shows its name. Status ignores this. */
+  /** False hides a List value's icon and shows its name. Icon only shows it anyway. */
   showIcon?: boolean;
 }) {
   if (!code) return null;
   const value = choiceOf(field, code);
-  const drawn = !showIcon && value ? { ...value, icon: undefined } : value;
+  const drawn = !showIcon && display !== 'icon' && value ? { ...value, icon: undefined } : value;
   return <StatusPill code={code} value={drawn} pillStyle={pillStyle} display={display} />;
 }
 
