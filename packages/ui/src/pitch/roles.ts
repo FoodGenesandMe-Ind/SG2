@@ -1,7 +1,7 @@
 import { people, projects, tableHasProject, tables } from '@sgp/mock-data';
 import { isProjectArchived } from './archiveStore';
 import { connectionAddReason, connectionDef, connectionDeleteReason, pairFieldNote } from './connections';
-import { addedFieldsFor, reverseFieldsFor } from './reverseLinks';
+import { addedFieldsFor, liveFieldsFor, reverseFieldsFor } from './reverseLinks';
 
 /**
  * Hidden and Read only are exclusive modes.
@@ -115,15 +115,52 @@ export interface ConfigItem {
   hint: string;
 }
 
-/** Row-rule / token limit. `column` is which check the condition applies to. */
-export interface FieldCondition {
-  column: AccessColumn;
-  summary: string;
-  when: string;
+/** Stands for whoever is signed in, so a condition never names a person. */
+export const CURRENT_PERSON = { token: 'current_person' } as const;
+
+/** One test of a condition, in the shape page queries use. `field` is an API name, which never changes; labels can. */
+export interface ConditionFilter {
+  field: string;
+  op: 'is';
+  value: typeof CURRENT_PERSON | boolean;
 }
 
-/** The condition that a Person record is the viewer's own. People have no field that says so; the record itself does. */
-export const OWN_PERSON_WHEN = 'this person is the current person';
+/** Limits one column of a field's access to records that meet every filter. */
+export interface FieldCondition {
+  column: AccessColumn;
+  filters: ConditionFilter[];
+}
+
+/** The filter that a Person record is the viewer's own. People have no field that says so; the record's ID does. */
+export const OWN_PERSON: ConditionFilter = { field: 'id', op: 'is', value: CURRENT_PERSON };
+
+/** The live field a condition tests. Undefined once the field is deleted, and then the condition is never met. */
+export function conditionField(table: string, code: string) {
+  return liveFieldsFor(table, null).find((field) => field.api_name === code) ?? DEMO_TABLES.find((item) => item.api_name === table)?.fields.find((field) => field.api_name === code);
+}
+
+/** A condition in words, with each field's label as it is now: "'Assigned to' is the current person". */
+export function conditionWhen(table: string, condition: Pick<FieldCondition, 'filters'>): string {
+  return condition.filters
+    .map(({ field, value }) => {
+      const is = typeof value === 'boolean' ? `is ${value}` : 'is the current person';
+      if (field === 'id') return `this ${table === 'Person' ? 'person' : 'record'} ${is}`;
+      const label = conditionField(table, field)?.label;
+      return label ? `'${label}' ${is}` : `'${field}' (a deleted field) ${is}`;
+    })
+    .join(' and ');
+}
+
+/** What a permissions row shows for a field's condition, or undefined when it has none. */
+export function conditionNote(role: RoleDraft, table: string, code: string) {
+  const condition = conditionOf(role, table, code);
+  return condition && { column: condition.column, summary: conditionSummary(table, condition) };
+}
+
+/** "Edit only when 'Assigned to' is the current person". */
+export function conditionSummary(table: string, condition: FieldCondition): string {
+  return `${ACCESS_COLUMNS.find((item) => item.column === condition.column)?.label ?? condition.column} only when ${conditionWhen(table, condition)}`;
+}
 
 export interface RoleSummaryBlock {
   /** `config` uses "items"; `table` uses "fields of Project's / Company's …". */
@@ -227,13 +264,6 @@ const DEMO_TABLES: Array<{ api_name: string; label: string; fields: Array<{ api_
   },
 ];
 
-const DEMO_FIELDS: Record<string, Array<{ api_name: string; label: string }>> = {
-  Shot: [
-    { api_name: 'guest', label: 'Guest' },
-    { api_name: 'hide_from_execs', label: 'Hide from executives' },
-  ],
-};
-
 export function roleTables(scope: RoleScope = 'project') {
   const fromSchema = tables
     .filter((table) => (scope === 'project' ? table.fields.some((field) => field.api_name === 'project') : true))
@@ -249,11 +279,7 @@ export function roleTables(scope: RoleScope = 'project') {
     return [
       ...fromSchema,
       ...DEMO_TABLES.map((table) => ({ ...table, fields: table.fields })),
-    ].map((table) => {
-      const extras = DEMO_FIELDS[table.api_name] ?? [];
-      const seen = new Set(table.fields.map((field) => field.api_name));
-      return { ...table, fields: [...table.fields, ...extras.filter((field) => !seen.has(field.api_name))] };
-    }).map(withRoleReverses);
+    ].map(withRoleReverses);
   }
   return fromSchema.map(withRoleReverses);
 }
@@ -300,7 +326,7 @@ export function permissionApiPayload(role: RoleDraft) {
         Object.fromEntries(
           Object.entries(fields).map(([code, condition]) => [
             code,
-            { column: condition.column, when: condition.when },
+            { column: condition.column, filters: condition.filters },
           ]),
         ),
       ]),
@@ -482,11 +508,17 @@ export function setConfigAccess(role: RoleDraft, itemId: string, column: AccessC
   return { ...role, config: { ...role.config, [itemId]: toggleAccess(current, column) } };
 }
 
+/** A condition already put in words, for the permission's summary. */
+interface SummaryCondition {
+  column: AccessColumn;
+  when: string;
+}
+
 function sameAccess(a: FieldAccess, b: FieldAccess): boolean {
   return accessLabel(a) === accessLabel(b);
 }
 
-function exceptionPhrase(label: string, access: FieldAccess, condition?: FieldCondition): string {
+function exceptionPhrase(label: string, access: FieldAccess, condition?: SummaryCondition): string {
   if (access.kind === 'hidden') return `User can NOT read '${label}'`;
   if (access.kind === 'read') {
     if (condition?.column === 'read') return `User can read '${label}' if ${condition.when}`;
@@ -505,7 +537,7 @@ function exceptionPhrase(label: string, access: FieldAccess, condition?: FieldCo
 
 function summarizeItems(
   subject: string,
-  items: Array<{ api_name: string; label: string; access: FieldAccess; condition?: FieldCondition }>,
+  items: Array<{ api_name: string; label: string; access: FieldAccess; condition?: SummaryCondition }>,
 ): RoleSummaryBlock | null {
   if (!items.length) return null;
   const isConfig = subject === 'Configuration' || subject === 'Company access';
@@ -621,7 +653,7 @@ export function summarizeRoleBlocks(role: RoleDraft): RoleSummaryBlock[] {
         api_name: field.api_name,
         label: field.label,
         access: map[field.api_name] ?? HIDDEN,
-        condition: conds[field.api_name],
+        condition: conds[field.api_name] && { column: conds[field.api_name]!.column, when: conditionWhen(table.api_name, conds[field.api_name]!) },
       })),
     );
     if (!block) continue;
@@ -730,10 +762,11 @@ function projectRole(
   return { id, name, scope: 'project', starter, config, tables, conditions };
 }
 
-function conditionsOn(fieldCodes: string[], column: AccessColumn, when: string): Record<string, FieldCondition> {
-  const summary = `${ACCESS_COLUMNS.find((item) => item.column === column)?.label ?? column} only when ${when}`;
-  return Object.fromEntries(fieldCodes.map((code) => [code, { column, summary, when }]));
+function conditionsOn(fieldCodes: string[], column: AccessColumn, filters: ConditionFilter[]): Record<string, FieldCondition> {
+  return Object.fromEntries(fieldCodes.map((code) => [code, { column, filters }]));
 }
+
+const isCurrentPerson = (field: string): ConditionFilter => ({ field, op: 'is', value: CURRENT_PERSON });
 
 function companyRole(
   id: string,
@@ -748,7 +781,7 @@ function companyRole(
 
 /** Everyone's avatar can be read, and people change their own. Edit covers choosing, replacing, and removing it. */
 const withOwnAvatar = (tables: RoleDraft['tables']) => setField(tables, 'Person', 'avatar', writeAccess({ edit: true }));
-const ownAvatarCondition = (): RoleDraft['conditions'] => ({ Person: conditionsOn(['avatar'], 'edit', OWN_PERSON_WHEN) });
+const ownAvatarCondition = (): RoleDraft['conditions'] => ({ Person: conditionsOn(['avatar'], 'edit', [OWN_PERSON]) });
 
 const projectFull = {
   ...allFields('project', FULL_WRITE),
@@ -788,19 +821,12 @@ function artistTables(): RoleDraft['tables'] {
 }
 
 function artistConditions(): RoleDraft['conditions'] {
-  const assigned = "'Assigned to' is the current person";
   return {
-    Task: {
-      status: {
-        column: 'edit',
-        summary: `Edit only when ${assigned}`,
-        when: assigned,
-      },
-    },
+    Task: conditionsOn(['status'], 'edit', [isCurrentPerson('assigned_to')]),
     Version: conditionsOn(
       fieldsOf('Version', 'project').map((field) => field.api_name),
       'edit',
-      "'Created by' is the current person",
+      [isCurrentPerson('created_by')],
     ),
   };
 }
@@ -815,7 +841,7 @@ function guestTables(): RoleDraft['tables'] {
 
 function guestConditions(): RoleDraft['conditions'] {
   return {
-    Shot: conditionsOn(fieldsOf('Shot', 'project').map((field) => field.api_name), 'read', "'Guest' is the current person"),
+    Shot: conditionsOn(fieldsOf('Shot', 'project').map((field) => field.api_name), 'read', [isCurrentPerson('guest')]),
   };
 }
 
@@ -833,7 +859,7 @@ function execConditions(): RoleDraft['conditions'] {
     Shot: conditionsOn(
       fieldsOf('Shot', 'project').map((field) => field.api_name),
       'read',
-      "'Hide from executives' is false",
+      [{ field: 'hide_from_execs', op: 'is', value: false }],
     ),
   };
 }
@@ -851,7 +877,7 @@ function subConditions(): RoleDraft['conditions'] {
     Job: conditionsOn(
       fieldsOf('Job', 'project').map((field) => field.api_name),
       'read',
-      "'Subcontractor' is the current person and 'Awarded' is true",
+      [isCurrentPerson('subcontractor'), { field: 'awarded', op: 'is', value: true }],
     ),
   };
 }

@@ -59,12 +59,15 @@ import {
   appliesToTable,
   conditionOf,
   setFieldAccess,
-  OWN_PERSON_WHEN,
+  OWN_PERSON,
+  CURRENT_PERSON,
+  conditionSummary,
   setFieldCondition,
   withinLocks,
   writeLock,
   writeLocks,
   type AccessColumn,
+  type ConditionFilter,
   type FieldCondition,
   type RoleDraft,
 } from './roles';
@@ -762,6 +765,19 @@ export function ManageFieldsDialog({
     setCreating(null);
   };
 
+  /** Says what else loses by it first: the pages showing its reverse field, and the permissions with a condition on it. */
+  const askThenRemove = (field: EffectiveField) => {
+    const table = fieldTable() ?? '';
+    const places = reverseUsagePlaces(table, field, fieldPlaces);
+    const limited = sharedRoles.filter((role) => Object.values(role.conditions?.[table] ?? {}).some((condition) => condition.filters.some((filter) => filter.field === field.api_name))).map((role) => role.name);
+    const notes = [
+      places.length ? `${field.label} is used on ${places.join(', ')}. Its reverse link field leaves those places too.` : '',
+      limited.length ? `A condition of the ${limited.join(', ')} ${limited.length === 1 ? 'permission' : 'permissions'} tests ${field.label}. Without it, that access is off until the condition is changed or cleared.` : '',
+    ].filter(Boolean);
+    if (notes.length && !window.confirm(`${notes.join('\n\n')}\n\nDelete ${field.label}?`)) return;
+    removeField(field.api_name);
+  };
+
   /** Deleting a field saves at once, like Create field and each later field change. */
   const removeField = (code: string) => {
     const without = (codes: string[]) => codes.filter((item) => item !== code);
@@ -1283,11 +1299,7 @@ export function ManageFieldsDialog({
                 ? taskUsage && ((value) => taskUsage(schemaField.api_name, value))
                 : usage && ((value) => usage(schemaField.api_name, value))
             }
-            onDelete={() => {
-              const places = reverseUsagePlaces(fieldTable() ?? '', schemaField, fieldPlaces);
-              if (places.length && !window.confirm(`${schemaField.label} is used on ${places.join(', ')}. Delete it? Its reverse link field leaves those places too.`)) return;
-              removeField(schemaField.api_name);
-            }}
+            onDelete={() => askThenRemove(schemaField)}
             onFormulaPick={onFormulaPick}
             savedQuery={queryDrafts[schemaField.api_name]}
             permissions={permissionsFor()}
@@ -1325,11 +1337,7 @@ export function ManageFieldsDialog({
                 onPatch={(change) => patch(schemaField.api_name, change)}
                 onDelete={
                   canManage && !schemaField.system
-                    ? () => {
-                        const places = reverseUsagePlaces(fieldTable() ?? '', schemaField, fieldPlaces);
-                        if (places.length && !window.confirm(`${schemaField.label} is used on ${places.join(', ')}. Delete it? Its reverse link field leaves those places too.`)) return;
-                        removeField(schemaField.api_name);
-                      }
+                    ? () => askThenRemove(schemaField)
                     : undefined
                 }
                 queryDraft={
@@ -4013,17 +4021,11 @@ function conditionFields(table: string, fields: EffectiveField[]): EffectiveFiel
 }
 
 /** On People, the record itself can be the current person, so the picker offers it beside the fields. */
-const THIS_PERSON: EffectiveField = { api_name: '$this_person', label: 'This person', type: 'person', hidden: false };
+const THIS_PERSON: EffectiveField = { api_name: 'id', label: 'This person', type: 'person', hidden: false };
 
-function conditionWhen(field: EffectiveField, flag: 'true' | 'false' = 'true'): string {
-  if (field === THIS_PERSON) return OWN_PERSON_WHEN;
-  if (field.type === 'person') return `'${field.label}' is the current person`;
-  return `'${field.label}' is ${flag}`;
-}
-
-function conditionSummary(column: AccessColumn, when: string): string {
-  const label = ACCESS_COLUMNS.find((item) => item.column === column)?.label ?? column;
-  return `${label} only when ${when}`;
+function conditionFilter(field: EffectiveField, flag: 'true' | 'false'): ConditionFilter {
+  if (field === THIS_PERSON) return OWN_PERSON;
+  return { field: field.api_name, op: 'is', value: field.type === 'checkbox' ? flag === 'true' : CURRENT_PERSON };
 }
 
 /** Draft a condition for one permission: which access column, which field, and when. */
@@ -4055,15 +4057,14 @@ function FieldConditionEditor({
     (condition && columnChoices.some((item) => item.column === condition.column) ? condition.column : undefined) ??
     (columnChoices.find((item) => accessHas(access, item.column))?.column ?? columnChoices.find((item) => item.column === 'edit' && !writeLock(table, 'edit', conditionedCode))?.column ?? 'read');
   const startField =
-    (condition?.when === OWN_PERSON_WHEN ? candidates.find((item) => item === THIS_PERSON) : undefined) ??
-    candidates.find((item) => condition?.when.includes(`'${item.label}'`)) ?? candidates.find((item) => item.type === 'person') ?? candidates[0];
-  const startFlag: 'true' | 'false' = condition?.when.endsWith(" is false") ? 'false' : 'true';
+    candidates.find((item) => item.api_name === condition?.filters[0]?.field) ?? candidates.find((item) => item.type === 'person') ?? candidates[0];
+  const startFlag: 'true' | 'false' = condition?.filters[0]?.value === false ? 'false' : 'true';
   const [column, setColumn] = useState<AccessColumn>(startColumn);
   const [fieldCode, setFieldCode] = useState(startField?.api_name ?? '');
   const [flag, setFlag] = useState<'true' | 'false'>(startFlag);
   const picked = candidates.find((item) => item.api_name === fieldCode) ?? startField;
-  const when = picked ? conditionWhen(picked, picked.type === 'checkbox' ? flag : 'true') : '';
-  const ready = !!picked && !!when;
+  const next: FieldCondition | null = picked ? { column, filters: [conditionFilter(picked, flag)] } : null;
+  const ready = !!next;
   const control =
     'rounded-md border border-line-strong bg-surface px-2 text-sm text-fg outline-none focus-visible:border-accent';
   if (candidates.length === 0) {
@@ -4123,7 +4124,7 @@ function FieldConditionEditor({
           <span className="pb-1.5 text-sm text-fg-muted">is the current person</span>
         )}
       </div>
-      {ready && <p className="font-mono text-xs text-fg-subtle">{conditionSummary(column, when)}</p>}
+      {next && <p className="font-mono text-xs text-fg-subtle">{conditionSummary(table, next)}</p>}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -4131,7 +4132,7 @@ function FieldConditionEditor({
           style={height}
           disabled={!ready}
           title={ready ? `Keep this condition for ${fieldName}` : 'Pick a field for the condition first'}
-          onClick={() => ready && onKeep({ column, when, summary: conditionSummary(column, when) })}
+          onClick={() => next && onKeep(next)}
         >
           Keep condition
         </button>
@@ -4232,7 +4233,7 @@ function FieldPermissions({
                 <AccessRow
                   rowLabel={role.name}
                   access={access}
-                  condition={condition}
+                  condition={condition && { column: condition.column, summary: conditionSummary(table, condition) }}
                   disabledReason={locked}
                   lockedColumns={!locked ? writeLocks(table, field.api_name) : undefined}
                   flashColumn={flash?.roleId === role.id ? flash.column : undefined}
@@ -4251,7 +4252,7 @@ function FieldPermissions({
                       title={
                         locked ??
                         (condition
-                          ? `${condition.summary}. Click to change or clear it.`
+                          ? `${conditionSummary(table, condition)}. Click to change or clear it.`
                           : `Limit ${role.name}'s access to ${fieldName} with a condition`)
                       }
                       onClick={() => setEditing(open ? null : role.id)}

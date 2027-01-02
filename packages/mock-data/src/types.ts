@@ -517,6 +517,9 @@ export interface Shot {
   /** Calculated: due_date - 4 weeks. */
   animation_due: string;
   assets: string[];
+  /** The client or guest who may see this shot. */
+  guest?: string;
+  hide_from_execs?: boolean;
   camera_roll?: string;
   created_at: string;
   created_by: string;

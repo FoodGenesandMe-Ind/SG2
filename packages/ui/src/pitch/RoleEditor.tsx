@@ -14,7 +14,7 @@ import {
   activeProjects,
   blankRole,
   columnState,
-  conditionOf,
+  conditionNote,
   configItemsFor,
   copyRole,
   writeLocks,
@@ -486,7 +486,7 @@ function RoleDetail({
                   key={field.api_name}
                   rowLabel={field.label}
                   access={follows && ownerTable !== 'links' ? accessOf(role, ownerTable ?? '', ownerField ?? '') : accessOf(role, table.api_name, field.api_name)}
-                  condition={follows && ownerTable !== 'links' ? conditionOf(role, ownerTable ?? '', ownerField ?? '') : conditionOf(role, table.api_name, field.api_name)}
+                  condition={follows && ownerTable !== 'links' ? conditionNote(role, ownerTable ?? '', ownerField ?? '') : conditionNote(role, table.api_name, field.api_name)}
                   disabledReason={follows ? (ownerTable === 'links' ? `${field.label} uses the permissions of its owning field on each linked record.` : `${field.label} uses the permissions of ${ownerLabel} > ${ownerFieldLabel}. Change them on that field.`) : undefined}
                   lockedColumns={!follows ? writeLocks(table.api_name, field.api_name) : undefined}
                   onToggle={(column) => {

@@ -13,7 +13,7 @@ const height = { height: 'var(--sgp-row-compact)' };
 export function useReadableRecycled(viewerId: string) {
   const all = useRecycled();
   const [roles] = useProjectRoles();
-  return { all, roles, items: all.filter((item) => canReadRecord(roles, viewerId, item.table, item.record, [])) };
+  return { all, roles, items: all.filter((item) => canReadRecord(roles, viewerId, item.table, item.record)) };
 }
 
 export function RecycleBinPage({ viewerId, onAction }: { viewerId: string; onAction?: (label: string, undo: () => void) => void }) {

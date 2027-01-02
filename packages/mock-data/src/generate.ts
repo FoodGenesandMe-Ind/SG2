@@ -444,6 +444,11 @@ for (const note of notes) {
 
 export const shots: Shot[] = [...animationShots, ...teaserShots];
 
+// The studio's client is the guest on the opening sequence and the teaser's first shot.
+for (const shot of shots) {
+  if (shot.sequence === 'seq010' || shot.id === teaserShots[0]?.id) shot.guest = 'p15';
+}
+
 {
   const streetHave = shots.filter((shot) => shot.assets.includes('a-street')).length;
   const poleHave = shots.filter((shot) => shot.assets.includes('a-pole')).length;

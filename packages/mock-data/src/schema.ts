@@ -265,6 +265,9 @@ const catalog: TableDef[] = [
         formula: { op: 'subtract', args: [{ field: 'due_date' }, { duration: { weeks: 4 } }] },
       },
       { api_name: 'assets', label: 'Assets', type: 'multi_link', linkTo: ['Asset'] },
+      // Example custom fields that the starter Guest and Studio executive permissions test.
+      { api_name: 'guest', label: 'Guest', type: 'person' },
+      { api_name: 'hide_from_execs', label: 'Hide from executives', type: 'checkbox' },
       {
         api_name: 'asset_status',
         label: 'Asset status',

@@ -689,7 +689,7 @@ export function Specimen({
       const record = liveRecordsOf(code).find((item) => item.id === id);
       if (!record) continue;
       const own = projectFields(code, typeof record.project === 'string' ? record.project : null);
-      const blocked = own.filter((field) => field.api_name in patch && !field.reverseOf).map((field) => conditionBlock(projectRoles, viewerId, null, code, record, field, own)).find(Boolean);
+      const blocked = own.filter((field) => field.api_name in patch && !field.reverseOf).map((field) => conditionBlock(projectRoles, viewerId, null, code, record, field)).find(Boolean);
       if (blocked) {
         setOffPageNotice(blocked);
         return;
@@ -785,7 +785,7 @@ export function Specimen({
   const groupMatch = draft.queryGroupMatch ?? normalizeGroupMatch(dataPage.query);
   const matchedBy = (groups: typeof queryGroups, how: typeof groupMatch) =>
     patchedPage.allRecords.filter((record) => recordMatchesFilterGroups(record, groups, how, { fields: patchedFields, projectId }));
-  const readableOf = (records: AnyRecord[]) => records.filter((record) => canReadRecord(projectRoles, viewerId, table, record, patchedFields));
+  const readableOf = (records: AnyRecord[]) => records.filter((record) => canReadRecord(projectRoles, viewerId, table, record));
   const matched = matchedBy(queryGroups, groupMatch);
   const readable = readableOf(matched);
   const restrictedCount = matched.length - readable.length;
@@ -809,7 +809,7 @@ export function Specimen({
   /** The search box narrows what the Filters panel leaves. */
   const found = searchRecords(afterQuickFilter, pageSearch, kind.nameField, draft.columns ?? dataPage.query.columns ?? [], sortFields, (code, id) => {
     const linked = liveRecordsOf(code).find((record) => record.id === id);
-    return !!linked && canReadRecord(projectRoles, viewerId, code, linked, [...(resolveTableConfig(code, projectId)?.fields ?? []), ...(extraByTable[code] ?? [])]);
+    return !!linked && canReadRecord(projectRoles, viewerId, code, linked);
   });
   const pageBase: TablePageModel = {
     ...patchedPage,
@@ -1315,7 +1315,7 @@ export function Specimen({
     canEdit: (code, record) => canEditRecord(projectRoles, viewerId, code, record, projectFields(code, typeof record.project === 'string' ? record.project : null)),
     lockOf: (_code, id) => lockOf(id),
     editBlock: (code, record, field) =>
-      conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, code, record, field, code === table ? manageFields : projectFields(code, projectId)),
+      conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, code, record, field),
   };
   /** Query fields read linked records with this session's edits, and open them like any link. */
   const querySource: QuerySource = {
@@ -1391,7 +1391,7 @@ export function Specimen({
       return hostRecords.get(code)!;
     },
     fieldsOf: tabFieldsOf,
-    canRead: (code, record) => canReadRecord(projectRoles, viewerId, code, record, tabFieldsOf(code, typeof record.project === 'string' ? record.project : null)),
+    canRead: (code, record) => canReadRecord(projectRoles, viewerId, code, record),
     canEdit: (code, project) => canEditTable(projectRoles, viewerId, project, code, tabFieldsOf(code, project)),
     canConfigure: (project) => canConfigurePages(projectRoles, viewerId, project),
     permissionName: (project) => permissionNameFor(projectRoles, viewerId, project),
@@ -1399,7 +1399,7 @@ export function Specimen({
     lockOf,
     editBlockFor: (code) => (record, field) => {
       const project = typeof record.project === 'string' ? record.project : projectId;
-      return conditionBlock(projectRoles, viewerId, project, code, record, field, tabFieldsOf(code, project));
+      return conditionBlock(projectRoles, viewerId, project, code, record, field);
     },
     canManageStatuses: (project) => (project ? projectConfigWrites(viewerId, project, 'manageStatusFields', memberships, projectRoles) : canManageSchema),
     projectFormatsOf: (code, project) => projectFormatsBy[code] ?? projectConditionalFormats.find((item) => item.projectId === project && item.table === code)?.formats ?? [],
@@ -1415,11 +1415,11 @@ export function Specimen({
     undoableSave,
   };
   /** A field the viewer may edit only under a condition reads only on records that do not meet it. */
-  const editBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, table, record, field, manageFields);
-  const taskEditBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, 'Task', record, field, taskFields);
+  const editBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, table, record, field);
+  const taskEditBlock: EditBlock = (record, field) => conditionBlock(projectRoles, viewerId, basePage.projectId ?? null, 'Task', record, field);
   const fieldRead = (code: string, field: EffectiveField) => canReadField(projectRoles, viewerId, projectId, code, field);
   const linkRead: LinkRead = (linkedTableCode, id, through) => {
-    if (!canReadLinkedRecord(projectRoles, viewerId, projectId, linkedTableCode, id, tabFieldsOf(linkedTableCode, projectId), recordSource.overrides)) return false;
+    if (!canReadLinkedRecord(projectRoles, viewerId, projectId, linkedTableCode, id, recordSource.overrides)) return false;
     const owner = through?.reverseOf?.split('.')[1];
     const record = owner ? recordById(linkedTableCode, id, recordSource.overrides) : undefined;
     return !owner || !record || !isRestricted(shownRecord(linkedTableCode, record), owner);
@@ -1722,7 +1722,7 @@ export function Specimen({
         const name = recordName(def.api_name, record);
         if (!name.toLowerCase().includes(needle)) continue;
         const project = typeof record.project === 'string' ? record.project : null;
-        if (!canReadRecord(projectRoles, viewerId, def.api_name, record, projectFields(def.api_name, project))) continue;
+        if (!canReadRecord(projectRoles, viewerId, def.api_name, record)) continue;
         const kind = tableKind(def.api_name, project);
         hits.push({
           table: def.api_name,
@@ -1863,7 +1863,7 @@ export function Specimen({
                       ? pageContent()
                       : page === 'wiki'
                         ? <WikiPage page={wikiPage(pageId)!} />
-                        : <DashboardPage page={dashboardPage(pageId)} canRead={(code, record) => canReadRecord(projectRoles, viewerId, code, record, [])} />}
+                        : <DashboardPage page={dashboardPage(pageId)} canRead={(code, record) => canReadRecord(projectRoles, viewerId, code, record)} />}
             </div>
           </RecordNavContext.Provider>
           {page === 'table' && pageId !== HOME_PAGE_ID && !detail && (

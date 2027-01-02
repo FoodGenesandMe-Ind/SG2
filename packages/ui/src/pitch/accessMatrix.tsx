@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Icon } from './Icon';
-import { ACCESS_COLUMNS, accessHas, type AccessColumn, type FieldAccess, type FieldCondition } from './roles';
+import { ACCESS_COLUMNS, accessHas, type AccessColumn, type FieldAccess } from './roles';
 
 /** Label column + Hidden / Read / Create / Edit / Delete (fixed width, no wrap). */
 export const MATRIX_COLS = 'grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem_2.75rem_2.75rem]';
@@ -14,6 +14,12 @@ export const MATRIX_COLS_WITH_CONDITION =
 const LABEL_SPAN = 'col-span-3 @[30rem]:col-span-1';
 const CONDITION_SPAN = 'col-span-2 @[30rem]:col-span-1';
 const stacks = 'gap-y-1.5 py-1.5 @[30rem]:py-0';
+
+/** A condition as a row shows it: the column it limits, and the condition in words. */
+export interface ConditionNote {
+  column: AccessColumn;
+  summary: string;
+}
 
 const height = { height: 'var(--sgp-row-compact)' };
 
@@ -31,7 +37,7 @@ export function AccessRow({
   access: FieldAccess;
   onToggle: (column: AccessColumn) => void;
   rowLabel: string;
-  condition?: FieldCondition;
+  condition?: ConditionNote;
   /** When set, the row is read-only and every cell says why. */
   disabledReason?: string;
   /** Columns that stay locked, each with the reason shown on hover. */
