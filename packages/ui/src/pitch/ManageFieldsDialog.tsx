@@ -243,6 +243,7 @@ export function ManageFieldsDialog({
   unsaved,
   onSaveTaskFields,
   onRolesChange,
+  rolesBlocked,
   onClose,
   embedded = false,
   databaseOnly = false,
@@ -335,6 +336,8 @@ export function ManageFieldsDialog({
   onSaveTaskFields?: (fields: DraftField[], describe?: string) => void;
   /** Role edits commit at once; without this they go straight to the shared role store. */
   onRolesChange?: (roles: RoleDraft[], describe?: string) => void;
+  /** Why field permissions are greyed out for someone who may change fields. A new field then keeps its starting access. */
+  rolesBlocked?: string;
   onClose: () => void;
   /** Fill the parent instead of opening as a dialog. */
   embedded?: boolean;
@@ -1239,7 +1242,7 @@ export function ManageFieldsDialog({
         table,
         tableLabel: tables.find((item) => item.api_name === table)?.label ?? table,
         roles: draftRoles,
-        disabledReason: canManage ? undefined : 'Changing who can see and edit fields needs permission to manage the schema',
+        disabledReason: canManage ? rolesBlocked : 'Changing who can see and edit fields needs a Company permission with Manage fields and settings.',
       };
     };
     const newFieldForm = (
@@ -1359,7 +1362,7 @@ export function ManageFieldsDialog({
                     tableLabel: tables.find((item) => item.api_name === table)?.label ?? table,
                     roles: draftRoles,
                     onChange: (next: RoleDraft) => commit({ roles: draftRoles.map((role) => (role.id === next.id ? next : role)) }),
-                    disabledReason: canManage ? undefined : 'Changing who can see and edit fields needs permission to manage the schema',
+                    disabledReason: canManage ? rolesBlocked : 'Changing who can see and edit fields needs a Company permission with Manage fields and settings.',
                   };
                 })()}
               />

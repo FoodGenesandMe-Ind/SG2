@@ -572,6 +572,7 @@ export function TabPage({
                 onSave={saveConfigure}
                 onSaveTaskFields={(next, describe) => host.undoableSave(tableLabel('Task'), () => host.saveFields('Task', next), describe)}
                 onRolesChange={host.onRolesChange}
+                rolesBlocked={host.rolesBlocked}
                 onClose={() => setConfigure(null)}
               />
             </ThemedPortal>

@@ -1,6 +1,5 @@
-import { changeDecisions, fieldConfigLayers, permissions, statusValues, templates } from './company';
+import { changeDecisions, fieldConfigLayers, statusValues, templates } from './company';
 import { folders, pages, tablePlacements } from './pages';
-import { people } from './people';
 import { projects } from './project';
 import { tableHasProject, tables } from './schema';
 import type {
@@ -413,31 +412,4 @@ export function buildNavTree(viewerId: string, extraPages: Page[] = [], options:
   }
 
   return { company, projects: projectLevels, archived: archivedLevels, templates: templateLevels };
-}
-
-// ---------------------------------------------------------------------------
-// Permissions
-// ---------------------------------------------------------------------------
-
-export interface EffectivePermissions {
-  setNames: string[];
-  can_approve: boolean;
-  sees_financials: boolean;
-  manages_schema: boolean;
-  creates_shared_pages: boolean;
-  read_only: boolean;
-}
-
-/** A person's company permission. Project permissions govern project records separately. */
-export function permissionsFor(personId: string): EffectivePermissions {
-  const id = people.find((p) => p.id === personId)?.company_permission;
-  const sets = permissions.filter((s) => s.id === id);
-  return {
-    setNames: sets.map((s) => s.name),
-    can_approve: sets.some((s) => s.can_approve),
-    sees_financials: sets.some((s) => s.sees_financials),
-    manages_schema: sets.some((s) => s.manages_schema),
-    creates_shared_pages: sets.some((s) => s.creates_shared_pages),
-    read_only: sets.length > 0 && sets.every((s) => s.read_only),
-  };
 }

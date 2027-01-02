@@ -1,4 +1,4 @@
-import { buildNavTree, company as studio, pages as savedPages, permissionsFor, resolvePageScope, resolveTableConfig, tablePlacements, sameScope, type EffectiveTable, type NavLevel, type Page, type PageScope } from '@sgp/mock-data';
+import { buildNavTree, company as studio, pages as savedPages, resolvePageScope, resolveTableConfig, tablePlacements, sameScope, type EffectiveTable, type NavLevel, type Page, type PageScope } from '@sgp/mock-data';
 import {
   createContext,
   useContext,
@@ -12,7 +12,7 @@ import { Icon } from './Icon';
 import { PaneResizeHandle } from './paneResize';
 import { archiveLockReason } from './recordLocks';
 import { COMPANY_FOLDER_NAV, companyNavVisible, projectIdsFor } from './roles';
-import { useCompanyAssignments, useCompanyRoles, useMemberships, useSessionProjects } from './roleStore';
+import { companyWrites, useCompanyAssignments, useCompanyRoles, useMemberships, useSessionProjects } from './roleStore';
 import { defaultTablePages, pageProject, VIEW_ICON } from './tablePage';
 import { useArchivedProjects } from './archiveStore';
 import { useProjectIcons } from './projectIconStore';
@@ -302,7 +302,7 @@ function TableRows({ tables, depth, projectId, folderId }: { tables: EffectiveTa
     })
     .map((table) => {
       // Whoever can open Permissions can give themselves any permission, so it takes the Company permission to manage them.
-      if (table.api_name === 'Permission' && !permissionsFor(viewerId).manages_schema) return null;
+      if (table.api_name === 'Permission' && !companyWrites(viewerId, 'manageRoles')) return null;
       if (table.api_name === 'Permission') {
         return (
           <Row

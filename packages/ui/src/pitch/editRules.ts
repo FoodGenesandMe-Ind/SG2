@@ -1,10 +1,10 @@
-import { permissionsFor, tableHasProject, tables, type EffectiveField } from '@sgp/mock-data';
+import { tableHasProject, tables, type EffectiveField } from '@sgp/mock-data';
 import { createContext } from 'react';
 import { fullRecord, RESTRICTED, type ReadAccess } from './hiddenFields';
 import { findRecord, idsOfValue, nameKey, type AnyRecord } from './records';
 import { conditionField, conditionOf, conditionSummary, hidesField, projectConfigWrites, roleConfigWrites, type FieldCondition, type RoleDraft } from './roles';
 import { liveFieldsFor } from './reverseLinks';
-import { getCompanyAssignments, getCompanyRoles, getMemberships } from './roleStore';
+import { companyWrites, getCompanyAssignments, getCompanyRoles, getMemberships } from './roleStore';
 
 /** Shown in place of a linked record the viewer cannot read. */
 export const RESTRICTED_LINK = RESTRICTED;
@@ -151,12 +151,12 @@ export function readAccessFor(roles: RoleDraft[], viewerId: string, fieldsOf: (t
 /** Whether the viewer may lock and unlock this record. Its project's permission decides, or the Company one when it has no project. */
 export function canLockRecord(roles: RoleDraft[], viewerId: string, table: string, record: AnyRecord): boolean {
   const role = roleForRecord(roles, viewerId, table, record);
-  return role?.scope === 'project' ? roleConfigWrites(role, 'lockRecords') : !!role && permissionsFor(viewerId).manages_schema;
+  return !!role && roleConfigWrites(role, 'lockRecords');
 }
 
 /** Whether the viewer may lock any record of this table here. Each record then decides. */
 export function canLockHere(roles: RoleDraft[], viewerId: string, projectId: string | null, table: string): boolean {
-  return rolesHere(roles, viewerId, projectId, table).some((role) => (role.scope === 'project' ? roleConfigWrites(role, 'lockRecords') : permissionsFor(viewerId).manages_schema));
+  return rolesHere(roles, viewerId, projectId, table).some((role) => roleConfigWrites(role, 'lockRecords'));
 }
 
 /**
@@ -227,7 +227,17 @@ export function canEditTable(roles: RoleDraft[], viewerId: string, projectId: st
  * mix: "Configure pages" on the project decides in a project, and the Company permission decides on Company pages.
  */
 export function canConfigurePages(roles: RoleDraft[], viewerId: string, projectId: string | null): boolean {
-  return projectId ? projectConfigWrites(viewerId, projectId, 'configure', getMemberships(), roles) : permissionsFor(viewerId).creates_shared_pages;
+  return projectId ? projectConfigWrites(viewerId, projectId, 'configure', getMemberships(), roles) : companyWrites(viewerId, 'configure');
+}
+
+/** Whether the viewer may create, move, and delete any shared page or folder here. A page's owner may always delete their own. */
+export function canManageSharedPages(roles: RoleDraft[], viewerId: string, projectId: string | null): boolean {
+  return projectId ? projectConfigWrites(viewerId, projectId, 'manageSharedPages', getMemberships(), roles) : companyWrites(viewerId, 'manageSharedPages');
+}
+
+/** Whether the viewer may change who is on this project: its own permission allows it, or they manage permissions for the company. */
+export function canManageMembers(roles: RoleDraft[], viewerId: string, projectId: string): boolean {
+  return projectConfigWrites(viewerId, projectId, 'manageRoles', getMemberships(), roles) || companyWrites(viewerId, 'manageRoles');
 }
 
 /** The name of the one permission that decides here: the project's in a project, the Company one on Company pages. */
@@ -286,6 +296,8 @@ export function conditionBlock(
   if (field.api_name === 'locked') return canLockRecord(roles, viewerId, table, record) ? null : `${field.label}: Your permission (${role.name}) does not include locking and unlocking records.`;
   if (field.reverseOf ? access?.kind === 'hidden' : hidesField(role, table, field.api_name)) return `${field.label}: Your permission (${role.name}) does not include reading this field.`;
   if (access && !(access.kind === 'write' && access.edit)) return `${field.label}: Read only (your permission: ${role.name}).`;
+  // Edit on the field is not enough here: someone could give themselves a stronger permission.
+  if (field.permissionScope && !companyWrites(viewerId, 'manageRoles')) return `${field.label}: Your permission (${role.name}) does not include managing permissions.`;
   const condition = conditionOf(role, table, field.api_name);
   if (!condition || condition.column !== 'edit') return null;
   return conditionMet(condition, table, record, viewerId) ? null : `${field.label}: ${conditionSummary(table, condition)} (your permission: ${role.name}).`;

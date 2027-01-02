@@ -4,7 +4,6 @@ import {
   issues,
   notes,
   people,
-  permissions,
   projects,
   reels,
   sequences,
@@ -44,6 +43,13 @@ let personPermissions: (personId: string) => { company_permission?: string; proj
   project_permissions: [],
 });
 
+/** Every permission as the Permissions page has it now, so one that was added or renamed there shows everywhere. */
+let livePermissions: () => unknown[] = () => [];
+
+export function setPermissionRecords(read: () => unknown[]) {
+  livePermissions = read;
+}
+
 export function setSessionProjects(read: () => unknown[]) {
   sessionProjects = read;
 }
@@ -72,7 +78,7 @@ const SOURCES: Record<string, () => unknown[]> = {
         project_permissions: live.project_permissions,
       };
     }),
-  Permission: () => permissions,
+  Permission: () => livePermissions(),
   Template: () => templates,
   Table: () => {
     const icons = getTableIcons();

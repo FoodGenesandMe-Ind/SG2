@@ -44,6 +44,8 @@ export interface TabHost {
   /** Adds a page made from a tab to the left nav and opens it. */
   savePage: (page: TablePage) => void;
   onRolesChange: (roles: RoleDraft[], describe?: string) => void;
+  /** Why the viewer cannot change field permissions. */
+  rolesBlocked?: string;
   /** Runs a save that one undo puts back, tabs and fields together. */
   undoableSave: (context: string, run: () => void, describe?: string) => void;
 }

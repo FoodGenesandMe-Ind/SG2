@@ -324,7 +324,7 @@ export function CreateRecordDialog({
 export function NewRecordNotice({ message, onOk }: { message: string; onOk: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/70 p-4" role="presentation">
-      <div role="alertdialog" aria-label="Record created" className="flex w-full max-w-md flex-col gap-3 rounded-lg border border-line-strong bg-surface-raised p-4 text-fg shadow-lg">
+      <div role="alertdialog" aria-label="Notice" className="flex w-full max-w-md flex-col gap-3 rounded-lg border border-line-strong bg-surface-raised p-4 text-fg shadow-lg">
         <p className="text-md">{message}</p>
         <div className="flex justify-end">
           <button

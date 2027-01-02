@@ -1,4 +1,4 @@
-import { choiceOf, choiceOptions as fieldChoices, tables, type EffectiveField } from '@sgp/mock-data';
+import { choiceOf, choiceOptions as fieldChoices, tables, type EffectiveField, type NumberDisplay } from '@sgp/mock-data';
 import { useEffect, useRef, useState } from 'react';
 import type { ChoiceOption } from './ChoiceEditor';
 import { isPairField } from './connections';
@@ -9,7 +9,9 @@ import { numberEditText, parseNumberText } from './numberDisplay';
 import { linkableRecords, recordName, recordsOf, tableLabel, type AnyRecord } from './records';
 import { reverseIdsOf, reverseReadOnly } from './reverseLinks';
 
-const EDITABLE = new Set(['text', 'number', 'date', 'datetime', 'status', 'list', 'icon']);
+const NUMBERS = new Set(['number', 'currency', 'percent', 'duration']);
+const PERCENT: NumberDisplay = { style: 'percent', decimals: 0 };
+const EDITABLE = new Set([...NUMBERS, 'text', 'url', 'date', 'datetime', 'status', 'list', 'icon']);
 /** Tables the platform keeps for itself; nothing links to their records from a cell. */
 const NOT_LINKABLE = new Set(tables.filter((table) => table.linkable === false).map((table) => table.api_name));
 
@@ -29,6 +31,8 @@ export function canClear(field: EffectiveField) {
 export function fieldEditable(field: EffectiveField, table?: string) {
   if (field.related || field.api_name === 'project') return false;
   if (field.reverseOf && reverseReadOnly(field)) return false;
+  // The permission a person holds is picked from the live Company permissions.
+  if (field.permissionScope) return true;
   // A connection's two records and its name come from the link that made it.
   if (isPairField(table, field.api_name)) return false;
   // Event history is written by the platform; nobody edits those system fields in cells.
@@ -62,8 +66,9 @@ export function choiceOptions(field: EffectiveField, shot: AnyRecord): ChoiceOpt
   }
   const tables = linkTables(field);
   const options: ChoiceOption[] = [];
-  for (const table of tables.filter((code) => !NOT_LINKABLE.has(code))) {
+  for (const table of tables.filter((code) => field.permissionScope || !NOT_LINKABLE.has(code))) {
     for (const record of linkableRecords(table, shot.project ?? null)) {
+      if (field.permissionScope && record.scope !== field.permissionScope) continue;
       const label = recordName(table, record);
       // A second name (a sequence's title beside its code) helps pick it; with several tables, which table it is.
       const name = typeof record.name === 'string' && record.name !== label ? record.name : undefined;
@@ -91,9 +96,15 @@ export function fieldEditText(field: EffectiveField, shot: AnyRecord): string {
     const code = String(raw ?? '');
     return choiceOf(field, code)?.label ?? code;
   }
-  if (field.type === 'number' && typeof raw === 'number') return numberEditText(raw, field.display);
+  if (NUMBERS.has(field.type) && typeof raw === 'number') return field.type === 'percent' ? numberEditText(raw, PERCENT) : numberEditText(raw, field.display);
   if (raw == null) return '';
   return String(raw);
+}
+
+/** The number as typed, read the way the field shows it: 12 in a percent field is 12%, and 3d in a duration field is 3. */
+function numberText(field: EffectiveField, text: string) {
+  if (field.type === 'percent') return text && !text.endsWith('%') ? `${text}%` : text;
+  return field.type === 'duration' ? text.replace(/\s*d$/i, '') : text;
 }
 
 function matchChoice(field: EffectiveField, text: string): string | null {
@@ -152,9 +163,9 @@ export function commitField(
   const text = Array.isArray(input) ? (input[0] ?? '') : input;
   const trimmed = text.trim();
   let stored: string | number | null = null;
-  if (field.type === 'number') {
-    const number = parseNumberText(trimmed);
-    if (number === null) return { ok: false, reason: `Enter a number for ${field.label}.` };
+  if (NUMBERS.has(field.type)) {
+    const number = parseNumberText(numberText(field, trimmed));
+    if (number === null && (trimmed || field.type === 'number' || field.required)) return { ok: false, reason: `Enter a number for ${field.label}.` };
     stored = number;
   } else if (field.type === 'date') {
     const iso = parseDateText(trimmed);
@@ -171,7 +182,7 @@ export function commitField(
   } else if (field.type === 'icon') {
     if (!trimmed) return { ok: false, reason: 'Pick an icon.' };
     stored = trimmed;
-  } else if (field.type === 'text') {
+  } else if (field.type === 'text' || field.type === 'url') {
     if (field.unique && trimmed === '') return { ok: false, reason: `${field.label} cannot be empty.` };
     if (field.unique && uniquePeers(field, shot, shots).some((item) => item.id !== shot.id && String(item[field.api_name] ?? '').toLowerCase() === trimmed.toLowerCase())) {
       return { ok: false, reason: `Another record already has this ${field.label}.` };

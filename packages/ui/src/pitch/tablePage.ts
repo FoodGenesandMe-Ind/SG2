@@ -3,7 +3,6 @@ import {
   projectFilterOf,
   pages,
   resolveTableConfig,
-  permissions,
   projects,
   tables,
   tableHasProject,
@@ -25,7 +24,7 @@ import { personName } from './people';
 import { groupByLevels, groupingFromQuery, type DataGroup, type GroupBucket } from './grouping';
 import { isRestricted, mayRead, RESTRICTED, shownRecord } from './hiddenFields';
 import { querySortValue, splitParent } from './queryEngine';
-import { findRecord, idsOfValue, readsInSpace, recordName, recordsOf, tableIcon, type AnyRecord } from './records';
+import { findRecord, idsOfValue, readsInSpace, recordById, recordName, recordsOf, tableIcon, type AnyRecord } from './records';
 import { isProjectArchived } from './archiveStore';
 import { recycledProjectIds } from './recycleStore';
 import { getMemberships, getSessionProjects } from './roleStore';
@@ -443,7 +442,7 @@ export function projectPermissionLinks(personId: string): Array<{ id: string; na
   return getMemberships()
     .filter((item) => item.personId === personId)
     .map((item) => {
-      const permission = permissions.find((itemPermission) => itemPermission.id === item.roleId)?.name ?? item.roleId;
+      const permission = recordById('Permission', item.roleId)?.name ?? item.roleId;
       const project =
         projects.find((row) => row.id === item.projectId)?.name ??
         getSessionProjects().find((row) => row.id === item.projectId)?.name ??

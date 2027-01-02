@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { tables, type Project } from '@sgp/mock-data';
-import { setPersonPermissions, setSessionProjects } from './records';
+import { people, tables, type Permission, type Project } from '@sgp/mock-data';
+import { setPermissionRecords, setPersonPermissions, setSessionProjects } from './records';
 import {
   COMPANY_ASSIGNMENTS,
   COMPANY_ROLES,
@@ -9,6 +9,7 @@ import {
   MEMBERSHIPS,
   PROJECT_ROLES,
   READ,
+  roleConfigWrites,
   withinLocks,
   type CompanyAssignment,
   type FieldAccess,
@@ -43,6 +44,22 @@ setPersonPermissions((personId) => ({
   company_permission: companyAssignments.find((item) => item.personId === personId)?.roleId,
   project_permissions: memberships.filter((item) => item.personId === personId).map((item) => item.roleId),
 }));
+
+setPermissionRecords(() => getAllRoles().map(({ id, name, starter, scope }): Permission => ({ id, name, starter, scope })));
+
+/** Whether this person's Company permission has a switch on, such as "Manage permissions". Read live, so a change applies at once. */
+export function companyWrites(personId: string, itemId: string): boolean {
+  const roleId = companyAssignments.find((item) => item.personId === personId)?.roleId ?? 'co-default';
+  const role = companyRoles.find((item) => item.id === roleId);
+  return !!role && roleConfigWrites(role, itemId);
+}
+
+/** Why a change to Company permissions cannot be kept: it would leave nobody able to manage permissions, and no way back. */
+export function lockoutReason(roles: RoleDraft[] = companyRoles, assignments: CompanyAssignment[] = companyAssignments): string | undefined {
+  const managing = new Set(roles.filter((role) => roleConfigWrites(role, 'manageRoles')).map((role) => role.id));
+  const left = assignments.some((item) => managing.has(item.roleId) && people.find((person) => person.id === item.personId)?.person_type !== 'api_user');
+  return left ? undefined : 'Somebody has to be able to manage permissions. Give another person a Company permission with Manage permissions first.';
+}
 
 function emit() {
   for (const listener of listeners) listener();

@@ -206,7 +206,6 @@ export const PROJECT_CONFIG_ITEMS: ConfigItem[] = [
   { id: 'manageSharedPages', label: 'Manage shared pages', hint: 'Edit or delete any page in Shared pages' },
   { id: 'wikiPages', label: 'Wiki pages', hint: 'Create, edit, and delete wiki pages on this project' },
   { id: 'manageRoles', label: 'Manage permissions and members', hint: 'Change who is on the project and which permission they have' },
-  { id: 'manageFields', label: 'Manage fields', hint: 'Field changes need Company permission. A project admin configures pages and views.' },
   {
     id: 'manageStatusFields',
     label: 'Manage status fields',
@@ -245,11 +244,24 @@ export const COMPANY_NAV_ITEMS: Array<ConfigItem & { baseline?: boolean; folderI
   { id: 'tables', label: 'Tables', hint: 'Admin → Tables' },
 ];
 
-/** @deprecated Prefer configItemsFor(scope). Kept for call sites that mean project config. */
-export const CONFIG_ITEMS = PROJECT_CONFIG_ITEMS;
+/** Company permission actions (not left-nav destinations). The IDs match the project switches that do the same in a project. */
+export const COMPANY_ACTION_ITEMS: ConfigItem[] = [
+  { id: 'configure', label: 'Configure Company pages', hint: 'Open Configure and save changes to a shared Company page' },
+  { id: 'manageSharedPages', label: 'Manage shared pages', hint: 'Create, move, and delete shared Company pages and folders' },
+  { id: 'manageRoles', label: 'Manage permissions', hint: 'Open Admin → Permissions, and change what every permission allows and who holds it' },
+  { id: 'manageFields', label: 'Manage fields and settings', hint: 'Change tables and fields for the whole company, and change Admin → Settings' },
+  { id: 'lockRecords', label: 'Lock and unlock records', hint: 'Lock and unlock records that have no project' },
+  { id: 'shareByLink', label: 'Share by link', hint: 'Publish a view-only link to a Company page' },
+];
+
+/** Switches with nothing to switch yet, each with the reason its boxes are greyed out. */
+export const UNUSED_CONFIG_ITEMS: Record<string, string> = {
+  approve: 'There is no approve action yet, so this has nothing to allow. It opens when reviews are built.',
+  wikiPages: 'Wiki pages can only be read for now, so this has nothing to allow. It opens when wiki editing is built.',
+};
 
 export function configItemsFor(scope: RoleScope): ConfigItem[] {
-  return scope === 'company' ? COMPANY_NAV_ITEMS : PROJECT_CONFIG_ITEMS;
+  return scope === 'company' ? [...COMPANY_NAV_ITEMS, ...COMPANY_ACTION_ITEMS] : PROJECT_CONFIG_ITEMS;
 }
 
 const DEMO_TABLES: Array<{ api_name: string; label: string; fields: Array<{ api_name: string; label: string }> }> = [
@@ -453,7 +465,7 @@ export function setConfigColumn(role: RoleDraft, column: AccessColumn, lockStatu
   const next: Record<string, FieldAccess> = {};
   for (const item of configItemsFor(role.scope)) {
     const access = role.config[item.id] ?? HIDDEN;
-    if (lockStatusWrites && item.id === 'manageStatusFields' && (column === 'create' || column === 'edit' || column === 'delete')) {
+    if (UNUSED_CONFIG_ITEMS[item.id] || (lockStatusWrites && item.id === 'manageStatusFields' && (column === 'create' || column === 'edit' || column === 'delete'))) {
       next[item.id] = access;
       continue;
     }
@@ -503,6 +515,7 @@ export function setFieldCondition(
 }
 
 export function setConfigAccess(role: RoleDraft, itemId: string, column: AccessColumn, lockStatusWrites = false): RoleDraft {
+  if (UNUSED_CONFIG_ITEMS[itemId]) return role;
   if (lockStatusWrites && itemId === 'manageStatusFields' && (column === 'create' || column === 'edit' || column === 'delete')) return role;
   const current = role.config[itemId] ?? HIDDEN;
   return { ...role, config: { ...role.config, [itemId]: toggleAccess(current, column) } };
@@ -908,6 +921,7 @@ function accountingCompanyConfig(): Record<string, FieldAccess> {
   for (const id of ['projects', 'events'] as const) {
     config[id] = READ;
   }
+  for (const id of ['configure', 'manageSharedPages'] as const) config[id] = FULL_WRITE;
   return config;
 }
 
@@ -965,10 +979,10 @@ export function projectConfigWrites(
   return !!role && roleConfigWrites(role, itemId);
 }
 
-/** Whether a project permission can change a Configuration permissions item. */
+/** Whether a permission has one of its switches on. */
 export function roleConfigWrites(role: RoleDraft, itemId: string): boolean {
   // Permissions saved before an item existed fall back to their starter's setting for it.
-  const access = role.config[itemId] ?? PROJECT_ROLES.find((item) => item.id === role.id)?.config[itemId];
+  const access = role.config[itemId] ?? [...PROJECT_ROLES, ...COMPANY_ROLES].find((item) => item.id === role.id)?.config[itemId];
   return access?.kind === 'write';
 }
 

@@ -73,6 +73,8 @@ export interface FieldDef {
   /** Shipped with the product; can be relabeled and hidden, not deleted. */
   system?: boolean;
   linkTo?: string[];
+  /** A field that holds a person's permission. It lists only this kind, and sets the permission they really have. */
+  permissionScope?: 'company';
   /** The other side of a link kept on another table ("Task.link"). Read-only here; edit it on that table. */
   reverseOf?: string;
   /** Calculated and summary fields only. */
@@ -397,11 +399,8 @@ export interface Permission {
   name: string;
   /** Starter permission shipped with the product; clients can still edit it. */
   starter: boolean;
-  can_approve: boolean;
-  sees_financials: boolean;
-  manages_schema: boolean;
-  creates_shared_pages: boolean;
-  read_only: boolean;
+  /** Company permissions are held by a person. Project permissions are held by a person on one project. */
+  scope: 'company' | 'project';
 }
 
 // ---------------------------------------------------------------------------

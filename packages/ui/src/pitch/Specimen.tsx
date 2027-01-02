@@ -2,7 +2,6 @@ import {
   company,
   pages,
   people,
-  permissionsFor,
   resolvePageScope,
   type EffectiveField,
   normalizeFilterGroups,
@@ -82,11 +81,11 @@ import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFie
 import { canConfigurePages, canEditRecord, canEditTable, canLockHere, canLockRecord, CONFIGURE_BLOCKED, canReadLinkedRecord, canReadRecord, canReadField, conditionBlock, permissionNameFor, recordBlock, EditBlockContext, FieldReadContext, LinkReadContext, readAccessFor, type EditBlock, type LinkRead } from './editRules';
 import { excludesNote, fullRecord, isRestricted, leavesOut, setReadAccess, shownLevels, shownRecord } from './hiddenFields';
 import { addLockReason, archiveLockReason, deleteLockReason, lockOf, setLockContext, writeLockReason } from './recordLocks';
-import { projectConfigWrites, writeLock, type RoleDraft } from './roles';
+import { projectConfigWrites, writeLock, type CompanyAssignment, type RoleDraft } from './roles';
 import { CreateProjectDialog } from './CreateProjectDialog';
 import { CreateRecordDialog, NewRecordNotice } from './CreateRecordDialog';
 import { NewRecordContext, type NewRecordSignal } from './recordPages';
-import { getAllRoles, setAllRoles, useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
+import { companyWrites, getAllRoles, getCompanyAssignments, lockoutReason, setAllRoles, setCompanyAssignments, useCompanyAssignments, useCompanyRoles, useMemberships, useProjectRoles, useSessionProjects } from './roleStore';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
 import { noteSubject } from './notes';
 import { PAGE_SEARCH_TITLE, searchRecords } from './pageSearch';
@@ -596,7 +595,7 @@ export function Specimen({
     projectConditionalFormats.find((p) => p.projectId === projectId && p.table === table)?.formats ??
     [];
   const setProjectFormats = (formats: ConditionalFormat[]) => setProjectFormatsBy((all) => ({ ...all, [table]: formats }));
-  const editBatch = useRef<{ table: string; before: Record<string, Partial<AnyRecord> | undefined>; bin?: RecycleSnapshot } | null>(null);
+  const editBatch = useRef<{ table: string; before: Record<string, Partial<AnyRecord> | undefined>; bin?: RecycleSnapshot; permissions?: CompanyAssignment[] } | null>(null);
   const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
   const tableWords = (code: string) => {
     const label = tableLabel(code);
@@ -640,6 +639,11 @@ export function Specimen({
     setAllRoles(roles);
     offerUndo(describe ? `undo: ${describe}` : 'undo: permissions change', () => setAllRoles(before));
   };
+  const saveAssignments = (next: CompanyAssignment[]) => {
+    setCompanyAssignments(next);
+    // A person created in this session is not in the saved list the live permission is laid over.
+    setAddedRecords((all) => (all.Person ? { ...all, Person: all.Person.map((item) => ({ ...item, company_permission: next.find((row) => row.personId === item.id)?.roleId ?? 'co-default' })) } : all));
+  };
   const noteRecordEdit = (code: string, id: string) => {
     if (!editBatch.current || editBatch.current.table !== code) {
       editBatch.current = { table: code, before: {} };
@@ -652,6 +656,7 @@ export function Specimen({
         const words = tableWords(batch.table);
         offerUndo(undoLabel('edit', ids.length, words.singular, words.plural), () => {
           if (batch.bin) restoreRecycleBin(batch.bin);
+          if (batch.permissions) saveAssignments(batch.permissions);
           setRecordPatches((all) => {
             const nextTable = { ...all[batch.table] };
             for (const recordId of ids) {
@@ -680,12 +685,24 @@ export function Specimen({
     }
     if (!(id in editBatch.current.before)) editBatch.current.before[id] = recordPatchesRef.current[code]?.[id];
   };
+  /** A person's Company permission lives with the permissions, not on the record, so an edit to it is taken out and saved there. */
+  const withoutPermissions = (asked: ReverseWrite[]) => {
+    const permissions: CompanyAssignment[] = [];
+    const writes = asked.flatMap((write) => {
+      if (write.table !== 'Person' || !('company_permission' in write.patch)) return [write];
+      const { company_permission: roleId, ...patch } = write.patch;
+      permissions.push({ personId: write.id, roleId: String(roleId) });
+      return Object.keys(patch).length ? [{ ...write, patch }] : [];
+    });
+    return { writes, permissions };
+  };
   /** Every record edit goes through here, so links, connection records, Recycle bin, and undo stay in step. */
-  const writeRecords = (writes: ReverseWrite[]) => {
+  const writeRecords = (asked: ReverseWrite[]) => {
+    const { writes, permissions } = withoutPermissions(asked);
     // Every page checks locks before it gets here and says why. This keeps a route that did not from writing.
-    if (writeLockReason(writes)) return;
+    if (writeLockReason(asked)) return;
     // The same for permissions: a link edited from the other side can reach a record in a project the viewer cannot edit.
-    for (const { table: code, id, patch } of writes) {
+    for (const { table: code, id, patch } of asked) {
       const record = liveRecordsOf(code).find((item) => item.id === id);
       if (!record) continue;
       const own = projectFields(code, typeof record.project === 'string' ? record.project : null);
@@ -694,6 +711,18 @@ export function Specimen({
         setOffPageNotice(blocked);
         return;
       }
+    }
+    if (permissions.length) {
+      const held = getCompanyAssignments();
+      const next = [...held.filter((item) => !permissions.some((change) => change.personId === item.personId)), ...permissions];
+      const lockout = lockoutReason(undefined, next);
+      if (lockout) {
+        setOffPageNotice(lockout);
+        return;
+      }
+      for (const { personId } of permissions) noteRecordEdit('Person', personId);
+      if (editBatch.current) editBatch.current.permissions ??= held;
+      saveAssignments(next);
     }
     for (const write of writes) {
       noteRecordEdit(write.table, write.id);
@@ -916,7 +945,9 @@ export function Specimen({
   const ganttProps = { layout: draft.gantt, onLayout: (gantt: GanttLayout) => update(() => ({ gantt })) };
   const canFormat =
     !!current && (current.shared ? canConfigurePages(projectRoles, viewerId, basePage.projectId ?? null) : current.ownerId === viewerId);
-  const canManageSchema = permissionsFor(viewerId).manages_schema;
+  const canManageSchema = companyWrites(viewerId, 'manageFields');
+  const canManagePermissions = companyWrites(viewerId, 'manageRoles');
+  const rolesBlocked = canManagePermissions ? undefined : 'Changing who can see and edit fields needs a Company permission with Manage permissions.';
   const lockedField: EffectiveField = { api_name: 'locked', label: 'Locked', type: 'checkbox', system: true, hidden: false };
   setReverseWriter(writeRecords);
   setLockContext(locks, liveRecordsOf, (code) => projectFields(code, projectId));
@@ -1248,6 +1279,8 @@ export function Specimen({
       ...(basePage.projectId ? { project: basePage.projectId } : {}),
       ...(status && values.status == null ? { status } : {}),
       ...values,
+      // Everyone has one Company permission, and a new person starts with the one that opens the least.
+      ...(table === 'Person' ? { company_permission: 'co-default' } : {}),
       created_at: now,
       created_by: viewerId,
       updated_at: now,
@@ -1412,6 +1445,7 @@ export function Specimen({
     placesFor,
     savePage: (page) => addPage(page, `undo: save as ${page.name}`),
     onRolesChange: undoableRoles,
+    rolesBlocked,
     undoableSave,
   };
   /** A field the viewer may edit only under a condition reads only on records that do not meet it. */
@@ -1814,7 +1848,7 @@ export function Specimen({
                 : pageId === HOME_PAGE_ID
                   ? homeContent
                   : pageId === PERMISSIONS_PAGE_ID
-                    ? !canManageSchema ? (
+                    ? !canManagePermissions ? (
                       <p className="p-8 text-center text-sm text-fg-subtle">Your Company permission does not include managing permissions.</p>
                     ) : <RoleEditor fill pageCrumbs={pageTrailCrumbs()} onAction={(label, undo) => offerUndo(label, undo)} />
                     : pageId === RECYCLE_BIN_PAGE_ID
@@ -1834,7 +1868,7 @@ export function Specimen({
                           </div>
                           <SettingsPage
                             tableLabels={tableLabels}
-                            canChange={permissionsFor(viewerId).manages_schema}
+                            canChange={canManageSchema}
                             currentMode={shownMode}
                             onThemeSaved={(name, undo) => offerUndo(`undo: save on ${name}`, undo)}
                             onAction={(label, undo) => offerUndo(label, undo)}
@@ -1852,6 +1886,7 @@ export function Specimen({
                                 }
                                 onSelect={setSettingsTable}
                                 onRolesChange={undoableRoles}
+          rolesBlocked={rolesBlocked}
                                 onTableLabel={(code, label) => undoableSave(tableLabel(code), () => setTableLabels((all) => ({ ...all, [code]: label })), 'renamed the table')}
                                 onSave={(code, fields, describe) => undoableSave(tableLabel(code), () => saveTableFields(code, fields), describe)}
                               />
@@ -2193,7 +2228,7 @@ export function Specimen({
           sortFields={tableSortFields()}
           ganttGroupFields={taskGroupFields(taskLinkLabel, projectId)}
           ganttSortFields={taskFields.map((field) => ({ api_name: field.api_name, label: field.label }))}
-          canEditProject={permissionsFor(viewerId).manages_schema}
+          canEditProject={canManageSchema}
           canManageStatuses={projectConfigWrites(viewerId, projectId, 'manageStatusFields', memberships, projectRoles)}
           projectLabel={`every ${kind.label} page in ${projectName}`}
           records={model.allRecords}
@@ -2203,6 +2238,7 @@ export function Specimen({
           takenTableNames={tables.filter((item) => item.api_name !== (draft.queryTable ?? current?.query.table)).map((item) => tableLabels[item.api_name] ?? item.label)}
           onSaveTaskFields={(fields, describe) => undoableSave(tableLabel('Task'), () => saveTableFields('Task', fields), describe)}
           onRolesChange={undoableRoles}
+          rolesBlocked={rolesBlocked}
           projectId={projectId}
           pageProjectId={statusProjectId}
           viewPreview={{
@@ -2424,7 +2460,7 @@ export function Specimen({
             tableLabel={kind.label}
             projectName={projectName}
             projectRules={projectFormats}
-            canEditProject={permissionsFor(viewerId).manages_schema}
+            canEditProject={canManageSchema}
             projectId={projectId}
             fields={model.fields}
             columns={draft.columns.map(model.fieldByCode).filter((f): f is NonNullable<typeof f> => !!f)}
@@ -2476,6 +2512,7 @@ function SettingsDatabase({
   onTableLabel,
   onSave,
   onRolesChange,
+  rolesBlocked,
 }: {
   table: string;
   tableLabels: Record<string, string>;
@@ -2487,6 +2524,7 @@ function SettingsDatabase({
   onTableLabel: (table: string, label: string) => void;
   onSave: (table: string, fields: DraftField[], describe?: string) => void;
   onRolesChange?: (roles: RoleDraft[], describe?: string) => void;
+  rolesBlocked?: string;
 }) {
   const label = tableLabels[table] ?? tables.find((item) => item.api_name === table)?.label ?? table;
   const shown = fields.filter((field) => !field.hidden && field.api_name !== 'locked').map((field) => field.api_name);
@@ -2552,6 +2590,7 @@ function SettingsDatabase({
       schemaTables={schemaTables}
       onSchemaTable={onSelect}
       onRolesChange={onRolesChange}
+      rolesBlocked={rolesBlocked}
       onSave={(_shown, next, views, describe) => {
         if (views?.queryTableLabel && views.queryTableLabel !== label) onTableLabel(table, views.queryTableLabel);
         onSave(table, next, views?.queryTableLabel && views.queryTableLabel !== label ? 'renamed the table' : describe);

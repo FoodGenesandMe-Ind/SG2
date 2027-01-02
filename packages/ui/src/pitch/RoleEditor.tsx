@@ -2,6 +2,7 @@ import { people, tables as schemaTables } from '@sgp/mock-data';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiJson } from './ApiJson';
 import { Breadcrumbs, type Breadcrumb } from './Breadcrumbs';
+import { NewRecordNotice } from './CreateRecordDialog';
 import { Icon } from './Icon';
 import { blankName, nameTaken } from './nameRules';
 import { PaneResizeHandle, useThreePaneSplits } from './paneResize';
@@ -26,6 +27,7 @@ import {
   setConfigColumn,
   setFieldAccess,
   setTableColumn,
+  UNUSED_CONFIG_ITEMS,
   permissionApiPayload,
   type AccessColumn,
   type FieldAccess,
@@ -40,6 +42,7 @@ import { isProjectArchived } from './archiveStore';
 import { useProjectsMayCustomizeStatuses } from './companySettingsStore';
 import { tableIcon } from './records';
 import {
+  lockoutReason,
   restoreRoleStores,
   snapshotRoleStores,
   useCompanyAssignments,
@@ -452,6 +455,7 @@ function RoleDetail({
               key={item.id}
               rowLabel={item.label}
               access={role.config[item.id] ?? { kind: 'hidden' }}
+              disabledReason={UNUSED_CONFIG_ITEMS[item.id]}
               lockedColumns={
                 lockStatusWrites && item.id === 'manageStatusFields'
                   ? { create: statusWriteLock, edit: statusWriteLock, delete: statusWriteLock }
@@ -1673,9 +1677,16 @@ export function RoleEditor({
   const wrapStoreSetter =
     <T,>(set: (next: T | ((prev: T) => T)) => void) =>
     (next: T | ((prev: T) => T)) => {
-      if (!onAction) return set(next);
-      undoBatch.current ??= snapshotRoleStores();
+      const held = snapshotRoleStores();
       set(next);
+      const lockout = lockoutReason();
+      if (lockout) {
+        restoreRoleStores(held);
+        setRefused(lockout);
+        return;
+      }
+      if (!onAction) return;
+      undoBatch.current ??= held;
       queueMicrotask(() => {
         const before = undoBatch.current;
         undoBatch.current = null;
@@ -1687,6 +1698,8 @@ export function RoleEditor({
   const setMemberships = wrapStoreSetter(setMembershipsBase);
   const setCompanyAssignments = wrapStoreSetter(setCompanyAssignmentsBase);
   const [viewing, setViewing] = useState<PersonViewContext | null>(null);
+  /** Why the last change was not kept. */
+  const [refused, setRefused] = useState<string | null>(null);
   const [resumeRoleId, setResumeRoleId] = useState<string | undefined>();
 
   const closePerson = () => setViewing(null);
@@ -1863,6 +1876,7 @@ export function RoleEditor({
           )}
         </div>
       </div>
+      {refused && <NewRecordNotice message={refused} onOk={() => setRefused(null)} />}
     </div>
   );
 }

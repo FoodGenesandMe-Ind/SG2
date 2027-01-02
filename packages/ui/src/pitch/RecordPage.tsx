@@ -1,4 +1,5 @@
-import { choiceOptions, permissionsFor, resolveTableConfig, type EffectiveField, type GroupLevel, type TableView, type ViewDisplay } from '@sgp/mock-data';
+import { choiceOptions, resolveTableConfig, type EffectiveField, type GroupLevel, type TableView, type ViewDisplay } from '@sgp/mock-data';
+import { companyWrites } from './roleStore';
 import { ThemedPortal } from './Popover';
 import { useContext, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
@@ -881,7 +882,7 @@ export function RecordPage<T>({
           tableLabel={spec.table ? tableLabel(spec.table) : pageNameOf(spec.plural)}
           fields={listFields}
           shown={shownFields}
-          canManage={permissionsFor('p01').manages_schema}
+          canManage={companyWrites('p01', 'manageFields')}
           noun={spec.noun}
           view={view}
           sections={spec.views}
@@ -896,7 +897,7 @@ export function RecordPage<T>({
           sortFields={listFields.filter((field) => field.type !== 'media').map((field) => ({ api_name: field.api_name, label: field.label }))}
           ganttGroupFields={taskSchemaFields.map((field) => ({ api_name: field.api_name, label: field.label }))}
           ganttSortFields={taskSchemaFields.map((field) => ({ api_name: field.api_name, label: field.label }))}
-          canEditProject={permissionsFor('p01').manages_schema}
+          canEditProject={companyWrites('p01', 'manageFields')}
           projectId={projectIdFor(spec.table)}
           pageProjectId={projectIdFor(spec.table)}
           records={whole.rows as Array<Record<string, unknown>>}

@@ -94,7 +94,7 @@ const catalog: TableDef[] = [
         validValues: ['person', 'api_user'],
       },
       { api_name: 'api_key', label: 'API key', type: 'text', system: true },
-      { api_name: 'company_permission', label: 'Company permission', type: 'link', linkTo: ['Permission'], system: true },
+      { api_name: 'company_permission', label: 'Company permission', type: 'link', linkTo: ['Permission'], permissionScope: 'company', required: true, system: true },
       { api_name: 'project_permissions', label: 'Project permissions', type: 'multi_link', linkTo: ['Permission'], system: true },
       { api_name: 'day_rate', label: 'Day rate', type: 'currency' },
     ],
@@ -122,11 +122,6 @@ const catalog: TableDef[] = [
     fields: [
       { api_name: 'name', label: 'Permission name', type: 'text', system: true },
       { api_name: 'starter', label: 'Starter', type: 'checkbox', system: true },
-      { api_name: 'can_approve', label: 'Can approve', type: 'checkbox', system: true },
-      { api_name: 'sees_financials', label: 'Sees financials', type: 'checkbox', system: true },
-      { api_name: 'manages_schema', label: 'Manages schema', type: 'checkbox', system: true },
-      { api_name: 'creates_shared_pages', label: 'Creates shared pages', type: 'checkbox', system: true },
-      { api_name: 'read_only', label: 'Read only', type: 'checkbox', system: true },
     ],
   },
   {

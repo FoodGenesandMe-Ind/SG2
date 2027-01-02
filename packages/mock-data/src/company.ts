@@ -3,7 +3,6 @@ import type {
   ChangeDecision,
   Company,
   FieldConfigLayer,
-  Permission,
   RenderAdapter,
   StatusValue,
   Template,
@@ -37,20 +36,6 @@ export const templateVersions: TemplateVersion[] = [
   { template: 'tpl-2d', version: 1, at: '2026-08-20T10:00:00Z', author: 'p01', summary: 'Initial 2D Animation pipeline.' },
   { template: 'tpl-manga', version: 1, at: '2026-08-20T10:00:00Z', author: 'p01', summary: 'Initial Manga pipeline.' },
   { template: 'tpl-games', version: 1, at: '2026-08-20T10:00:00Z', author: 'p01', summary: 'Initial Video games pipeline.' },
-];
-
-export const permissions: Permission[] = [
-  { id: 'co-admin', name: 'Company admin', starter: true, can_approve: true, sees_financials: true, manages_schema: true, creates_shared_pages: true, read_only: false },
-  { id: 'co-exec', name: 'Executive', starter: true, can_approve: false, sees_financials: true, manages_schema: false, creates_shared_pages: false, read_only: true },
-  { id: 'co-accounting', name: 'Accounting', starter: true, can_approve: false, sees_financials: true, manages_schema: false, creates_shared_pages: true, read_only: false },
-  { id: 'co-default', name: 'Default', starter: true, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: false, read_only: true },
-  { id: 'role-admin', name: 'Admin', starter: true, can_approve: true, sees_financials: true, manages_schema: true, creates_shared_pages: true, read_only: false },
-  { id: 'role-manager', name: 'Manager', starter: true, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: true, read_only: false },
-  { id: 'role-readonly', name: 'Read only', starter: true, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: false, read_only: true },
-  { id: 'role-artist', name: 'Artist', starter: true, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: false, read_only: false },
-  { id: 'role-guest', name: 'Guest', starter: false, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: false, read_only: true },
-  { id: 'role-exec', name: 'Studio executive', starter: false, can_approve: false, sees_financials: true, manages_schema: false, creates_shared_pages: false, read_only: true },
-  { id: 'role-sub', name: 'Subcontractor', starter: false, can_approve: false, sees_financials: false, manages_schema: false, creates_shared_pages: false, read_only: false },
 ];
 
 /**
