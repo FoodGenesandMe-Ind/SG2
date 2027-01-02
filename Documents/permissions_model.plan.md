@@ -1,5 +1,6 @@
 ---
-name: Permissions model design
+name: Permissions model design (done)
+status: done
 overview: "Position 7 permissions: Company owns every table, field, and record. A person holds one Company role and one project role per project. A project record uses that project's role, including on a Company page. A record with no project uses the Company role. Schema and field configuration are Company permissions. Projects configure display and CRUD on their records. Creating a project lists who will have access, including automatic read-only grants."
 todos:
   - id: role-editor-prototype
@@ -7,7 +8,7 @@ todos:
     status: completed
   - id: role-schema
     content: "Replace the five-boolean PermissionSet with a scoped role (company or project) made of lines: Read only or Edit (stored as see/create/edit/delete), table or field, which-records filter with tokens; plus actions and the permission to configure. Drop the OR combiner and the readOnly flag."
-    status: pending
+    status: completed
   - id: membership-roles
     content: "Person gets one companyRoleId; memberships of {personId, projectId, roleId} replace Project.memberIds and show as Projects on the user and Members on the project; permissionsFor(personId, projectId?) returns the one role in force; buildNavTree hides projects where the viewer has no role"
     status: completed
@@ -19,17 +20,27 @@ todos:
     status: completed
   - id: roles-admin-ui
     content: "Company > Permissions and Project > Roles and members screens; company admin can give themselves a project role from the Projects table"
-    status: pending
+    status: completed
   - id: shared-pages
     content: "Share a page with individuals (My Pages > Shared with Me, removable by the recipient) or save it into Project > Shared pages (owner and roles with Manage shared pages can edit or delete); rename the Personal folder to My Pages"
-    status: pending
+    status: completed
   - id: link-sharing
     content: "View-only links, by permission: Data only as of a date (snapshot) or Dynamic page (live); list and revoke links"
-    status: pending
+    status: completed
 isProject: false
 ---
 
 # Permissions: understandable first
+
+**Status: done (January 2, 2027).** P0, P1, and P2 are built in the prototype and can be tried in Storybook. The prototype has no server, so nothing here is enforced outside the browser yet; the server has to apply the same rules.
+
+**Left out on purpose:**
+
+- **Approve** and **Wiki pages** are greyed out in the grid, with the reason. There is no approve action yet, and wiki pages can only be read.
+- **View-only links** show what a visitor would see, but the address opens nothing until there is a server. A link shows the page's rows and columns as a plain table, without pictures.
+- **Sharing** starts from the Page menu, so it covers table pages. Dashboards and wiki pages have no Page menu yet.
+- **P3, later**, stays later: status transition limits, API-key permissions, and OpenFGA.
+- **Editing project permissions in Admin > People** waits for a decision on how memberships are stored. Until then they are edited in People and permissions on the project, or in Admin > Permissions.
 
 ## Decided since this plan was written (January 1, 2027)
 
@@ -42,6 +53,11 @@ Where the plan below says something else, these win. Rules in force are in [arch
 - **A field a permission does not list is hidden.** A custom field's permissions are part of its configuration, in the third pane of Configure > Database.
 - **Creating and deleting follow permissions.** Locking and unlocking is a switch of its own on the project permission.
 - **Whoever can configure shared pages may also ask for an index.**
+- **Conditions test a field by its API name** (January 2), never its label, so renaming a field changes nothing. If the field is deleted, the condition is never met and access stays closed.
+- **Company permissions have switches of their own** (January 2): Configure Company pages, Manage shared pages, Manage permissions, Manage fields and settings, Lock and unlock records, and Share by link. "Manage fields" is not a project switch, because fields belong to the company.
+- **Somebody can always manage permissions** (January 2). A change that would leave nobody able to is refused.
+- **Shared pages have no folder of their own** (January 2). A page saved into a project goes in any of its folders. Anyone on the project can save one; its owner, or someone with Manage shared pages, can move or delete it.
+- **A link from a Company page follows each project** (January 2). It leaves out records from projects where its creator may not share by link.
 
 ## The whole model
 
@@ -49,44 +65,30 @@ Where the plan below says something else, these win. Rules in force are in [arch
 2. Every person has **at most one role per project**. That role governs records whose `project` is this project, whether the person opens them in the project or on a Company page.
 3. **No role on a project means no access to that project's records.** A Company role does not replace the project role on a project record. A Company Admin who needs to open a project gives themselves a project role.
 4. **Project roles in the prototype are the studio starter set.** Copying roles per project is still open. Creating a project lists who will have access.
-5. **A role is a short list of readable lines**, written with tokens such as `my_tasks`.
+5. **A permission is one grid and a few switches**, with conditions written with tokens such as `current_person`.
 6. **Permission to configure** is one yes-or-no switch on a role.
 7. **Sharing a page inside the app never changes what data someone can see.** A view-only link is the one deliberate way to show data to people without access.
 
 Lesson from peers: Flow puts one role on a person site-wide and hides its conditional rules behind Support; Salesforce and the ERPs stack profiles, permission sets and sharing rules until nobody can say why someone sees a record. We keep one role per place and say plainly what each role does.
 
-## How a role is written
+## How a permission is written
 
-A role is one record (today's `PermissionSet` in [packages/mock-data/src/types.ts](../packages/mock-data/src/types.ts)) with a scope, company or project, and a list of lines. Each line reads as a sentence:
+A permission is one record (`RoleDraft` in [packages/ui/src/pitch/roles.ts](../packages/ui/src/pitch/roles.ts)) with a scope, company or project, a grid, and switches. For every field of every table the grid says Hidden, Read, Create, Edit, or Delete, each with an optional condition.
 
-**[Read only / Edit] [a table, or a field of a table] [which records]** (replaced by the grid, see above)
-
-- **Read only** means see.
-- **Edit** means see, create, edit and delete.
-
-The stored model keeps the four verbs, so delete or create can be split out later without changing existing roles. The UI first showed only the two levels; it now shows all of them.
-
-"Which records" is one of:
-
-- **All records.**
-- **A token**, for example `my_tasks` (Tasks where Assigned to is `current_user`).
-- **A filter**, written in the page filter language with tokens (Fundamentals item 30).
+A condition is a filter on one field of the record, by API name: the field is this person (`current_person`), or a checkbox is on or off.
 
 Examples:
 
-- Artist: Read only, all tables, in `my_projects`. Edit, Status on Tasks, in `my_tasks`.
+- Artist: Read on every table. Edit on Status of Tasks, where `assigned_to` is `current_person`.
 - Guest: Read only, Shots, where `guest` is `current_person`.
 - Studio executive: Read only, Shots, where `hide_from_execs` is false.
-- Subcontractor: Read only, Jobs, where `subcontractor` is `current_user` and `awarded` is true.
+- Subcontractor: Read only, Jobs, where `subcontractor` is `current_person` and `awarded` is true.
 
 A role also carries:
 
-- **Actions:** approve, lock / unlock, manage fields, manage roles and members, manage shared pages, share by link.
-- **Permission to configure:** yes or no.
+- **Switches:** configure pages, manage shared pages, manage permissions and members, manage status fields, lock and unlock records, share by link. Company permissions have their own set.
 
-Because lines use tokens rather than named people or projects, a role copied into a new project works unchanged.
-
-To settle against the prototype: the token vocabulary (`my_projects`, `my_tasks`, and what "mine" means on each table), and how much of the filter builder a role line exposes. The first deliverable is a role editor Nephi can react to.
+Because conditions use tokens rather than named people or projects, a role copied into a new project works unchanged.
 
 ## Company roles and project roles
 
@@ -156,19 +158,18 @@ flowchart TD
 
 Platform rules cannot be switched off: no self-approval, system locks, human-only actions for AI. The same path serves the UI, API, export, Events and AI. Every greyed control names the role or line that blocks it.
 
-## Mock and prototype changes
+## Where it is built
 
-- `Person.permissionSetIds` becomes `companyRoleId`; a `memberships` list of `{ personId, projectId, roleId }` replaces `Project.memberIds`.
-- `permissionsFor(personId)` becomes `permissionsFor(personId, projectId?)` in [packages/mock-data/src/config.ts](../packages/mock-data/src/config.ts). The OR combiner and `readOnly` go away: a read-only role is a role with no create or edit lines.
-- `Filter` gains token values (`current_person`, `today`) so role lines and page filters share one language.
-- The eleven mock sets are split into company roles and the animation template's project roles, for Nephi to confirm.
-- New UI is built in `packages/ui` as Proposed and added to `design/registry.md` for Nephi's approval.
+- Permissions, their starters, and conditions: `packages/ui/src/pitch/roles.ts`. Who holds them: `roleStore.ts`. Who may do what: `editRules.ts`.
+- People on a project, sharing with people, and view-only links: `sharing.tsx`. Links: `linkStore.ts`. Who a page is shared with: `navStore.ts`.
+- Changes to who holds a permission, and links created and revoked, are written to Events: `eventStore.ts`.
+- The old flags on the Permission table (can approve, sees financials, manages schema, creates shared pages, read only) are gone. The grid and switches replaced them.
 
 ## Phased delivery
 
-- **P0, something to react to:** role editor prototype (Proposed story) with the Artist, Guest, Studio executive and Subcontractor examples; scoped role schema; membership carries the role; navigation hides projects without a role; permission to configure.
-- **P1, transparency:** People and roles step in project creation; Project > Roles and members; Company > Permissions; company admin gives themselves a role; Shared pages and sharing with individuals; field see / edit in Manage fields (replacing Coming soon).
-- **P2, publishing:** share by link (snapshot and dynamic), link list and Revoke.
+- **P0 (done), something to react to:** role editor prototype (Proposed story) with the Artist, Guest, Studio executive and Subcontractor examples; scoped role schema; membership carries the role; navigation hides projects without a role; permission to configure.
+- **P1 (done), transparency:** People and roles step in project creation; Project > Roles and members; Company > Permissions; company admin gives themselves a role; Shared pages and sharing with individuals; field see / edit in Manage fields (replacing Coming soon).
+- **P2 (done), publishing:** share by link (snapshot and dynamic), link list and Revoke.
 - **P3, later:** status transition limits, API-key roles; OpenFGA only if rules outgrow the in-app engine ([architecture.md](architecture.md) section 9).
 
 ## Removed from earlier drafts

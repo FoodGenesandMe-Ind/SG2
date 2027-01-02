@@ -23,6 +23,8 @@ export interface TabHost {
   canEdit: (table: string, projectId: string | null) => boolean;
   /** Whether the viewer may configure shared pages and tabs here, and so ask for an index. */
   canConfigure: (projectId: string | null) => boolean;
+  /** Whether the viewer may save a new shared page here. */
+  canAddPage: (projectId: string | null) => boolean;
   permissionName: (projectId: string | null) => string;
   onEditRecord: (table: string, id: string, patch: Partial<AnyRecord>) => void;
   lockOf: (id: string) => LockState;

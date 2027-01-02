@@ -304,6 +304,8 @@ export interface NavLevel {
   pages: Page[];
   /** System folder: the viewer's personal pages. Filled on the Company level only. */
   personal: Page[];
+  /** Pages other people shared with the viewer. Filled on the Company level only. */
+  sharedWithMe: Page[];
   /** System folder, Company level only. */
   multiProject?: Page[];
 }
@@ -331,6 +333,8 @@ export interface NavTreeOptions {
   deletedProjectIds?: string[];
   /** Folders as they are now, with this session's added, moved, and deleted ones applied. */
   folders?: Folder[];
+  /** Pages shared with the viewer by name. */
+  sharedPageIds?: string[];
   /** Pages deleted in this session. */
   deletedPageIds?: string[];
   /** The folder a page sits in now; null is the top level. */
@@ -384,6 +388,7 @@ export function buildNavTree(viewerId: string, extraPages: Page[] = [], options:
         })),
       pages: [],
       personal: [],
+      sharedWithMe: [],
     };
   };
 
@@ -396,6 +401,7 @@ export function buildNavTree(viewerId: string, extraPages: Page[] = [], options:
   const deletedPages = new Set(options.deletedPageIds ?? []);
   for (const page of [...pages, ...extraPages]) {
     if (deletedPages.has(page.id)) continue;
+    if (options.sharedPageIds?.includes(page.id) && page.ownerId !== viewerId) company.sharedWithMe.push(page);
     if (!page.shared && page.ownerId !== viewerId) continue;
     const scope = resolvePageScope(page);
     const level = levels.find((l) => sameScope(l.scope, scope));

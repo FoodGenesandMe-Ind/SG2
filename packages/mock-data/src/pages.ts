@@ -377,3 +377,6 @@ export const exampleProjectFormats: ConditionalFormat[] = [
  * project, after the page's own rules. Changing them is a schema-level permission.
  */
 export const projectConditionalFormats: Array<{ projectId: string; table: string; formats: ConditionalFormat[] }> = [];
+
+/** Pages shared with individual people, by page. Each page shows in their My Pages, under Shared with Me. */
+export const pageShares: Record<string, string[]> = { 'pg-lmp-my-tasks': ['p01'] };

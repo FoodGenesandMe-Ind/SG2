@@ -1,6 +1,5 @@
 import {
   assets,
-  events,
   issues,
   notes,
   people,
@@ -15,6 +14,7 @@ import {
   versions,
 } from '@sgp/mock-data';
 import { getArchivedProjects } from './archiveStore';
+import { allEvents } from './eventStore';
 import { getProjectIcons } from './projectIconStore';
 import { getTableIcons } from './tableIconStore';
 
@@ -96,7 +96,7 @@ const SOURCES: Record<string, () => unknown[]> = {
   Version: () => versions,
   Note: () => notes,
   Reel: () => reels,
-  Event: () => events.map((event) => ({ ...event, id: String(event.id) })),
+  Event: () => allEvents().map((event) => ({ ...event, id: String(event.id) })),
 };
 
 /** Connection tables keep no records of their own: `connections.ts` reads them from the links. */

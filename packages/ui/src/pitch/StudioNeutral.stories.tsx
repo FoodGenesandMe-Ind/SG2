@@ -637,6 +637,19 @@ export const SettingsGlobalSearch: StoryObj = {
   ),
 };
 
+export const SharingAndProjectPeople: StoryObj = {
+  name: 'Sharing and project people',
+  tags: ['proposed'],
+  render: () => (
+    <StoryFrame
+      title="Sharing and project people"
+      intro="Right-click a project in the left nav, or in Admin > Projects, and choose People and permissions to add, change, or remove people. Open Page > Share with people to put a page in someone's My Pages; add Nora Blake to see the warning. My Pages > Shared with Me holds a page Lena Fischer shared with Nephi. Page > View-only links creates, previews, and revokes links. Each of these changes, apart from sharing with people, is written to Events."
+    >
+      <Specimen direction={studioNeutral} theme="dark" showComponents={false} height={680} />
+    </StoryFrame>
+  ),
+};
+
 export const ProjectRoles: StoryObj = {
   name: 'Permissions',
   tags: ['proposed'],

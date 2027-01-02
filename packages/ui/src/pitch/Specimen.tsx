@@ -47,8 +47,11 @@ import { RoleEditor } from './RoleEditor';
 import { PersonDetail } from './PersonDetail';
 import { NoteDetail } from './NoteDetail';
 import { PageMenu } from './PageMenu';
+import { PageLinksDialog, ProjectPeopleDialog, SharedPageView, SharePageDialog } from './sharing';
+import { setEventActor } from './eventStore';
+import type { ShareLink, SharedRows } from './linkStore';
 import { CreatePlaceDialog, DeletePlaceDialog, NavContextMenu, type NavTarget } from './pageActions';
-import { addFolder, ADMIN_FOLDER_ID, deleteFolder, deletePage, foldersOfSpace, folderPath, isPageDeleted, liveFolders, moveFolder, movePage, navSnapshot, restoreNav, spaceOfPage, useNavState } from './navStore';
+import { addFolder, ADMIN_FOLDER_ID, deleteFolder, deletePage, foldersOfSpace, folderPath, isPageDeleted, liveFolders, moveFolder, movePage, navSnapshot, restoreNav, setSharedWith, sharedWith, spaceOfPage, useNavState } from './navStore';
 import { newTabPage, restoreTabs, tabSnapshot } from './detailTabStore';
 import { TabHostContext, type TabHost } from './tabHost';
 import { queryableTableCodes } from './queryEngine';
@@ -78,10 +81,10 @@ import { findRecord, idsOfValue, isTemplateProject, recordById, recordName, reco
 import { GlobalSearch, type SearchHit } from './GlobalSearch';
 import { QuerySourceContext, splitParent, type QuerySource } from './queryFields';
 import { ProjectFieldsContext, statusFieldIn, type FieldsOf } from './projectFields';
-import { canConfigurePages, canEditRecord, canEditTable, canLockHere, canLockRecord, CONFIGURE_BLOCKED, canReadLinkedRecord, canReadRecord, canReadField, conditionBlock, permissionNameFor, recordBlock, EditBlockContext, FieldReadContext, LinkReadContext, readAccessFor, type EditBlock, type LinkRead } from './editRules';
+import { canAddSharedPage, canConfigurePages, canManageMembers, canManageSharedPages, canShareByLink, canEditRecord, canEditTable, canLockHere, canLockRecord, CONFIGURE_BLOCKED, canReadLinkedRecord, canReadRecord, canReadField, conditionBlock, permissionNameFor, recordBlock, EditBlockContext, FieldReadContext, LinkReadContext, readAccessFor, type EditBlock, type LinkRead } from './editRules';
 import { excludesNote, fullRecord, isRestricted, leavesOut, setReadAccess, shownLevels, shownRecord } from './hiddenFields';
 import { addLockReason, archiveLockReason, deleteLockReason, lockOf, setLockContext, writeLockReason } from './recordLocks';
-import { projectConfigWrites, writeLock, type CompanyAssignment, type RoleDraft } from './roles';
+import { personName, projectConfigWrites, writeLock, type CompanyAssignment, type RoleDraft } from './roles';
 import { CreateProjectDialog } from './CreateProjectDialog';
 import { CreateRecordDialog, NewRecordNotice } from './CreateRecordDialog';
 import { NewRecordContext, type NewRecordSignal } from './recordPages';
@@ -944,12 +947,15 @@ export function Specimen({
 
   const ganttProps = { layout: draft.gantt, onLayout: (gantt: GanttLayout) => update(() => ({ gantt })) };
   const canFormat =
-    !!current && (current.shared ? canConfigurePages(projectRoles, viewerId, basePage.projectId ?? null) : current.ownerId === viewerId);
+    !!current && (current.ownerId === viewerId || (current.shared && canConfigurePages(projectRoles, viewerId, basePage.projectId ?? null)));
   const canManageSchema = companyWrites(viewerId, 'manageFields');
+  const peopleBlocked = (project: string) =>
+    canManageMembers(projectRoles, viewerId, project) ? undefined : 'Changing who is on this project needs Manage permissions and members on the project, or Manage permissions in your Company permission.';
   const canManagePermissions = companyWrites(viewerId, 'manageRoles');
   const rolesBlocked = canManagePermissions ? undefined : 'Changing who can see and edit fields needs a Company permission with Manage permissions.';
   const lockedField: EffectiveField = { api_name: 'locked', label: 'Locked', type: 'checkbox', system: true, hidden: false };
   setReverseWriter(writeRecords);
+  setEventActor(viewerId);
   setLockContext(locks, liveRecordsOf, (code) => projectFields(code, projectId));
   const reverseFields = reverseFieldsFor(table, projectId, extraByTable).map((field) => ({ ...field, system: true, ...fieldPatches[field.api_name] }));
   const manageFields = [
@@ -1035,7 +1041,7 @@ export function Specimen({
   useNavState();
   /** The folders a page is in, outermost first; none at the top level of its space. */
   const folderOf = (page: Page) => shownFolder(page, [...pages, ...generatedPages, ...extraPages]);
-  const foldersAbove = (page: Page) => (page.shared ? folderPath(folderOf(page)) : ['My Pages']);
+  const foldersAbove = (page: Page) => (page.shared ? folderPath(folderOf(page)) : page.ownerId === viewerId ? ['My Pages'] : ['My Pages', 'Shared with Me']);
   const folderLabel = (p: TablePage) => foldersAbove(p).join(' / ') || projectName;
   const startPageTrail = (): { project: string; folders?: string[]; name: string } => {
     const admin = folderPath(ADMIN_FOLDER_ID)[0] ?? 'Admin';
@@ -1148,7 +1154,8 @@ export function Specimen({
   const currentSpace = current ? pageSpaceOf(current) : 'company';
   const spaceName = (scope: PageScope) => (scope.level === 'project' ? String(recordById('Project', scope.projectId)?.name ?? scope.projectId) : company.name);
   const folderChoices = (scope: PageScope) => [{ id: '', label: `${spaceName(scope)} (top level)` }, ...foldersOfSpace(scope).map((place) => ({ id: place.id, label: place.path }))];
-  const mayShare = canConfigurePages(projectRoles, viewerId, basePage.projectId ?? null);
+  const mayShare = canAddSharedPage(projectRoles, viewerId, basePage.projectId ?? null);
+  const mayManagePage = (page: Page) => page.ownerId === viewerId || (page.shared && canManageSharedPages(projectRoles, viewerId, pageSpaceOf(page) === 'company' ? null : pageSpaceOf(page)));
   const placesFor: TabHost['placesFor'] = (project) => {
     const scope: PageScope = project ? { level: 'project', projectId: project } : { level: 'company' };
     return {
@@ -1160,6 +1167,9 @@ export function Specimen({
       pageSpace: project ? 'project' : 'company',
     };
   };
+  const [sharing, setSharing] = useState<'people' | 'links' | null>(null);
+  const [openLink, setOpenLink] = useState<ShareLink | null>(null);
+  const [peopleOn, setPeopleOn] = useState<string | null>(null);
   const [navMenu, setNavMenu] = useState<{ target: NavTarget; x: number; y: number } | null>(null);
   /** Asked before a page or folder is made or deleted, from the left nav or the Page menu. */
   const [navAsk, setNavAsk] = useState<{ kind: 'createPage' | 'createFolder' | 'delete'; target: NavTarget } | null>(null);
@@ -1194,6 +1204,27 @@ export function Specimen({
     setPageId(id);
   };
 
+  /** Sharing this page: with people by name, or by view-only link. */
+  const linkSpace = currentSpace === 'company' ? null : currentSpace;
+  const pageDirty = !!current && layoutChanges(completeLayout(savedLayout, current), draft, fieldLabel).length > 0;
+  /** The project decides for its own records, on Company pages too: a link leaves out those the viewer may not share by link. */
+  const mayPublish = (record: AnyRecord) => typeof record.project !== 'string' || canShareByLink(projectRoles, viewerId, record.project);
+  /** What a view-only link to this page shows: its columns and records as the viewer sees them, without the search or Filters. */
+  const sharedRows = (): SharedRows => {
+    const columns = draft.columns.map(pageBase.fieldByCode).filter((field): field is EffectiveField => !!field);
+    const sorted = withSort({ ...pageBase, columns, allRecords: queried.filter(mayPublish) }, pageSort, sortFields);
+    const { columns: heads, rows } = shotClip(sorted, sorted.allRecords, statusDisplay);
+    return { columns: heads, rows };
+  };
+  const linkStopped = (link: ShareLink) =>
+    link.kind === 'data'
+      ? undefined
+      : isPageDeleted(link.pageId)
+        ? 'This link has stopped, because its page was deleted.'
+        : canShareByLink(projectRoles, link.createdBy, link.projectId)
+          ? undefined
+          : `This link has stopped, because ${personName(link.createdBy)} may no longer share by link here.`;
+
   const pageMenu = current && (
     <PageMenu
       pageName={current.name}
@@ -1209,12 +1240,22 @@ export function Specimen({
         const folder = folderOf(current);
         return folderChoices(spaceOfPage(current)).some((choice) => choice.id === folder) ? folder! : '';
       })()}
+      onShare={() => setSharing('people')}
+      shareBlocked={!current.shared && current.ownerId !== viewerId ? `Only ${personName(current.ownerId)} can share this page.` : undefined}
+      onLinks={() => setSharing('links')}
+      linksBlocked={
+        canShareByLink(projectRoles, viewerId, linkSpace)
+          ? undefined
+          : `Your permission (${permissionNameFor(projectRoles, viewerId, linkSpace)}) does not include Share by link.`
+      }
       onDelete={() => setNavAsk({ kind: 'delete', target: targetOf(current, current.name) })}
       deleteBlocked={
         folderOf(current) === ADMIN_FOLDER_ID
           ? 'This page is in Admin, which is part of the platform, so it cannot be deleted.'
-          : current.shared && !mayShare
-            ? 'Your permission does not include deleting shared pages.'
+          : !mayManagePage(current)
+            ? current.shared
+              ? 'Your permission does not include deleting shared pages. You can delete the pages you own.'
+              : `Only ${personName(current.ownerId)} can delete this page. To take it out of your list, right-click it in Shared with Me.`
             : undefined
       }
       takenPageNames={namesInSpace(currentSpace)}
@@ -1427,6 +1468,7 @@ export function Specimen({
     canRead: (code, record) => canReadRecord(projectRoles, viewerId, code, record),
     canEdit: (code, project) => canEditTable(projectRoles, viewerId, project, code, tabFieldsOf(code, project)),
     canConfigure: (project) => canConfigurePages(projectRoles, viewerId, project),
+    canAddPage: (project) => canAddSharedPage(projectRoles, viewerId, project),
     permissionName: (project) => permissionNameFor(projectRoles, viewerId, project),
     onEditRecord: (code, id, patch) => writeRecords([{ table: code, id, patch }]),
     lockOf,
@@ -2028,6 +2070,21 @@ export function Specimen({
           }
           deleteDisabledReason={recordMenu.kind === 'records' ? deleteLock(recordMenu.shots) : undefined}
           pasteDisabledReason={recordMenu.kind === 'paste' ? pasteLock() : undefined}
+          onPeople={
+            recordMenu.kind === 'records' && table === 'Project'
+              ? () => {
+                  setPeopleOn(recordMenu.shots[0]!.id);
+                  setRecordMenu(null);
+                }
+              : undefined
+          }
+          peopleDisabledReason={
+            recordMenu.kind !== 'records' || table !== 'Project'
+              ? undefined
+              : recordMenu.shots.length > 1
+                ? 'Select one project to see its people.'
+                : peopleBlocked(recordMenu.shots[0]!.id)
+          }
           onArchive={
             recordMenu.kind === 'records' &&
             table === 'Project' &&
@@ -2339,7 +2396,18 @@ export function Specimen({
       {navMenu && (
         <NavContextMenu
           {...navMenu}
-          canShare={canConfigurePages(projectRoles, viewerId, navMenu.target.scope.level === 'project' ? navMenu.target.scope.projectId : null)}
+          canAddPage={canAddSharedPage(projectRoles, viewerId, navMenu.target.scope.level === 'project' ? navMenu.target.scope.projectId : null)}
+          canManage={
+            navMenu.target.page
+              ? mayManagePage(navMenu.target.page)
+              : canManageSharedPages(projectRoles, viewerId, navMenu.target.scope.level === 'project' ? navMenu.target.scope.projectId : null)
+          }
+          onPeople={() => setPeopleOn(navMenu.target.projectId ?? null)}
+          peopleBlocked={navMenu.target.projectId ? peopleBlocked(navMenu.target.projectId) : undefined}
+          onUnshare={() => {
+            const { page: shared, label } = navMenu.target;
+            if (shared) undoablePageChange(`undo: removed ${label} from Shared with Me`, () => setSharedWith(shared.id, sharedWith(shared.id).filter((id) => id !== viewerId)));
+          }}
           onClose={() => setNavMenu(null)}
           onCreatePage={() => setNavAsk({ kind: 'createPage', target: navMenu.target })}
           onCreateFolder={() => setNavAsk({ kind: 'createFolder', target: navMenu.target })}
@@ -2351,6 +2419,51 @@ export function Specimen({
               else if (moved) movePage(moved.id, folderId);
             });
           }}
+        />
+      )}
+      {peopleOn && (
+        <ProjectPeopleDialog
+          projectId={peopleOn}
+          projectName={String(recordById('Project', peopleOn)?.name ?? peopleOn)}
+          projectRoles={projectRoles}
+          viewerId={viewerId}
+          onAction={offerUndo}
+          onClose={() => setPeopleOn(null)}
+        />
+      )}
+      {sharing === 'people' && current && (
+        <SharePageDialog
+          pageName={current.name}
+          ownerId={current.ownerId}
+          projectId={linkSpace}
+          projectName={projectName}
+          sharedWith={sharedWith(current.id)}
+          onChange={(ids, describe) => undoablePageChange(`undo: ${describe}`, () => setSharedWith(current.id, ids))}
+          onClose={() => setSharing(null)}
+        />
+      )}
+      {sharing === 'links' && current && !openLink && (
+        <PageLinksDialog
+          page={{ id: current.id, name: current.name, table, projectId: linkSpace }}
+          spaceName={linkSpace ? projectName : 'Company pages'}
+          rows={sharedRows}
+          leftOut={queried.filter((record) => !mayPublish(record)).length}
+          blocked={!current.shared && current.ownerId !== viewerId ? `Only ${personName(current.ownerId)} can make a link to this page.` : pageDirty ? 'This page has unsaved changes. Save or revert them first, so the link shows the saved page.' : undefined}
+          stoppedReason={linkStopped}
+          onOpen={(link) => {
+            if (link.kind === 'live' && link.pageId !== pageId) openPage(link.pageId);
+            setOpenLink(link);
+          }}
+          onClose={() => setSharing(null)}
+        />
+      )}
+      {openLink && (
+        <SharedPageView
+          link={openLink}
+          companyName={company.name}
+          spaceName={openLink.projectId ? String(recordById('Project', openLink.projectId)?.name ?? '') : company.name}
+          rows={openLink.snapshot ?? sharedRows()}
+          onClose={() => setOpenLink(null)}
         />
       )}
       {navAsk?.kind === 'createPage' && (

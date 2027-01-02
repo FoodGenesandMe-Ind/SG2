@@ -1,4 +1,4 @@
-import { defaultPageFolder, folders as savedFolders, resolvePageScope, sameScope, type Folder, type Page, type PageScope } from '@sgp/mock-data';
+import { defaultPageFolder, folders as savedFolders, pageShares, resolvePageScope, sameScope, type Folder, type Page, type PageScope } from '@sgp/mock-data';
 import { useSyncExternalStore } from 'react';
 
 /** The left nav as people have arranged it in this session, over the saved pages and folders. */
@@ -10,9 +10,11 @@ export interface NavState {
   /** Page id to the folder it was moved into; null is the top level. */
   pageFolders: Record<string, string | null>;
   deletedPages: string[];
+  /** Page id to the people it is shared with by name. */
+  shares: Record<string, string[]>;
 }
 
-const EMPTY: NavState = { addedFolders: [], deletedFolders: [], folderParents: {}, pageFolders: {}, deletedPages: [] };
+const EMPTY: NavState = { addedFolders: [], deletedFolders: [], folderParents: {}, pageFolders: {}, deletedPages: [], shares: pageShares };
 let state = EMPTY;
 const listeners = new Set<() => void>();
 
@@ -169,4 +171,18 @@ export function movePage(id: string, folderId: string | null) {
 /** Deletes the page only. The table and records it showed are untouched. */
 export function deletePage(id: string) {
   if (!state.deletedPages.includes(id)) set({ ...state, deletedPages: [...state.deletedPages, id] });
+}
+
+/** The people a page is shared with by name. */
+export function sharedWith(pageId: string): string[] {
+  return state.shares[pageId] ?? [];
+}
+
+export function setSharedWith(pageId: string, personIds: string[]) {
+  set({ ...state, shares: { ...state.shares, [pageId]: personIds } });
+}
+
+/** The pages other people shared with this person. */
+export function pagesSharedWith(personId: string): string[] {
+  return Object.keys(state.shares).filter((pageId) => state.shares[pageId]!.includes(personId));
 }

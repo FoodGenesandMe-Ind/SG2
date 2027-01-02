@@ -264,6 +264,10 @@ export interface NavTarget {
   folder?: Folder;
   /** My Pages, and the pages in it. */
   personal?: boolean;
+  /** A page somebody else shared with the viewer: it can only leave their own list. */
+  sharedWithMe?: boolean;
+  /** The project's own row, rather than something in it. */
+  projectId?: string;
   /** Why this cannot be moved or deleted: it is part of the platform. */
   fixed?: string;
   /** Why nothing here can change. */
@@ -275,7 +279,11 @@ export function NavContextMenu({
   target,
   x,
   y,
-  canShare,
+  canAddPage,
+  canManage,
+  onPeople,
+  peopleBlocked,
+  onUnshare,
   onCreatePage,
   onCreateFolder,
   onMove,
@@ -285,8 +293,15 @@ export function NavContextMenu({
   target: NavTarget;
   x: number;
   y: number;
-  /** May create, move, and delete shared pages and folders. */
-  canShare: boolean;
+  /** May create shared pages here. */
+  canAddPage: boolean;
+  /** May create folders, and move and delete what was clicked. */
+  canManage: boolean;
+  /** Opens the people on a project. */
+  onPeople: () => void;
+  peopleBlocked?: string;
+  /** Takes a page shared with the viewer out of their list. */
+  onUnshare: () => void;
   onCreatePage: () => void;
   onCreateFolder: () => void;
   onMove: (folderId: string | null) => void;
@@ -296,14 +311,23 @@ export function NavContextMenu({
   const [moving, setMoving] = useState(false);
   const { page, folder } = target;
   const noun = folder || (target.personal && target.fixed) ? 'folder' : 'page';
-  const denied = canShare ? undefined : 'Your permission does not include changing shared pages and folders.';
-  const createBlocked = target.readOnly ?? (target.personal ? undefined : denied);
-  const changeBlocked = target.fixed ?? createBlocked;
+  const open = !!target.personal;
+  const createBlocked = target.readOnly ?? (open || canAddPage ? undefined : 'Your permission does not include creating shared pages here.');
+  const manageBlocked = target.readOnly ?? (open || canManage ? undefined : 'Your permission does not include changing shared pages and folders. You can change the pages you own.');
+  const changeBlocked = target.fixed ?? manageBlocked;
   const run = (action: () => void) => () => {
     onClose();
     action();
   };
   const where = target.personal ? 'My Pages' : folder && !target.fixed ? `the ${folder.name} folder` : target.spaceLabel;
+
+  if (target.sharedWithMe) {
+    return (
+      <ContextMenu x={x} y={y} label={`${target.label} actions`} onClose={onClose}>
+        <MenuItem action={{ icon: 'x', label: 'Remove from my list', title: `Take ${target.label} out of Shared with Me. The page stays for its owner and everyone else.`, onClick: run(onUnshare) }} />
+      </ContextMenu>
+    );
+  }
 
   if (moving) {
     const places = foldersOfSpace(target.scope).filter((place) => !folder || !folderInside(place.id, folder.id));
@@ -344,10 +368,16 @@ export function NavContextMenu({
           icon: 'folder-plus',
           label: 'Create new folder',
           title: `Create a folder in ${where}`,
-          blocked: target.personal ? 'My Pages holds only your pages, not folders.' : createBlocked,
+          blocked: target.personal ? 'My Pages holds only your pages, not folders.' : manageBlocked,
           onClick: run(onCreateFolder),
         }}
       />
+      {target.projectId && (
+        <>
+          <MenuDivider />
+          <MenuItem action={{ icon: 'users', label: 'People and permissions', title: `See and change who is on ${target.label}, and each person's permission`, blocked: target.readOnly ?? peopleBlocked, onClick: run(onPeople) }} />
+        </>
+      )}
       {(page || folder || target.fixed) && (
         <>
           <MenuDivider />

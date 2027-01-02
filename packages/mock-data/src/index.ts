@@ -22,6 +22,7 @@ export {
   exampleProjectFormats,
   folders,
   pages,
+  pageShares,
   projectConditionalFormats,
   tablePlacements,
 } from './pages';

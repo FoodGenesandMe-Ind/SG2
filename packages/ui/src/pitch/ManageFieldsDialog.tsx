@@ -1671,7 +1671,7 @@ export function ManageFieldsDialog({
                             disabled={!canManage}
                             title={
                               !canManage
-                                ? 'Renaming the table needs permission to manage the schema'
+                                ? 'Renaming the table needs permission to manage fields and settings'
                                 : tableNaming
                                   ? 'Keep this table name'
                                   : `Edit the table name. The system name stays ${systemName}.`
@@ -2091,7 +2091,7 @@ export function ManageFieldsDialog({
             ) : (
               <>
                 <h2 className="text-lg font-semibold">Manage fields</h2>
-                <p className="text-sm text-fg-muted">{tableLabel}. Field configuration applies everywhere this field is used and needs permission to manage the schema.</p>
+                <p className="text-sm text-fg-muted">{tableLabel}. Field configuration applies everywhere this field is used and needs permission to manage fields and settings.</p>
               </>
             )}
           </div>
@@ -2406,7 +2406,7 @@ function UniqueOptions({
         Require unique globally
         <SaveFlash n={flash === 'global' ? flashN : 0} />
       </label>
-      {disabled && <p className="text-xs text-fg-subtle">Changing uniqueness needs permission to manage the schema.</p>}
+      {disabled && <p className="text-xs text-fg-subtle">Changing uniqueness needs permission to manage fields and settings.</p>}
     </fieldset>
   );
 }
@@ -2430,7 +2430,7 @@ function RequiredOption({
   onChange: (required: boolean) => void;
 }) {
   const [flash, setFlash] = useState(0);
-  const locked = fixed?.reason ?? (disabled ? 'Changing Required needs permission to manage the schema.' : undefined);
+  const locked = fixed?.reason ?? (disabled ? 'Changing Required needs permission to manage fields and settings.' : undefined);
   const on = fixed ? fixed.required : !!required;
   return (
     <fieldset disabled={!!locked} className="flex flex-col gap-2 text-sm">
@@ -2470,7 +2470,7 @@ function ConnectionTick({ ownerTable, field, target, canManage }: { ownerTable: 
   const title = enabled
     ? `${name} is on: each linked pair of ${pair} has one record in it. Once enabled, it cannot be disabled. It must be deleted.`
     : !canManage
-      ? 'Enabling a connection table needs permission to manage the schema.'
+      ? 'Enabling a connection table needs permission to manage fields and settings.'
       : `${name} is off. Click to create it, with one record for each linked pair of ${pair}.`;
   return (
     <label className={`relative flex min-w-0 items-center gap-2 text-sm ${enabled || !canManage ? 'text-fg-muted' : ''}`} title={title}>
@@ -3440,7 +3440,7 @@ function StatusFieldValues({
   const pool = field.options ?? statusValues;
   const count = usage ?? (() => 0);
   const editValue = (value: ListValue) => onPatch({ options: pool.map((item) => (item.code === value.code ? value : item)) });
-  const companyReason = canManage ? undefined : 'Changing Company statuses needs permission to manage the schema.';
+  const companyReason = canManage ? undefined : 'Changing Company statuses needs permission to manage fields and settings.';
   // What this page shows: its project's own list, or Company's.
   const pageValues = (next: Record<string, string[]>, nextCompany = company) => (projectId && next[projectId]) || nextCompany;
 
@@ -3482,7 +3482,7 @@ function StatusFieldValues({
         ? undefined
         : target.id === projectId
           ? `Changing ${target.name}'s statuses needs the Manage status fields project permission.`
-          : `Changing another project's statuses needs permission to manage the schema.`;
+          : `Changing another project's statuses needs permission to manage fields and settings.`;
     const setShown = (shown: string[]) => {
       const next = { ...forks, [target.id]: shown };
       onPatch({ companyValues: company, projectValues: next, validValues: pageValues(next) });
@@ -3858,7 +3858,7 @@ function FieldConfig({
             })()}
           </>
         ) : (
-          <p className="text-sm text-fg-muted">Changing what a query field reads needs permission to manage the schema.</p>
+          <p className="text-sm text-fg-muted">Changing what a query field reads needs permission to manage fields and settings.</p>
         )
       )}
       {field.api_name === 'locked' && (
@@ -3937,7 +3937,7 @@ function LinkTables({
 }) {
   const all = field.linkToAll ?? field.linkTo ?? [];
   const on = field.linkTo ?? [];
-  const locked = canManage ? undefined : 'Changing the tables this field links to needs permission to manage the schema';
+  const locked = canManage ? undefined : 'Changing the tables this field links to needs permission to manage fields and settings';
   const left = canAdd ? linkTargets().filter((table) => !all.includes(table.api_name)) : [];
   const [flash, setFlash] = useState<string | null>(null);
   const [flashN, setFlashN] = useState(0);

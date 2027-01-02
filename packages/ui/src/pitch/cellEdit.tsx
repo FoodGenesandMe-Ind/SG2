@@ -18,6 +18,9 @@ const NOT_LINKABLE = new Set(tables.filter((table) => table.linkable === false).
 /** Person fields that say who did something. The platform writes them, so nobody can put another name on it. */
 const WHO_DID_IT = new Set(['created_by', 'updated_by', 'who', 'author', 'reviewed_by']);
 
+/** The platform writes these. A changed ID would break every link to the record. */
+const PLATFORM_WRITES = new Set(['id', 'created_at', 'updated_at']);
+
 /** The tables a link or person field points at. */
 function linkTables(field: EffectiveField): string[] {
   return field.type === 'person' ? ['Person'] : (field.linkTo ?? []);
@@ -29,7 +32,7 @@ export function canClear(field: EffectiveField) {
 }
 
 export function fieldEditable(field: EffectiveField, table?: string) {
-  if (field.related || field.api_name === 'project') return false;
+  if (field.related || field.api_name === 'project' || PLATFORM_WRITES.has(field.api_name)) return false;
   if (field.reverseOf && reverseReadOnly(field)) return false;
   // The permission a person holds is picked from the live Company permissions.
   if (field.permissionScope) return true;

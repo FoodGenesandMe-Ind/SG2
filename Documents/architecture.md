@@ -503,7 +503,7 @@ Within that level, **the user chooses the folder** (decided):
 Decided: two kinds of pages.
 
 - **Creating a page requires permission.** At creation, the user marks the page as shared or personal.
-- **Shared pages** are visible to the Permission roles the creator chooses, in the folder the creator picked.
+- **Shared pages** are visible to everyone who can open the space they are in, in the folder the creator picked. A page can also be shared with people by name (section 9).
 - **Personal pages** are visible only to their owner and live in the Personal folder at their level. A personal multi-project page lives in the Company level's Personal folder.
 - A personal page can later be shared, at which point the user picks a shared folder for it (and the reverse).
 
@@ -552,17 +552,19 @@ Decided: Flamenco (Blender's open-source render manager) is the default, with a 
   - per table: see, create, edit, delete
   - per field: see, edit (rates and bids hidden from artists, for example)
   - per page: who can see shared pages, who can create them
-  - per action: approve, dispatch to render, manage schema, manage permissions, release payments
+  - per action: approve, dispatch to render, manage fields, manage permissions, release payments
 - **In five sentences.**
   1. Everyone has one Company permission, and at most one permission on each project.
   2. A record with a project follows that project's permission, wherever it appears.
   3. A record with no project follows the Company permission.
   4. No permission on a project means none of its records, even for a Company admin, who can be added to the project like anyone else.
   5. Where a record appears never changes what someone may do with it, and platform rules such as locks and no self-approval come first.
-- **Pages.** "Configure pages" on the project decides who may change its shared pages. The Company permission decides on Company pages. Without it, a person can still sort, group, filter, and save a copy to My Pages.
+- **Pages.** "Configure pages" on the project decides who may change its shared pages. The Company permission decides on Company pages. Without it, a person can still sort, group, filter, and save a copy to My Pages. Anyone on a project can also save a shared page into it, and always controls the pages they own. "Manage shared pages" covers moving and deleting other people's pages.
+- **Sharing.** Sharing a page with a person puts it in their My Pages, under Shared with Me, and gives no access to records. A view-only link is the one deliberate way to show data to people without access. It needs "Share by link", on each project whose records it shows, and it shows rows and columns only. The server must check a live link against its creator's access every time it is opened.
+- **Conditions** name a field by its API name. A condition on a field that no longer exists is never met.
 - **Fields a permission does not list.** They are hidden. Creating a custom field writes its access into every project and Company permission that can apply to its table, as set in the field's own form, so this only catches what was missed.
 - **Hidden fields.** The value is taken off the record before anything draws, counts, filters, searches, or copies it. On a page that mixes projects the cell reads "restricted". Where every permission that applies hides the field, the page leaves it out. Calculated fields, permission conditions, and a query's own filters still use the value, because the result has its own permission.
-- **Locks.** "Lock and unlock records" in a project permission decides who may lock that project's records. A record with no project follows the Company permission that manages the schema. Nobody can unlock a system lock.
+- **Locks.** "Lock and unlock records" in a project permission decides who may lock that project's records. The same switch in the Company permission covers records with no project. Nobody can unlock a system lock.
 - **Projects** are Company records, so the Company permission decides who may create, edit, or delete one, even without a permission on that project.
 - **Totals.** Dashboards, tabs, query fields, and Recycle bin include only what the viewer may read. All but Recycle bin say how many they leave out.
 - **Membership.** A person holds one Company permission, and one project permission per project. A project appears in the left navigation only when the person has a role on that project. A link never grants membership.

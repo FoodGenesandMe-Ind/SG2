@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { people, tables, type Permission, type Project } from '@sgp/mock-data';
-import { setPermissionRecords, setPersonPermissions, setSessionProjects } from './records';
+import { eventActor, recordEvent } from './eventStore';
+import { recordById, setPermissionRecords, setPersonPermissions, setSessionProjects } from './records';
 import {
   COMPANY_ASSIGNMENTS,
   COMPANY_ROLES,
@@ -61,6 +62,40 @@ export function lockoutReason(roles: RoleDraft[] = companyRoles, assignments: Co
   return left ? undefined : 'Somebody has to be able to manage permissions. Give another person a Company permission with Manage permissions first.';
 }
 
+const personLabel = (id: string) => people.find((person) => person.id === id)?.name ?? id;
+
+/** Who can open a project, and what each person may do for the company, is always on record. An undo is a change too. */
+function noteAccessChanges(before: { memberships: Membership[]; companyAssignments: CompanyAssignment[] }) {
+  const roleName = (id: string | undefined) => (id ? (getAllRoles().find((role) => role.id === id)?.name ?? id) : null);
+  const note = (personId: string, projectId: string | null, was: string | undefined, now: string | undefined) => {
+    if (was === now) return;
+    const place = projectId ? String(recordById('Project', projectId)?.name ?? projectId) : 'Company';
+    const [old_value, new_value] = [roleName(was), roleName(now)];
+    const where = projectId ? `on ${place}` : 'as Company permission';
+    recordEvent({
+      kind: 'config',
+      table: 'Person',
+      link: personId,
+      project: projectId,
+      field: projectId ? 'project_permissions' : 'company_permission',
+      old_value,
+      new_value,
+      name: !now
+        ? `${personLabel(eventActor())} removed ${personLabel(personId)} ${projectId ? `from ${place}` : 'from Company permissions'}`
+        : was
+          ? `${personLabel(eventActor())} changed ${personLabel(personId)} from ${old_value} to ${new_value} ${where}`
+          : `${personLabel(eventActor())} gave ${personLabel(personId)} ${new_value} ${where}`,
+    });
+  };
+  const key = (item: Membership) => `${item.personId}|${item.projectId}`;
+  const was = new Map(before.memberships.map((item) => [key(item), item]));
+  const now = new Map(memberships.map((item) => [key(item), item]));
+  for (const [id, item] of new Map([...was, ...now])) note(item.personId, item.projectId, was.get(id)?.roleId, now.get(id)?.roleId);
+  const held = new Map(before.companyAssignments.map((item) => [item.personId, item.roleId]));
+  const holds = new Map(companyAssignments.map((item) => [item.personId, item.roleId]));
+  for (const personId of new Set([...held.keys(), ...holds.keys()])) note(personId, null, held.get(personId), holds.get(personId));
+}
+
 function emit() {
   for (const listener of listeners) listener();
 }
@@ -93,7 +128,9 @@ export function getMemberships(): Membership[] {
 }
 
 export function setMemberships(next: Membership[] | ((prev: Membership[]) => Membership[])) {
+  const before = { memberships, companyAssignments };
   memberships = typeof next === 'function' ? next(memberships) : next;
+  noteAccessChanges(before);
   emit();
 }
 
@@ -102,7 +139,9 @@ export function getCompanyAssignments(): CompanyAssignment[] {
 }
 
 export function setCompanyAssignments(next: CompanyAssignment[] | ((prev: CompanyAssignment[]) => CompanyAssignment[])) {
+  const before = { memberships, companyAssignments };
   companyAssignments = typeof next === 'function' ? next(companyAssignments) : next;
+  noteAccessChanges(before);
   emit();
 }
 
@@ -134,10 +173,12 @@ export function snapshotRoleStores(): RoleStoresSnapshot {
 }
 
 export function restoreRoleStores(snapshot: RoleStoresSnapshot) {
+  const before = { memberships, companyAssignments };
   projectRoles = snapshot.projectRoles.map(lockedRole);
   companyRoles = snapshot.companyRoles.map(lockedRole);
   memberships = snapshot.memberships;
   companyAssignments = snapshot.companyAssignments;
+  noteAccessChanges(before);
   sessionProjects = snapshot.sessionProjects;
   emit();
 }

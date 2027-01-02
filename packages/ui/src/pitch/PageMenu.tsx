@@ -140,6 +140,10 @@ export function PageMenu({
   permissionName,
   configureBlocked,
   saveBlocked,
+  onShare,
+  shareBlocked,
+  onLinks,
+  linksBlocked,
   onDelete,
   deleteBlocked,
 }: {
@@ -173,6 +177,12 @@ export function PageMenu({
   configureBlocked?: string;
   /** Why Save is greyed out, besides having nothing to save. */
   saveBlocked?: string;
+  /** Opens the list of people this page is shared with by name. */
+  onShare?: () => void;
+  shareBlocked?: string;
+  /** Opens the view-only links of this page's project, or of Company pages. */
+  onLinks?: () => void;
+  linksBlocked?: string;
   /** Asks before deleting this page or tab. The records it shows are never deleted. */
   onDelete?: () => void;
   deleteBlocked?: string;
@@ -339,6 +349,42 @@ export function PageMenu({
               <span className="text-xs text-fg-subtle">A personal copy only you can see</span>
             </span>
           </button>
+          {(onShare || shareBlocked) && (
+            <button
+              role="menuitem"
+              className={item}
+              disabled={!!shareBlocked}
+              title={shareBlocked ?? 'Choose the people who get this page in their My Pages'}
+              onClick={() => {
+                setOpen(false);
+                onShare?.();
+              }}
+            >
+              <Icon name="users" className="mt-0.5 shrink-0 text-fg-subtle" />
+              <span className="flex flex-col">
+                Share with people
+                <span className="text-xs text-fg-subtle">In their My Pages. It gives no access to records</span>
+              </span>
+            </button>
+          )}
+          {(onLinks || linksBlocked) && (
+            <button
+              role="menuitem"
+              className={item}
+              disabled={!!linksBlocked}
+              title={linksBlocked ?? 'Create a view-only link to this page, and see or revoke the links that exist'}
+              onClick={() => {
+                setOpen(false);
+                onLinks?.();
+              }}
+            >
+              <Icon name="link" className="mt-0.5 shrink-0 text-fg-subtle" />
+              <span className="flex flex-col">
+                View-only links
+                <span className="text-xs text-fg-subtle">For anyone with the link, without signing in</span>
+              </span>
+            </button>
+          )}
           {(onDelete || deleteBlocked) && (
             <>
               <div className="my-1 border-t border-line" />

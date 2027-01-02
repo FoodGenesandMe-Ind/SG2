@@ -858,7 +858,7 @@ export function FormulaEditor({
       ? 'Close the text with a double quote.'
       : `Finish typing “${typed.rest}”, or pick it from the field list or the buttons below.`;
   const saveTitle = !canManage
-    ? 'Changing a calculated field needs permission to manage the schema.'
+    ? 'Changing a calculated field needs permission to manage fields and settings.'
     : hasError
       ? 'Fix the highlighted piece before saving.'
       : unfinishedNote
@@ -998,7 +998,7 @@ export function FormulaEditor({
         {hasError && <span className="text-xs text-danger">Fix the highlighted piece before saving.</span>}
         {!hasError && unfinishedNote && <span className="text-xs text-fg-subtle">{unfinishedNote}</span>}
         {changed && !hasError && !unfinishedNote && !compiled && <span className="text-xs text-fg-subtle">{formulaProblem(preview)}</span>}
-        {!canManage && <span className="text-xs text-fg-subtle">Changing a calculated field needs permission to manage the schema.</span>}
+        {!canManage && <span className="text-xs text-fg-subtle">Changing a calculated field needs permission to manage fields and settings.</span>}
       </div>
       )}
       {picking && (

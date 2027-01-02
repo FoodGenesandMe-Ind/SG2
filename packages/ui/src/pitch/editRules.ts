@@ -235,6 +235,17 @@ export function canManageSharedPages(roles: RoleDraft[], viewerId: string, proje
   return projectId ? projectConfigWrites(viewerId, projectId, 'manageSharedPages', getMemberships(), roles) : companyWrites(viewerId, 'manageSharedPages');
 }
 
+/** Whether the viewer may save a new page here for others to use: anyone on the project, or whoever looks after Company pages. */
+export function canAddSharedPage(roles: RoleDraft[], viewerId: string, projectId: string | null): boolean {
+  if (!projectId) return canConfigurePages(roles, viewerId, null) || canManageSharedPages(roles, viewerId, null);
+  return getMemberships().some((item) => item.personId === viewerId && item.projectId === projectId);
+}
+
+/** Whether this person may make and revoke view-only links here. */
+export function canShareByLink(roles: RoleDraft[], viewerId: string, projectId: string | null): boolean {
+  return projectId ? projectConfigWrites(viewerId, projectId, 'shareByLink', getMemberships(), roles) : companyWrites(viewerId, 'shareByLink');
+}
+
 /** Whether the viewer may change who is on this project: its own permission allows it, or they manage permissions for the company. */
 export function canManageMembers(roles: RoleDraft[], viewerId: string, projectId: string): boolean {
   return projectConfigWrites(viewerId, projectId, 'manageRoles', getMemberships(), roles) || companyWrites(viewerId, 'manageRoles');

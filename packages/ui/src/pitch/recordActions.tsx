@@ -305,6 +305,8 @@ export function RecordActionMenu({
   onExport,
   onDelete,
   onPaste,
+  onPeople,
+  peopleDisabledReason,
   onArchive,
   onRestoreArchive,
   deleteDisabledReason,
@@ -321,6 +323,9 @@ export function RecordActionMenu({
   onExport?: () => void;
   onDelete?: () => void;
   onPaste?: () => void;
+  /** Opens the people on a project. */
+  onPeople?: () => void;
+  peopleDisabledReason?: string;
   onArchive?: () => void;
   onRestoreArchive?: () => void;
   /** When set, Delete stays visible and disabled, and the tooltip says why. */
@@ -349,6 +354,18 @@ export function RecordActionMenu({
           <button role="menuitem" className={item} style={rowHeight} title="Export the selected records as a CSV" onClick={onExport}>
             <Icon name="download" className="text-fg-subtle" /> Export as .csv
           </button>
+          {(onPeople || peopleDisabledReason) && (
+            <button
+              role="menuitem"
+              className={`${item} disabled:cursor-default disabled:opacity-50`}
+              style={rowHeight}
+              title={peopleDisabledReason ?? "See and change who is on this project, and each person's permission"}
+              disabled={!!peopleDisabledReason}
+              onClick={onPeople}
+            >
+              <Icon name="users" className="text-fg-subtle" /> People and permissions
+            </button>
+          )}
           {onArchive && (
             <button
               role="menuitem"

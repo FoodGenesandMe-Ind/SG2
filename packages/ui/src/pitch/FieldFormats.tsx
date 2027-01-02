@@ -52,7 +52,7 @@ function RuleList({
       {reorder.indicator}
       {rules.map((rule) => (
         <div key={rule.id} {...reorder.itemProps(rule.id)} className={`flex items-center gap-2 rounded-sm px-1 py-1 transition-opacity ${reorder.dimClass(rule.id)} ${rule.enabled ? '' : 'opacity-50'}`}>
-          <span className="flex size-6 shrink-0 items-center justify-center" title={readOnly ? 'Project-wide rules are reordered by someone who can manage the schema.' : undefined}>
+          <span className="flex size-6 shrink-0 items-center justify-center" title={readOnly ? 'Project-wide rules are reordered by someone who can manage fields and settings.' : undefined}>
             {!readOnly && (
               <button
                 type="button"
@@ -253,7 +253,7 @@ export function RulesBoard({
         Every rule that can format this page. They run from the top, this page&apos;s rules before project-wide ones; when several match a record or a field, the highest one sets its format.
       </p>
       {group('This page', 'Saved with this page.', pageRules, 'page')}
-      {group('Project-wide', `${projectLabel}${canEditProject ? '.' : '. Changed by someone who can manage the schema.'}`, projectRules, 'project')}
+      {group('Project-wide', `${projectLabel}${canEditProject ? '.' : '. Changed by someone who can manage fields and settings.'}`, projectRules, 'project')}
       <AddButton open={adding} onClick={() => setEditing(adding ? null : { rule: freshRule(columns[0] ?? fields[0]!, fields), scope: 'page' })} />
       {editing && (
         <RuleForm

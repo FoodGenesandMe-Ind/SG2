@@ -69,7 +69,11 @@ Also gateable: Company Wiki, Company Pages, Projects, People, Events, Issues, Ta
 
 ### Project configuration
 
-Configure pages · Manage shared pages · Wiki pages · Manage permissions and members · Manage fields · Manage status fields · Approve · Share by link.
+Configure pages · Manage shared pages · Wiki pages (greyed out until wiki editing exists) · Manage permissions and members · Manage status fields · Lock and unlock records · Approve (greyed out until there is an approve action) · Share by link.
+
+### Company config (not nav)
+
+Configure Company pages · Manage shared pages · Manage permissions · Manage fields and settings · Lock and unlock records · Share by link.
 
 ### Per-table fields
 
@@ -652,8 +656,9 @@ A locked record cannot be edited, linked, unlinked, or deleted from any page unt
 | Create page                                                                                                                                                     | Create shared or personal per permission | `pages.create`         |
 | Delete page                                                                                                                                                     | Manage shared pages or owner             | `pages.delete`         |
 | List pages visible to user                                                                                                                                      | Read                                     | `pages.list`           |
-| Share page / manage sharing                                                                                                                                     | Manage shared pages                      | `pages.share`          |
-| Share by link (snapshot or live)                                                                                                                                | Project config → Share by link           | `pages.share_link`     |
+| Share a page with people (Page menu > Share with people). It appears in their My Pages, under Shared with Me, and gives no access to records. The dialog warns about anyone with no permission on the project. | Anyone who can open a shared page; only the owner of a personal page | `pages.share` |
+| Remove a page shared with you from your own list (right-click it in Shared with Me). The page stays for everyone else. | The recipient | `pages.share.leave` |
+| Share by link (Page menu > View-only links): Data only as of a date, or Dynamic page | Share by link, on the project or in the Company permission | `pages.share_link` |
 | Compare: personal override vs shared                                                                                                                            | Read                                     | `pages.overrides.read` |
 | Open any saved table page from the navigation (every table uses the same views, toolbar, and Configure; Gantt only when the table is Tasks or has tasks) | Read the page's table                    | `pages.open`           |
 
@@ -668,8 +673,8 @@ A locked record cannot be edited, linked, unlinked, or deleted from any page unt
 | Rename permission. A blank or taken name stays open with the error beside the name. Escape restores the saved name.                                 | Manage permissions                      | `permissions.rename`             |
 | Edit access matrix (config + tables/fields)                                                                                                         | Manage permissions                      | `permissions.set_matrix`         |
 | Set field/row conditions (tokens)                                                                                                                   | Manage permissions                      | `permissions.set_condition`      |
-| Assign user company permission                                                                                                                      | Manage permissions                      | `permissions.assign_company`     |
-| Assign user project permission / membership                                                                                                         | Manage permissions and members          | `permissions.assign_project`     |
+| Assign user company permission (Admin > Permissions, or the Company permission cell in Admin > People). Refused when nobody could manage permissions afterwards. Written to Events. | Manage permissions | `permissions.assign_company` |
+| Add a person to a project, change their permission, or remove them (People and permissions, from the project's right-click menu in the left nav or in Admin > Projects, or Admin > Permissions). Someone who can manage Company permissions can add themselves. Written to Events. | Manage permissions and members on the project, or Manage permissions in the Company permission | `permissions.assign_project` |
 | Remove user from permission                                                                                                                         | Same                                    | `permissions.unassign`           |
 | Compare two Permission roles side-by-side                                                                                                           | Manage or read permissions              | `permissions.compare`            |
 | Read Permission (API) JSON (copy; Ctrl/Cmd+A selects JSON)                                                                                          | Manage permissions                      | `permissions.export_json`        |
@@ -810,8 +815,9 @@ Applies to **every** system and custom table (Shots, Assets, Tasks, Versions, Pe
 
 | Action                                   | Gate           | Tool                      |
 | ---------------------------------------- | -------------- | ------------------------- |
-| Create view-only link (snapshot or live) | Share by link  | `pages.share_link.create` |
-| Revoke link                              | Share by link  | `pages.share_link.revoke` |
+| Create view-only link (snapshot or live). Not while the page has unsaved changes. Records from projects where you may not share by link are left out. Written to Events. | Share by link | `pages.share_link.create` |
+| List a project's or Company pages' active links, copy one, or preview what it shows | Share by link | `pages.share_link.list` |
+| Revoke link. You are asked first, and it cannot be turned back on. Written to Events. | Share by link | `pages.share_link.revoke` |
 | Open shared link (external)              | Token validity | `pages.share_link.open`   |
 
 ---

@@ -20,7 +20,7 @@ import { useTableIcons } from './tableIconStore';
 import { recordById, tableIcon } from './records';
 import { recycledProjectIds, useRecycled } from './recycleStore';
 import { useReadableRecycled } from './RecycleBin';
-import { ADMIN_FOLDER_ID, COMPANY_PAGES_FOLDER_ID, isPageDeleted, liveFolderId, liveFolders, pageFolder, pageWasMoved, useNavState } from './navStore';
+import { ADMIN_FOLDER_ID, COMPANY_PAGES_FOLDER_ID, isPageDeleted, liveFolderId, liveFolders, pageFolder, pagesSharedWith, pageWasMoved, useNavState } from './navStore';
 import type { NavTarget } from './pageActions';
 
 /** Default / min / max width of the open left navigation (px). */
@@ -252,7 +252,7 @@ function folderHoldsPage(
 function levelHoldsPage(level: NavLevel, from: Page[], activePageId: string): boolean {
   const projectId = level.scope.level === 'project' ? level.scope.projectId : null;
   if (folderHoldsPage(level.tables, level.pages, from, projectId, activePageId)) return true;
-  if (level.personal.some((page) => page.id === activePageId)) return true;
+  if ([...level.personal, ...level.sharedWithMe].some((page) => page.id === activePageId)) return true;
   return level.folders.some(({ tables, pages }) => folderHoldsPage(tables, pages, from, projectId, activePageId));
 }
 
@@ -341,7 +341,7 @@ function TableRows({ tables, depth, projectId, folderId }: { tables: EffectiveTa
     });
 }
 
-function PageRows({ pages, depth, folderId = null, personal }: { pages: Page[]; depth: number; folderId?: string | null; personal?: boolean }) {
+function PageRows({ pages, depth, folderId = null, personal, sharedWithMe }: { pages: Page[]; depth: number; folderId?: string | null; personal?: boolean; sharedWithMe?: boolean }) {
   const { activePageId, onOpenPage, pageNames, projectIds } = useContext(NavCtx);
   const menu = useNavMenu();
   const fixed = folderId === ADMIN_FOLDER_ID ? ADMIN_FIXED : undefined;
@@ -357,8 +357,8 @@ function PageRows({ pages, depth, folderId = null, personal }: { pages: Page[]; 
         active={page.id === activePageId}
         disabled={blocked}
         onClick={onOpenPage && !blocked ? () => onOpenPage(page.id) : undefined}
-        onContextMenu={menu({ label, folderId: fixed ? null : folderId, page, personal, fixed })}
-        title={blocked ? `${label}. ${NO_OPEN_PERMISSION}` : label}
+        onContextMenu={menu({ label, folderId: fixed ? null : folderId, page, personal, sharedWithMe, fixed })}
+        title={blocked ? `${label}. ${NO_OPEN_PERMISSION}` : sharedWithMe ? `${label}. Shared with you by its owner. Right-click to remove it from your list.` : label}
       />
     );
   });
@@ -518,10 +518,11 @@ function LevelItems({ level, depth, company }: { level: NavLevel; depth: number;
     return [{ folder, visibleTables, visiblePages }];
   });
 
+  const myPagesOpen = level.personal.length + level.sharedWithMe.length > 0;
   const myPagesKey = `my-pages:${company ? 'company' : level.label}`;
   const insideOf = (parentId: string | undefined) => folderEntries.filter(({ folder }) => folder.parentId === parentId);
   const folderPeers = (parentId: string | undefined): ExpandPeer[] => insideOf(parentId).map(({ folder }) => ({ key: `folder:${folder.id}`, defaultExpanded: true }));
-  const levelPeers: ExpandPeer[] = [...folderPeers(undefined), ...(showMyPages ? [{ key: myPagesKey, defaultExpanded: level.personal.length > 0 }] : [])];
+  const levelPeers: ExpandPeer[] = [...folderPeers(undefined), ...(showMyPages ? [{ key: myPagesKey, defaultExpanded: myPagesOpen }] : [])];
   /** True when the open page is in this folder, or in any folder inside it. */
   const holdsActive = (entry: (typeof folderEntries)[number]): boolean =>
     folderHoldsPage(entry.visibleTables, entry.visiblePages, knownPages, projectId, activePageId) ||
@@ -572,15 +573,31 @@ function LevelItems({ level, depth, company }: { level: NavLevel; depth: number;
           depth={depth}
           icon="user"
           label="My Pages"
-          defaultExpanded={level.personal.length > 0}
+          defaultExpanded={myPagesOpen}
           count={level.personal.length}
           levelPeers={levelPeers}
-          containsActive={level.personal.some((page) => page.id === activePageId)}
+          containsActive={[...level.personal, ...level.sharedWithMe].some((page) => page.id === activePageId)}
           onContextMenu={menu({ label: 'My Pages', folderId: null, personal: true, fixed: 'My Pages is part of the platform, so it cannot be moved or deleted.' })}
           titleOpen={sectionTitle('My Pages', true, 'Your personal pages. My Pages stays second in the Company space.')}
           titleClosed={sectionTitle('My Pages', false, 'Your personal pages. My Pages stays second in the Company space.')}
         >
           <PageRows pages={level.personal} depth={depth + 1} personal />
+          {level.sharedWithMe.length > 0 && (
+            <ExpandableBranch
+              expandKey="shared-with-me"
+              depth={depth + 1}
+              icon="folder-open"
+              collapsedIcon="folder"
+              label="Shared with Me"
+              defaultExpanded
+              count={level.sharedWithMe.length}
+              containsActive={level.sharedWithMe.some((page) => page.id === activePageId)}
+              titleOpen={sectionTitle('Shared with Me', true, 'Pages other people shared with you.')}
+              titleClosed={sectionTitle('Shared with Me', false, 'Pages other people shared with you.')}
+            >
+              <PageRows pages={level.sharedWithMe} depth={depth + 2} sharedWithMe />
+            </ExpandableBranch>
+          )}
         </ExpandableBranch>
       )}
       <TableRows tables={level.tables} depth={depth} projectId={projectId} folderId={null} />
@@ -657,6 +674,7 @@ function NavPanel({
   const nav = buildNavTree(viewerId, extraPages, {
     folders: liveFolders(),
     deletedPageIds: knownPages.filter((page) => isPageDeleted(page.id)).map((page) => page.id),
+    sharedPageIds: pagesSharedWith(viewerId),
     pageFolder,
     tableFolder: (table, scope) => tableRowFolder(table, scope, knownPages),
     projectIds: projectIdsFor(viewerId, memberships),
@@ -670,7 +688,7 @@ function NavPanel({
     ((event: NavMenuEvent) => {
       event.preventDefault();
       event.stopPropagation?.();
-      onNavMenu({ label: spaceLabel, scope, spaceLabel, folderId: null }, event.clientX, event.clientY);
+      onNavMenu({ label: spaceLabel, scope, spaceLabel, folderId: null, ...(scope.level === 'project' ? { projectId: scope.projectId } : {}) }, event.clientX, event.clientY);
     });
   const [projectMenu, setProjectMenu] = useState<{ projectId: string; name: string; x: number; y: number } | null>(null);
   const showProjects = navVisible('projects');

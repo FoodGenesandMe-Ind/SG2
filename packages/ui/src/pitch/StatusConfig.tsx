@@ -338,7 +338,7 @@ export function StatusOptions({
           onCancel={() => setCreating(false)}
         />
       )}
-      {!canManage && <p className="text-xs text-fg-subtle">Changing {term.many} needs permission to manage the schema.</p>}
+      {!canManage && <p className="text-xs text-fg-subtle">Changing {term.many} needs permission to manage fields and settings.</p>}
     </fieldset>
   );
 }

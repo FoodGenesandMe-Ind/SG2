@@ -449,7 +449,7 @@ export function SettingsPage({
   const [namingId, setNamingId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
   const [flash, setFlash] = useState<Record<string, number>>({});
-  const blocked = canChange ? undefined : 'Changing Company settings needs permission to manage the schema.';
+  const blocked = canChange ? undefined : 'Changing Company settings needs a Company permission with Manage fields and settings.';
   const listed = [...tables]
     .map((table) => ({ api_name: table.api_name, label: tableLabels?.[table.api_name] ?? table.label }))
     .sort((a, b) => a.label.localeCompare(b.label) || a.api_name.localeCompare(b.api_name));

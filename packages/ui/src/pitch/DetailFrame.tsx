@@ -103,7 +103,7 @@ export function DetailFrame({
     shared: !home,
     viewerId: host.viewerId,
     canSave: mayChange,
-    canShare: host.canConfigure(projectId),
+    canShare: host.canAddPage(projectId),
     permissionName: host.permissionName(projectId),
     configureBlocked: blocked ?? (item.kind === 'info' ? `This tab lists the fields of the ${noun} that is open, so it has no query or views to configure.` : undefined),
     saveBlocked: blocked,

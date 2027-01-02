@@ -424,7 +424,7 @@ export function QueryOptions({
   const choiceFields = linkedFields.filter(isChoiceField);
   const splitField = choiceFields.find((field) => field.api_name === query.splitBy);
   const who = thisRecordLabel(table);
-  const locked = !canManage ? (disabledReason ?? 'Changing this needs permission to manage the schema') : undefined;
+  const locked = !canManage ? (disabledReason ?? 'Changing this needs permission to manage fields and settings') : undefined;
   const tabs = resolveTableConfig(table, projectId)?.detailTabs ?? [];
   const options = summaryKinds(summarized, linkedFields);
   const shown = query.detailFields ?? (query.show.kind === 'summary' ? [query.show.field] : []);
