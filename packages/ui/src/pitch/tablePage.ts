@@ -25,7 +25,7 @@ import { personName } from './people';
 import { groupByLevels, groupingFromQuery, type DataGroup, type GroupBucket } from './grouping';
 import { isRestricted, mayRead, RESTRICTED, shownRecord } from './hiddenFields';
 import { querySortValue, splitParent } from './queryEngine';
-import { findRecord, readsInSpace, recordName, recordsOf, tableIcon, type AnyRecord } from './records';
+import { findRecord, idsOfValue, readsInSpace, recordName, recordsOf, tableIcon, type AnyRecord } from './records';
 import { isProjectArchived } from './archiveStore';
 import { recycledProjectIds } from './recycleStore';
 import { getMemberships, getSessionProjects } from './roleStore';
@@ -415,7 +415,7 @@ export function linkIdsOf(shot: AnyRecord, field: EffectiveField): string[] {
   if (field.reverseOf) return reverseIdsOf(shot, field);
   const raw = shot[field.api_name];
   if (field.type === 'link' || field.type === 'person') return raw == null || raw === '' ? [] : [String(raw)];
-  return Array.isArray(raw) ? raw.map(String).filter(Boolean) : [];
+  return Array.isArray(raw) ? idsOfValue(raw) : [];
 }
 
 /**

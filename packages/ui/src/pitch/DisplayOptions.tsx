@@ -21,7 +21,7 @@ import { Icon } from './Icon';
 import { VIEW_ICON } from './tablePage';
 import { CURRENCIES, DISPLAY_STYLES, formatNumber } from './numberDisplay';
 import { DEFAULT_PERSON_PARTS } from './people';
-import { choiceDisplay, isShotView, VIEW_NAME, withFieldEntry, withViewDisplay, type ShotView, type ViewDisplays } from './viewDisplay';
+import { choiceDisplay, isShotView, VIEW_NAME, withFieldEntry, withViewDisplay, type ViewDisplays } from './viewDisplay';
 import { canWrap, toggleWrap, type WrapByPlace, type WrapPlace } from './wrap';
 
 const height = { height: 'var(--sgp-row-compact)' };
@@ -56,7 +56,9 @@ const PERSON_PARTS: Array<{ id: PersonPart; label: string; what: string; instead
   { id: 'avatar', label: 'Display avatar', what: "the person's avatar", instead: ' A person without one shows initials.' },
 ];
 
-const WRAP_PLACES_OF: Record<ShotView, WrapPlace[]> = {
+/** The gantt's rows are one line tall, so nothing wraps there. */
+const WRAP_PLACES_OF: Record<TableView, WrapPlace[]> = {
+  gantt: [],
   table: ['table'],
   card: ['cardHeader', 'cardBody'],
   thumb: ['thumbInside', 'thumbBelow'],
@@ -183,16 +185,11 @@ export function FieldViewDisplayOptions({
     summaryRef.current.focus();
   }, [focusSummary]);
 
-  if (view === 'gantt' || !isShotView(view)) {
-    return (
-      <DisplaySection>
-        <p className="text-sm text-fg-subtle">Task columns on the gantt have no display options. Group and sort the gantt from Group and sort below.</p>
-      </DisplaySection>
-    );
-  }
-
   const code = field.api_name;
-  const has = displayOptionsOf(field, fields);
+  const options = displayOptionsOf(field, fields);
+  // The gantt's rows are one line tall and it has no Total row, so its columns do not wrap or summarize.
+  const gantt = view === 'gantt';
+  const has = { ...options, wrap: options.wrap && !gantt, summary: !gantt };
   const own = draft.viewDisplay[view];
   const setDisplay = (change: Parameters<typeof withViewDisplay>[2]) =>
     onDraft((current) => ({ ...current, viewDisplay: withViewDisplay(current.viewDisplay, view, change) }));
@@ -271,6 +268,16 @@ export function FieldViewDisplayOptions({
     { key: 'groups', label: 'Group headers', where: 'each group header, when the view is grouped' },
     ...(view === 'kanban' ? [{ key: 'columns' as const, label: 'Kanban column headers', where: 'the top of each kanban column, for the cards in it' }] : []),
   ];
+
+  if (!Object.values(has).some(Boolean)) {
+    return (
+      <DisplaySection>
+        <p className="text-sm text-fg-subtle">
+          {field.label} has no display options in {viewLabel}.
+        </p>
+      </DisplaySection>
+    );
+  }
 
   return (
     <DisplaySection>
@@ -522,6 +529,7 @@ export function FieldViewDisplayOptions({
           </div>
         )}
 
+        {has.summary && (
         <div className="flex flex-col gap-2" aria-label="Summary">
           <span className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Summary</span>
           <label
@@ -616,6 +624,7 @@ export function FieldViewDisplayOptions({
           </div>
           )}
         </div>
+        )}
       </fieldset>
     </DisplaySection>
   );

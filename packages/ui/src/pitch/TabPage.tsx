@@ -44,7 +44,7 @@ import { VIEW_LABEL, withGrouping, withSort, type TablePageModel } from './table
 import { DEFAULT_GANTT_COLUMNS, TasksGantt } from './TasksPage';
 import { useTabHost, type TabHost } from './tabHost';
 import { isChoiceField } from './StatusPill';
-import { choiceDisplay, choiceDisplaysIn, isShotView, withFieldEntry, withViewDisplay, type ShotView } from './viewDisplay';
+import { choiceDisplay, choiceDisplaysIn, isShotView, shapedField, withFieldEntry, withViewDisplay, type ShotView } from './viewDisplay';
 import { canWrap, toggleWrap, type WrapPlace } from './wrap';
 
 /** Everything the Tab menu needs that does not depend on what the tab shows. */
@@ -225,18 +225,14 @@ export function TabPage({
   const shotView: ShotView | null = isShotView(view) ? view : null;
   const sortFor = (item: ShotView) => draft.viewDisplay[item]?.sort ?? draft.sort;
   const groupingFor = (item: ShotView) => shownLevels(draft.viewDisplay[item]?.grouping ?? draft.grouping, table, projectId, fields);
-  const statusFor = (item: ShotView) => choiceDisplaysIn(draft.statusDisplay, draft.viewDisplay[item]?.statusDisplay);
-  const setViewDisplay = (item: ShotView, change: Parameters<typeof withViewDisplay>[2]) => update({ viewDisplay: withViewDisplay(draft.viewDisplay, item, change) });
+  const statusFor = (item: TableView) => choiceDisplaysIn(draft.statusDisplay, draft.viewDisplay[item]?.statusDisplay);
+  const setViewDisplay = (item: TableView, change: Parameters<typeof withViewDisplay>[2]) => update({ viewDisplay: withViewDisplay(draft.viewDisplay, item, change) });
   const projectFormats = host.projectFormatsOf(table, projectId);
   const formatsIn = (item: TableView) => [...draft.formats, ...projectFormats].filter((rule) => !rule.views || rule.views.includes(item));
   const viewPage = (item: ShotView): TablePageModel => {
     const own = draft.viewDisplay[item];
     const shaped = fields
-      .map((field) => ({
-        ...field,
-        ...(own?.numberDisplay?.[field.api_name] ? { display: own.numberDisplay[field.api_name] } : {}),
-        ...(own?.dateFormat?.[field.api_name] ? { dateFormat: own.dateFormat[field.api_name] } : {}),
-      }))
+      .map((field) => shapedField(field, own))
       .filter((field) => !field.hidden && !leftOut(field));
     return {
       ...withGrouping(withSort(base, sortFor(item), fields), groupingFor(item)),
@@ -348,6 +344,9 @@ export function TabPage({
     queryTableLabel: host.tableLabelOf(table),
     pageName: tab.label,
   };
+
+  /** The open column menu is on a Status or List field. The gantt's columns are Task fields. */
+  const menuChoice = !!columnMenu && isChoiceField(shotView ? fieldByCode(columnMenu.field) : taskFields.find((field) => field.api_name === columnMenu.field));
 
   const { onSavePage, ...menuProps } = menu;
   return (
@@ -464,7 +463,8 @@ export function TabPage({
             {view === 'gantt' && (
               <TasksGantt
                 direction={direction}
-                statusDisplay={draft.statusDisplay}
+                statusDisplay={statusFor('gantt')}
+                display={draft.viewDisplay.gantt}
                 zoom={draft.zoom}
                 taskList={ganttTasks}
                 fields={taskFields.filter((field) => !leavesOut('Task', projectId, field))}
@@ -485,12 +485,12 @@ export function TabPage({
                 x={columnMenu.x}
                 y={columnMenu.y}
                 columnLabel={columnMenu.label}
-                statusDisplay={shotView && isChoiceField(fieldByCode(columnMenu.field)) ? choiceDisplay(statusFor(shotView), columnMenu.field) : undefined}
+                statusDisplay={menuChoice ? choiceDisplay(statusFor(view), columnMenu.field) : undefined}
                 onStatusDisplay={
-                  shotView && isChoiceField(fieldByCode(columnMenu.field))
+                  menuChoice
                     ? (value) => {
                         const stored = value === choiceDisplay(draft.statusDisplay, columnMenu.field) ? undefined : value;
-                        setViewDisplay(shotView, (own) => ({ ...own, statusDisplay: withFieldEntry(own.statusDisplay, columnMenu.field, stored) }));
+                        setViewDisplay(view, (own) => ({ ...own, statusDisplay: withFieldEntry(own.statusDisplay, columnMenu.field, stored) }));
                       }
                     : undefined
                 }

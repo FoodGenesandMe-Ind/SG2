@@ -1,4 +1,4 @@
-import { choiceOptions, permissionsFor, resolveTableConfig, type EffectiveField, type GroupLevel, type TableView } from '@sgp/mock-data';
+import { choiceOptions, permissionsFor, resolveTableConfig, type EffectiveField, type GroupLevel, type TableView, type ViewDisplay } from '@sgp/mock-data';
 import { ThemedPortal } from './Popover';
 import { useContext, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { LinkReadContext, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
@@ -154,6 +154,8 @@ export interface RecordSpec<T> {
           onColumnContextMenu: ((event: MouseEvent, column: { key: string; label: string }) => void) | undefined,
           /** The records showing now, which a search may have narrowed. */
           rows: T[],
+          /** How the gantt's Task columns show, from Configure > Display. */
+          display: ViewDisplay | undefined,
         ) => ReactNode;
         zoom?: number;
         separate?: boolean;
@@ -826,6 +828,7 @@ export function RecordPage<T>({
       ganttSeparate ? taskGrouping : grouping,
       (event, column) => setHeaderMenu({ x: event.clientX, y: event.clientY, key: column.key, label: column.label }),
       spec.rows,
+      viewFields.viewDisplay.gantt,
     );
   } else if (spec.gantt) {
     body = (

@@ -1,8 +1,8 @@
-import type { ColumnSettings, StatusDisplay, TableView, ViewDisplay } from '@sgp/mock-data';
+import type { ColumnSettings, EffectiveField, StatusDisplay, TableView, ViewDisplay } from '@sgp/mock-data';
 
-/** Views of a page's own records. The gantt is a view of their tasks and keeps its own settings. */
+/** Views of a page's own records. The gantt is a view of their tasks, so its settings are for Task fields. */
 export type ShotView = 'table' | 'card' | 'thumb' | 'kanban';
-export type ViewDisplays = Partial<Record<ShotView, ViewDisplay>>;
+export type ViewDisplays = Partial<Record<TableView, ViewDisplay>>;
 
 export const SHOT_VIEWS: ShotView[] = ['table', 'card', 'thumb', 'kanban'];
 
@@ -11,13 +11,20 @@ export const VIEW_NAME: Record<TableView, string> = { table: 'Table', card: 'Car
 export const isShotView = (view: TableView): view is ShotView => view !== 'gantt';
 
 /** Changes one view's display settings; a view left with no settings of its own follows the page again. */
-export function withViewDisplay(all: ViewDisplays, view: ShotView, change: (current: ViewDisplay) => ViewDisplay): ViewDisplays {
+export function withViewDisplay(all: ViewDisplays, view: TableView, change: (current: ViewDisplay) => ViewDisplay): ViewDisplays {
   const next = change(all[view] ?? {});
   const clean = Object.fromEntries(
     Object.entries(next).filter(([, value]) => value !== undefined && !(typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0)),
   ) as ViewDisplay;
   const { [view]: _old, ...rest } = all;
   return Object.keys(clean).length ? { ...rest, [view]: clean } : rest;
+}
+
+/** A field with the number and date display one view gives it. */
+export function shapedField(field: EffectiveField, own: ViewDisplay | undefined): EffectiveField {
+  const display = own?.numberDisplay?.[field.api_name];
+  const dateFormat = own?.dateFormat?.[field.api_name];
+  return { ...field, ...(display ? { display } : {}), ...(dateFormat ? { dateFormat } : {}) };
 }
 
 /** Sets or clears one field's entry in a per-field map, such as number display. */

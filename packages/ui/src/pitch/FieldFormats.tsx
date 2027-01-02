@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ColorRow, ConditionRow, Sample } from './ConditionalFormatDialog';
 import { conditionReady, describeCondition, newCondition, ruleMatches } from './conditionalFormat';
 import { Icon } from './Icon';
+import { Dialog } from './pageActions';
 import { useReorder } from './reorder';
 import { VIEW_ICON } from './tablePage';
 import { VIEW_NAME } from './viewDisplay';
@@ -193,8 +194,7 @@ export function RulesBoard({
   noun,
   projectId = null,
   enabled = ALL_VIEWS,
-  onPageRules,
-  onProjectRules,
+  onRules,
 }: {
   pageRules: ConditionalFormat[];
   projectRules: ConditionalFormat[];
@@ -211,17 +211,15 @@ export function RulesBoard({
   projectId?: string | null;
   /** Views turned on for the page. */
   enabled?: TableView[];
-  onPageRules: (rules: ConditionalFormat[]) => void;
-  onProjectRules: (rules: ConditionalFormat[]) => void;
+  /** Both lists travel in one change: a rule moved between them, or two changes in a row, would otherwise undo each other. */
+  onRules: (change: { page?: ConditionalFormat[]; project?: ConditionalFormat[] }) => void;
 }) {
   const [editing, setEditing] = useState<{ rule: ConditionalFormat; scope: 'page' | 'project' } | null>(null);
   const adding = !!editing && ![...pageRules, ...projectRules].some((rule) => rule.id === editing.rule.id);
   const save = (rule: ConditionalFormat, scope: 'page' | 'project') => {
-    const wasPage = pageRules.some((item) => item.id === rule.id);
-    const wasProject = projectRules.some((item) => item.id === rule.id);
-    const inPage = scope === 'page';
-    onPageRules(inPage ? (wasPage ? pageRules.map((item) => (item.id === rule.id ? rule : item)) : [...pageRules, rule]) : pageRules.filter((item) => item.id !== rule.id));
-    onProjectRules(!inPage ? (wasProject ? projectRules.map((item) => (item.id === rule.id ? rule : item)) : [...projectRules, rule]) : projectRules.filter((item) => item.id !== rule.id));
+    const kept = (rules: ConditionalFormat[]) => (rules.some((item) => item.id === rule.id) ? rules.map((item) => (item.id === rule.id ? rule : item)) : [...rules, rule]);
+    const without = (rules: ConditionalFormat[]) => rules.filter((item) => item.id !== rule.id);
+    onRules(scope === 'page' ? { page: kept(pageRules), project: without(projectRules) } : { page: without(pageRules), project: kept(projectRules) });
     setEditing(null);
   };
   const group = (title: string, detail: string, rules: ConditionalFormat[], scope: 'page' | 'project') => {
@@ -238,9 +236,12 @@ export function RulesBoard({
             fields={fields}
             enabled={enabled}
             readOnly={readOnly}
-            onReorder={scope === 'page' ? onPageRules : onProjectRules}
+            onReorder={(moved) => onRules({ [scope]: moved })}
             onEdit={(rule) => setEditing({ rule, scope })}
-            onRemove={(rule) => (scope === 'page' ? onPageRules(pageRules.filter((item) => item.id !== rule.id)) : onProjectRules(projectRules.filter((item) => item.id !== rule.id)))}
+            onRemove={(rule) => {
+              onRules({ [scope]: rules.filter((item) => item.id !== rule.id) });
+              if (editing?.rule.id === rule.id) setEditing(null);
+            }}
           />
         )}
       </section>
@@ -271,6 +272,25 @@ export function RulesBoard({
         />
       )}
     </div>
+  );
+}
+
+/** Asked before a rule is made project-wide, because it then changes pages other people use. */
+function ProjectWideAsk({ projectLabel, saveLabel, onYes, onNo }: { projectLabel: string; saveLabel: string; onYes: () => void; onNo: () => void }) {
+  return (
+    <Dialog alert label="Make this rule project-wide?" onClose={onNo}>
+      <h2 className="text-lg font-semibold">Make this rule project-wide?</h2>
+      <p className="text-sm text-fg">This rule will apply to {projectLabel}, for everyone. Are you sure?</p>
+      <p className="text-sm text-fg-muted">It takes effect as soon as you click {saveLabel}. It does not wait for Save.</p>
+      <div className="flex justify-end gap-2">
+        <button type="button" autoFocus className="rounded-md border border-line-strong px-3 text-sm hover:bg-row-hover" style={height} title="Keep the rule on this page only." onClick={onNo}>
+          No
+        </button>
+        <button type="button" className="rounded-md bg-accent px-3 text-sm font-medium text-fg-inverse hover:bg-accent-hover" style={height} title={`Apply the rule to ${projectLabel}.`} onClick={onYes}>
+          Yes
+        </button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -305,6 +325,7 @@ function RuleForm({
 }) {
   const [rule, setRule] = useState(initial);
   const [scope, setScope] = useState(scopeOption?.value);
+  const [asking, setAsking] = useState(false);
   const update = (change: Partial<ConditionalFormat>) => setRule((current) => ({ ...current, ...change }));
   const setStyle = (change: Partial<ConditionalFormat['style']>) => update({ style: { ...rule.style, ...change } });
   const ready = rule.conditions.length > 0 && rule.conditions.every((condition) => conditionReady(condition, fields));
@@ -400,9 +421,22 @@ function RuleForm({
             className={`flex items-center gap-1.5 ${scopeOption.canEditProject ? '' : 'opacity-50'}`}
             title={scopeOption.canEditProject ? undefined : 'Project-wide rules need a permission role that manages the schema.'}
           >
-            <input type="radio" disabled={!scopeOption.canEditProject} checked={scope === 'project'} onChange={() => setScope('project')} className="accent-[var(--sgp-color-accent)]" />
+            <input type="radio" disabled={!scopeOption.canEditProject} checked={scope === 'project'}
+              // A rule that is project-wide already has been agreed to.
+              onChange={() => (scopeOption.value === 'project' ? setScope('project') : setAsking(true))} className="accent-[var(--sgp-color-accent)]" />
             Project-wide, {scopeOption.projectLabel}
           </label>
+          {asking && (
+            <ProjectWideAsk
+              projectLabel={scopeOption.projectLabel}
+              saveLabel={adding ? 'Add rule' : 'Save rule'}
+              onYes={() => {
+                setScope('project');
+                setAsking(false);
+              }}
+              onNo={() => setAsking(false)}
+            />
+          )}
         </div>
       )}
       <div className="flex items-center gap-2">

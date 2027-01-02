@@ -92,7 +92,7 @@ export function ContextMenu({ x, y, label, onClose, children }: { x: number; y: 
 
 export const MenuDivider = () => <div className="my-1 shrink-0 border-t border-line" />;
 
-function Dialog({ label, alert, onClose, children }: { label: string; alert?: boolean; onClose: () => void; children: ReactNode }) {
+export function Dialog({ label, alert, onClose, children }: { label: string; alert?: boolean; onClose: () => void; children: ReactNode }) {
   useEscape(onClose);
   return (
     <ThemedPortal>

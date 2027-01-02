@@ -65,7 +65,7 @@ import { kanbanFields, CardsView, KanbanView, ThumbsView } from './RecordViews';
 import { DEFAULT_GANTT_COLUMNS, TASKS_PAGE_ID, TasksGantt } from './TasksPage';
 import { canWrap, toggleWrap, type WrapPlace } from './wrap';
 import { isChoiceField } from './StatusPill';
-import { choiceDisplay, choiceDisplaysIn, isShotView, withFieldEntry, withViewDisplay, type ShotView } from './viewDisplay';
+import { choiceDisplay, choiceDisplaysIn, isShotView, shapedField, withFieldEntry, withViewDisplay, type ShotView } from './viewDisplay';
 import { nextSort } from './columns';
 import { choiceOptions, notes, parentStatusChanges, tasks as allTasks, type GroupLevel } from '@sgp/mock-data';
 import { LinkedRecordsPage, RecordDetail, type RecordSource } from './RecordDetail';
@@ -828,7 +828,6 @@ export function Specimen({
   const narrowed = filtersAreActive || !!pageSearch.trim();
   const page: 'table' | 'dashboard' | 'wiki' = current ? 'table' : wikiPage(pageId) ? 'wiki' : 'dashboard';
   const statusDisplay = draft.statusDisplay;
-  const ganttDisplay = choiceDisplaysIn(statusDisplay, draft.gantt.statusDisplay);
   const setView = (view: TableView) => update(() => ({ view }));
   const setThumbSize = (thumbSize: number) => update(() => ({ thumbSize }));
   const stepCardColumns = (delta: number) => update((l) => ({ cardColumns: clampColumns(l.cardColumns + delta) }));
@@ -983,19 +982,14 @@ export function Specimen({
   const sortFor = (view: ShotView) => draft.viewDisplay?.[view]?.sort ?? pageSort;
   const groupingFor = (view: ShotView) => groupLevels(draft.viewDisplay?.[view]?.grouping ?? draft.grouping);
   const taskLevels = shownLevels(draft.taskGrouping, 'Task', basePage.projectId ?? null, taskFields);
-  const statusFor = (view: ShotView) => choiceDisplaysIn(statusDisplay, draft.viewDisplay?.[view]?.statusDisplay);
+  const statusFor = (view: TableView) => choiceDisplaysIn(statusDisplay, draft.viewDisplay?.[view]?.statusDisplay);
   const formatsIn = (view: TableView) => [...draft.formats, ...projectFormats].filter((rule) => !rule.views || rule.views.includes(view));
-  const setViewDisplay = (view: ShotView, change: (current: ViewDisplay) => ViewDisplay) =>
+  const setViewDisplay = (view: TableView, change: (current: ViewDisplay) => ViewDisplay) =>
     update((layout) => ({ viewDisplay: withViewDisplay(layout.viewDisplay ?? draft.viewDisplay, view, change) }));
   const viewPage = (view: ShotView): TablePageModel => {
     const own = draft.viewDisplay?.[view];
-    const shaped = (field: EffectiveField): EffectiveField => ({
-      ...field,
-      ...(own?.numberDisplay?.[field.api_name] ? { display: own.numberDisplay[field.api_name] } : {}),
-      ...(own?.dateFormat?.[field.api_name] ? { dateFormat: own.dateFormat[field.api_name] } : {}),
-    });
     const ordered = own?.sort || own?.grouping ? withGrouping(withSort(pageBase, sortFor(view), sortFields), groupingFor(view)) : model;
-    const fields = manageFields.map(shaped).filter((field) => !field.hidden && !leftOut(field));
+    const fields = manageFields.map((field) => shapedField(field, own)).filter((field) => !field.hidden && !leftOut(field));
     return {
       ...ordered,
       fields,
@@ -1693,7 +1687,8 @@ export function Specimen({
             />
             <TasksGantt
               direction={direction}
-              statusDisplay={ganttDisplay}
+              statusDisplay={statusFor('gantt')}
+              display={draft.viewDisplay?.gantt}
               zoom={draft.zoom}
               taskList={ganttTasks}
               fields={taskFields.filter((field) => !leavesOut('Task', basePage.projectId ?? null, field))}
@@ -1893,13 +1888,12 @@ export function Specimen({
             x={menu.x}
             y={menu.y}
             columnLabel={menu.label}
-            statusDisplay={fieldIsChoice(menu.field) ? choiceDisplay(shotView ? statusFor(shotView) : ganttDisplay, menu.field) : undefined}
+            statusDisplay={fieldIsChoice(menu.field) ? choiceDisplay(statusFor(draft.view), menu.field) : undefined}
             onStatusDisplay={
               fieldIsChoice(menu.field)
                 ? (value) => {
                     const stored = value === choiceDisplay(statusDisplay, menu.field) ? undefined : value;
-                    if (shotView) setViewDisplay(shotView, (own) => ({ ...own, statusDisplay: withFieldEntry(own.statusDisplay, menu.field, stored) }));
-                    else update((layout) => ({ gantt: { ...layout.gantt, statusDisplay: withFieldEntry(layout.gantt.statusDisplay, menu.field, stored) } }));
+                    setViewDisplay(draft.view, (own) => ({ ...own, statusDisplay: withFieldEntry(own.statusDisplay, menu.field, stored) }));
                   }
                 : undefined
             }

@@ -1873,7 +1873,7 @@ export function ManageFieldsDialog({
             )}
             {viewPreview && views ? (
               (() => {
-                const own = section === 'gantt' ? undefined : views.viewDisplay[section];
+                const own = views.viewDisplay[section];
                 // Related columns enabled in this draft (e.g. Project > Target delivery) must be on the
                 // preview's field list and hydrated onto records, or the WYSIWYG stays blank until Save.
                 const shownCodes = new Set([
@@ -1914,6 +1914,7 @@ export function ManageFieldsDialog({
                       showKanbanThumb={views.kanbanThumb}
                       kanbanThumbPlace={views.kanbanThumbPlace}
                       ganttShown={views.ganttShown}
+                      ganttDisplay={views.viewDisplay.gantt}
                       taskGrouping={views.taskGrouping}
                       ganttSort={views.ganttSort}
                       wrap={views.wrap}
@@ -2177,8 +2178,7 @@ export function ManageFieldsDialog({
                     noun={`${noun}s`}
                     projectId={projectId}
                     enabled={enabled}
-                    onPageRules={(formats) => setView(() => ({ formats }))}
-                    onProjectRules={(projectFormats) => setView(() => ({ projectFormats }))}
+                    onRules={({ page, project }) => setView(() => ({ ...(page ? { formats: page } : {}), ...(project ? { projectFormats: project } : {}) }))}
                   />
                 </div>
               ) : views ? (

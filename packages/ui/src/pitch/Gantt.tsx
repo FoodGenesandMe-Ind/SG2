@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { GroupLevel, StatusDisplay } from '@sgp/mock-data';
+import type { GroupLevel } from '@sgp/mock-data';
 import { AddFieldsButton, SortArrow, trackWidth, useColumnLayout } from './columns';
 import { Icon } from './Icon';
 import { useMenuFrame } from './menuFrame';
@@ -139,8 +139,6 @@ export interface GanttLayout {
   shown?: string[];
   /** Order of the tasks, set by clicking a column header. Read by the task gantt. */
   sort?: GroupLevel[];
-  /** How the tasks' Status and List columns show, per field. The gantt's own, so the table's columns do not follow it. */
-  statusDisplay?: Record<string, StatusDisplay>;
   /** What each bar shows on its left and right, picked by right-clicking the chart. */
   barLeft?: string;
   barRight?: string;

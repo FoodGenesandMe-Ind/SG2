@@ -5,6 +5,7 @@ import type {
   GroupLevel,
   SummarySetting,
   Task,
+  ViewDisplay,
 } from '@sgp/mock-data';
 import type { Direction } from './directions';
 import { CardColumnsPicker, clampColumns, clampKanbanColumns, KANBAN_COLUMNS, ThumbSizeSlider } from './PageControls';
@@ -78,6 +79,7 @@ export function ConfigureViewPreview({
   showKanbanThumb,
   kanbanThumbPlace,
   ganttShown,
+  ganttDisplay,
   taskGrouping,
   ganttSort,
   wrap,
@@ -112,6 +114,8 @@ export function ConfigureViewPreview({
   showKanbanThumb: boolean;
   kanbanThumbPlace: 'header' | 'body';
   ganttShown: string[];
+  /** How the gantt's Task columns show. */
+  ganttDisplay?: ViewDisplay;
   taskGrouping: GroupLevel[];
   ganttSort: GroupLevel[];
   wrap: WrapByPlace;
@@ -234,6 +238,7 @@ export function ConfigureViewPreview({
               <TasksGantt
                 direction={direction}
                 statusDisplay={statusDisplay}
+                display={ganttDisplay}
                 zoom={preview.zoom}
                 taskList={preview.taskList}
                 layout={{ shown: ganttShown, order: ['name', ...ganttShown.filter((code) => code !== 'name')], sort: ganttSort }}

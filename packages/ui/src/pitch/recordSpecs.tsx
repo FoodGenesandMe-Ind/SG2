@@ -9,6 +9,7 @@ import {
   type Note,
   type Task,
   type Version,
+  type ViewDisplay,
 } from '@sgp/mock-data';
 import { taskGroupFields, type GroupBucket } from './grouping';
 import type { Direction } from './directions';
@@ -22,6 +23,10 @@ import { savedFields, statusFieldIn, type ChoiceFieldDef, type FieldsOf } from '
 import { formatDate, viewsFor } from './tablePage';
 import { linkName, taskBucket, TasksGantt, TodoSummary } from './TasksPage';
 import { choiceDisplay, type ChoiceDisplays } from './viewDisplay';
+
+/** The gantt's own Status and List settings over the list's. */
+const ganttChoices = (list: ChoiceDisplays, own: ViewDisplay | undefined): ChoiceDisplays =>
+  own?.statusDisplay ? (typeof list === 'string' ? own.statusDisplay : { ...list, ...own.statusDisplay }) : list;
 
 function addressLabel(id: string) {
   return teams.find((team) => team.id === id)?.name ?? personName(id);
@@ -173,10 +178,11 @@ export function taskSpec(list: Task[], ctx: Ctx, opts: { showLink?: boolean } = 
     },
     gantt: {
       zoom: 19,
-      render: (zoom, grouping, onColumnContextMenu, rows) => (
+      render: (zoom, grouping, onColumnContextMenu, rows, display) => (
         <TasksGantt
           direction={ctx.direction}
-          statusDisplay={ctx.statusDisplay}
+          statusDisplay={ganttChoices(ctx.statusDisplay, display)}
+          display={display}
           zoom={zoom}
           taskList={rows}
           levels={grouping}
@@ -380,10 +386,11 @@ export function assetSpec(list: Asset[], ctx: Ctx): RecordSpec<Asset> {
       separate: true,
       zoom: 30,
       taskFields: taskGroupFields('Asset', PROJECT_ID),
-      render: (zoom, grouping, onColumnContextMenu, rows) => (
+      render: (zoom, grouping, onColumnContextMenu, rows, display) => (
         <TasksGantt
           direction={ctx.direction}
-          statusDisplay={ctx.statusDisplay}
+          statusDisplay={ganttChoices(ctx.statusDisplay, display)}
+          display={display}
           zoom={zoom}
           taskList={allTasks.filter((task) => task.link_table === 'Asset' && rows.some((asset) => asset.id === task.link))}
           levels={grouping}

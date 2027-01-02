@@ -1,7 +1,6 @@
 import {
   flattenFilters,
   pages,
-  projects,
   choiceLabel,
   choiceOf,
   choiceOptions,
@@ -12,6 +11,7 @@ import {
   type GroupLevel,
   type TablePage,
   type Task,
+  type ViewDisplay,
 } from '@sgp/mock-data';
 import { useContext, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { PAGE_SIZE, RecordPager } from './recordPages';
@@ -26,13 +26,13 @@ import { findRecord, recordName, type AnyRecord } from './records';
 import { EditableCell, RecordCell, RecordNameLink, useInlineEdit } from './TableGrid';
 import { LinkReadContext, type EditBlock, RESTRICTED_LINK, RESTRICTED_LINK_TITLE } from './editRules';
 import { useRecordNav } from './recordNav';
-import { ChoicePill } from './StatusPill';
+import { ChoicePill, listIconShown } from './StatusPill';
 import { ProjectFieldsContext } from './projectFields';
 import type { LockState } from './recordLocks';
 import { isRestricted, mayRead, RESTRICTED } from './hiddenFields';
-import { cellText, formatDate, RESTRICTED_BUCKET } from './tablePage';
+import { formatDate, RESTRICTED_BUCKET } from './tablePage';
 import { calculateField } from './formulaValue';
-import { choiceDisplay, type ChoiceDisplays } from './viewDisplay';
+import { choiceDisplay, shapedField, type ChoiceDisplays } from './viewDisplay';
 
 export const TASKS_PAGE_ID = 'pg-lmp-tasks';
 
@@ -205,23 +205,10 @@ export const DEFAULT_GANTT_COLUMNS = ['name', 'assigned_to', 'status', 'todos'];
 
 const GANTT_WIDTH: Record<string, string> = { name: '12rem', assigned_to: '10rem', todos: '7rem', start_date: '6.5rem', due_date: '6.5rem', bid_days: '4rem', logged_days: '4.5rem' };
 
-/** Any Task field as plain text, for a gantt column. */
-function taskFieldText(task: Task, code: string, statusDisplay: ChoiceDisplays, fields: EffectiveField[]): string {
-  const def = fields.find((field) => field.api_name === code);
-  if (isRestricted(task, code)) return RESTRICTED;
-  if (def?.type === 'calculated') return cellText(def, task as unknown as AnyRecord, statusDisplay, fields);
-  const raw = task[code as keyof Task];
-  if (code === 'bid_days' || code === 'logged_days') return typeof raw === 'number' ? `${raw}d` : '';
-  if (code === 'parent_task') return tasks.find((item) => item.id === task.parent_task)?.name ?? '';
-  if (code === 'depends_on') return (task.depends_on ?? []).map((dep) => tasks.find((item) => item.id === dep.predecessor)?.name ?? dep.predecessor).join(', ');
-  if (code === 'project') return projects.find((project) => project.id === task.project)?.name ?? '';
-  if (raw == null || raw === '') return '';
-  return taskBucket(task, code, statusDisplay, fields).label;
-}
-
 export function TasksGantt({
   direction,
   statusDisplay,
+  display,
   zoom,
   taskList,
   levels = [],
@@ -236,6 +223,8 @@ export function TasksGantt({
 }: {
   direction: Direction;
   statusDisplay: ChoiceDisplays;
+  /** How number, date, link, and person columns show. */
+  display?: ViewDisplay;
   zoom: number;
   taskList?: Task[];
   /** The page's task grouping. Empty: no groups. */
@@ -261,10 +250,10 @@ export function TasksGantt({
   const nav = useRecordNav();
 
   const projectId = source[0]?.project ?? null;
-  const taskFields = fields ?? fieldsOf('Task', projectId);
+  const taskFields = (fields ?? fieldsOf('Task', projectId)).map((field) => shapedField(field, display));
   const statusField = taskFields.find((field) => field.api_name === 'status') ?? { type: 'status' as const };
   const shownCodes = layout?.shown ?? DEFAULT_GANTT_COLUMNS;
-  const hopFields = shownCodes.map((code) => relatedField(code, taskFields, projectId)).filter((field): field is EffectiveField => !!field);
+  const hopFields = shownCodes.map((code) => relatedField(code, taskFields, projectId)).filter((field): field is EffectiveField => !!field).map((field) => shapedField(field, display));
   const rowsSource = source.map((task) => withRelatedValues(task, hopFields));
   const edit = useInlineEdit({ rootRef, shots: rowsSource as unknown as AnyRecord[], nameField: 'name', table: 'Task', lockOf, onEditRecord: onEditTask, editBlock });
   const linkRead = useContext(LinkReadContext);
@@ -309,8 +298,9 @@ export function TasksGantt({
         }
         const record = task as unknown as AnyRecord;
         const hop = hopFields.find((field) => field.api_name === column.key);
-        if (hop) return <RecordCell key={column.key} field={hop} shot={record} nameField="name" direction={direction} statusDisplay={statusDisplay} />;
+        if (hop) return <RecordCell key={column.key} field={hop} shot={record} nameField="name" direction={direction} statusDisplay={statusDisplay} linkDisplay={display?.linkDisplay?.[column.key]} />;
         const def = taskFields.find((field) => field.api_name === column.key)!;
+        const linkDisplay = display?.linkDisplay?.[column.key];
         let value;
         if (column.key === 'name') {
           value = (
@@ -323,13 +313,13 @@ export function TasksGantt({
               )}
             </span>
           );
-        } else if (column.key === 'assigned_to') value = task.assigned_to ? <PersonLink personId={task.assigned_to} /> : <span className="text-fg-subtle">-</span>;
+        } else if (column.key === 'assigned_to') value = task.assigned_to ? <PersonLink personId={task.assigned_to} parts={linkDisplay?.person} /> : <span className="text-fg-subtle">-</span>;
         else if (column.key === 'todos') value = <TodoSummary task={task} />;
         else if (def.type === 'list' || def.type === 'status') {
-          value = <ChoicePill field={def} code={String(task[column.key as keyof Task] ?? '')} pillStyle={direction.pillStyle} display={choiceDisplay(statusDisplay, def.api_name)} />;
-        } else value = <span className="truncate tabular-nums">{taskFieldText(task, column.key, statusDisplay, taskFields)}</span>;
+          value = <ChoicePill field={def} code={String(task[column.key as keyof Task] ?? '')} pillStyle={direction.pillStyle} display={choiceDisplay(statusDisplay, def.api_name)} showIcon={listIconShown(def, linkDisplay)} />;
+        } else value = <RecordCell field={def} shot={record} nameField="name" direction={direction} statusDisplay={statusDisplay} fields={taskFields} linkDisplay={linkDisplay} />;
         return (
-          <EditableCell key={column.key} field={def} shot={record} direction={direction} statusDisplay={statusDisplay} {...edit.cellProps(record, def)}>
+          <EditableCell key={column.key} field={def} shot={record} direction={direction} statusDisplay={statusDisplay} linkDisplay={linkDisplay} {...edit.cellProps(record, def)}>
             {value}
           </EditableCell>
         );

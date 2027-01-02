@@ -135,7 +135,10 @@ export interface LinkDisplay {
   person?: PersonPart[];
 }
 
-/** Display settings one view keeps for itself. Anything absent follows the page. */
+/**
+ * Display settings one view keeps for itself. Anything absent follows the page. The gantt's are for its Task columns; its
+ * sort and grouping are in `GanttSettings`, and it has no summaries.
+ */
 export interface ViewDisplay {
   /** Long name, short name, or icon only, per Status or List field code. */
   statusDisplay?: Record<string, StatusDisplay>;
@@ -792,8 +795,6 @@ export interface GanttSettings {
   shownColumns?: string[];
   /** Order of the tasks, set by clicking a column header. */
   sort?: GroupLevel[];
-  /** How the tasks' Status and List columns show, per field. The gantt's own, so the table's columns do not follow it. */
-  statusDisplay?: Record<string, StatusDisplay>;
   /** Task fields written beside each bar, picked by right-clicking the chart. Absent: nothing. */
   barLabels?: { left?: string; right?: string };
   /**
@@ -889,7 +890,7 @@ export interface TablePage extends PageBase {
   /** Views the page offers in its view switcher. Absent: every view the table supports. */
   enabledViews?: TableView[];
   /** Display settings a view keeps for itself (status display, number and date formats, sort, grouping). */
-  viewDisplay?: Partial<Record<'table' | 'card' | 'thumb' | 'kanban', ViewDisplay>>;
+  viewDisplay?: Partial<Record<TableView, ViewDisplay>>;
   /** Kanban, when this project has enabled it for the page's table. */
   kanban?: {
     field?: string;

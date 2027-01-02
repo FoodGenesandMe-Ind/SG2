@@ -20,7 +20,7 @@ import { calculateField, formulaText, isDateResult } from './formulaValue';
 import { Icon } from './Icon';
 import { Avatar, PersonLink, personName } from './people';
 import { isAvatarField } from './avatars';
-import { PersonAvatar } from './PersonAvatar';
+import { PersonAvatar, PersonAvatarField } from './PersonAvatar';
 import { RecordPage, type RecordSpec } from './RecordPage';
 import { assetSpec, noteSpec, taskSpec, versionSpec } from './recordSpecs';
 import { useRecordNav, type RecordNav } from './recordNav';
@@ -363,6 +363,8 @@ export function RecordInfo({
             <dd className="flex min-w-0 items-center gap-2 border-b border-line py-1.5">
               {f.api_name === 'id' ? (
                 <span className="font-mono text-xs">{record.id}</span>
+              ) : table === 'Person' && isAvatarField(f) && !isRestricted(record, f.api_name) ? (
+                <PersonAvatarField record={record} name={name} />
               ) : (
                 <DetailValue field={f} record={record} fields={fields} ctx={ctx} table={table} owner={name} edit={edit} slot="info" />
               )}

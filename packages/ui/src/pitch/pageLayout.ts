@@ -162,7 +162,6 @@ export function layoutFromPage(page: TablePage, overrides: Partial<PageLayout> =
       pane: page.ganttSettings?.paneWidth,
       shown: page.ganttSettings?.shownColumns,
       sort: page.ganttSettings?.sort,
-      statusDisplay: page.ganttSettings?.statusDisplay,
       barLeft: page.ganttSettings?.barLabels?.left,
       barRight: page.ganttSettings?.barLabels?.right,
     },
@@ -237,7 +236,6 @@ export function pageWithLayout(page: TablePage, layout: PageLayout, changes: Par
       paneWidth: layout.gantt.pane,
       shownColumns: layout.gantt.shown,
       sort: layout.gantt.sort,
-      statusDisplay: layout.gantt.statusDisplay,
       barLabels: layout.gantt.barLeft || layout.gantt.barRight ? { left: layout.gantt.barLeft, right: layout.gantt.barRight } : undefined,
       taskGrouping: layout.taskGrouping,
     },
@@ -280,7 +278,6 @@ export function layoutChanges(saved: PageLayout, draft: PageLayout, labelOf: (co
   if (saved.gantt.pane !== draft.gantt.pane) changes.push('Gantt divider');
   if ((saved.gantt.shown ?? []).join() !== (draft.gantt.shown ?? []).join()) changes.push('Gantt task columns');
   if (JSON.stringify(saved.gantt.sort ?? []) !== JSON.stringify(draft.gantt.sort ?? [])) changes.push('Gantt sort');
-  if (!sameChoiceDisplays(saved.gantt.statusDisplay, draft.gantt.statusDisplay)) changes.push('Gantt status display');
   if ((saved.gantt.barLeft ?? '') !== (draft.gantt.barLeft ?? '') || (saved.gantt.barRight ?? '') !== (draft.gantt.barRight ?? '')) changes.push('Gantt bar labels');
   if (!sameWrap(saved.wrap, draft.wrap)) changes.push('Wrap text');
   if ((saved.enabledViews ?? []).join() !== (draft.enabledViews ?? []).join()) changes.push('Views enabled');
@@ -288,7 +285,7 @@ export function layoutChanges(saved: PageLayout, draft: PageLayout, labelOf: (co
   if ((saved.kanbanThumb ?? true) !== (draft.kanbanThumb ?? true)) changes.push('Kanban card thumbnail');
   if ((saved.cardThumbPlace ?? 'header') !== (draft.cardThumbPlace ?? 'header')) changes.push('Card thumbnail place');
   if ((saved.kanbanThumbPlace ?? 'header') !== (draft.kanbanThumbPlace ?? 'header')) changes.push('Kanban thumbnail place');
-  for (const view of SHOT_VIEWS) {
+  for (const view of [...SHOT_VIEWS, 'gantt'] as const) {
     if (JSON.stringify(saved.viewDisplay?.[view] ?? {}) !== JSON.stringify(draft.viewDisplay?.[view] ?? {})) changes.push(`${VIEW_NAME[view]} view display`);
   }
   if (JSON.stringify(saved.formats) !== JSON.stringify(draft.formats)) changes.push('Conditional formatting');
