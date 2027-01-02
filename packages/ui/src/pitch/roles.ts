@@ -122,6 +122,9 @@ export interface FieldCondition {
   when: string;
 }
 
+/** The condition that a Person record is the viewer's own. People have no field that says so; the record itself does. */
+export const OWN_PERSON_WHEN = 'this person is the current person';
+
 export interface RoleSummaryBlock {
   /** `config` uses "items"; `table` uses "fields of Project's / Company's …". */
   kind: 'config' | 'table';
@@ -738,9 +741,14 @@ function companyRole(
   config: Record<string, FieldAccess>,
   tables: RoleDraft['tables'],
   starter = true,
+  conditions?: RoleDraft['conditions'],
 ): RoleDraft {
-  return { id, name, scope: 'company', starter, config, tables };
+  return { id, name, scope: 'company', starter, config, tables, conditions };
 }
+
+/** Everyone's avatar can be read, and people change their own. Edit covers choosing, replacing, and removing it. */
+const withOwnAvatar = (tables: RoleDraft['tables']) => setField(tables, 'Person', 'avatar', writeAccess({ edit: true }));
+const ownAvatarCondition = (): RoleDraft['conditions'] => ({ Person: conditionsOn(['avatar'], 'edit', OWN_PERSON_WHEN) });
 
 const projectFull = {
   ...allFields('project', FULL_WRITE),
@@ -879,9 +887,9 @@ function accountingCompanyConfig(): Record<string, FieldAccess> {
 
 export const COMPANY_ROLES: RoleDraft[] = [
   companyRole('co-admin', 'Company admin', allConfig('company', FULL_WRITE), companyFull),
-  { ...companyRole('co-exec', 'Executive', execCompanyConfig(), companyRead), grantReadOnlyOnNewProjects: true },
-  companyRole('co-accounting', 'Accounting', accountingCompanyConfig(), companyRead),
-  companyRole('co-default', 'Default', defaultCompanyConfig(), setField(setField(allFields('company', HIDDEN), 'Person', 'name', READ), 'Person', 'avatar', READ), true),
+  { ...companyRole('co-exec', 'Executive', execCompanyConfig(), withOwnAvatar(companyRead), true, ownAvatarCondition()), grantReadOnlyOnNewProjects: true },
+  companyRole('co-accounting', 'Accounting', accountingCompanyConfig(), withOwnAvatar(companyRead), true, ownAvatarCondition()),
+  companyRole('co-default', 'Default', defaultCompanyConfig(), withOwnAvatar(setField(allFields('company', HIDDEN), 'Person', 'name', READ)), true, ownAvatarCondition()),
 ];
 
 // Template projects have members too: people who design the template's pages and sample records.

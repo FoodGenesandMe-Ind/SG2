@@ -2,7 +2,7 @@ import { permissionsFor, tableHasProject, tables, type EffectiveField } from '@s
 import { createContext } from 'react';
 import { fullRecord, RESTRICTED, type ReadAccess } from './hiddenFields';
 import { findRecord, idsOfValue, nameKey, type AnyRecord } from './records';
-import { conditionOf, hidesField, projectConfigWrites, roleConfigWrites, type RoleDraft } from './roles';
+import { conditionOf, hidesField, OWN_PERSON_WHEN, projectConfigWrites, roleConfigWrites, type RoleDraft } from './roles';
 import { liveFieldsFor } from './reverseLinks';
 import { getCompanyAssignments, getCompanyRoles, getMemberships } from './roleStore';
 
@@ -22,7 +22,9 @@ export const LinkReadContext = createContext<LinkRead | null>(null);
 export type FieldRead = (table: string, field: EffectiveField) => boolean;
 export const FieldReadContext = createContext<FieldRead | null>(null);
 
-function readConditionMet(when: string, record: AnyRecord, fields: EffectiveField[], viewerId: string): boolean | null {
+/** Whether a record meets a permission's condition. Null when the condition is not one this check can read. */
+function conditionMet(when: string, record: AnyRecord, fields: EffectiveField[], viewerId: string): boolean | null {
+  if (when === OWN_PERSON_WHEN) return record.id === viewerId;
   const named = (label: string) => fields.find((item) => item.label === label);
   const both = when.match(/^'(.+)' is the current person and '(.+)' is (true|false)$/);
   if (both) {
@@ -56,7 +58,7 @@ function roleAccessAllowsRead(role: RoleDraft | undefined, table: string, record
   const condition = role.conditions?.[table]?.[nameKey(table)];
   if (!condition || condition.column !== 'read') return true;
   const known = fields.length ? fields : (tables.find((item) => item.api_name === table)?.fields ?? []).map((field) => ({ ...field, hidden: false }));
-  return readConditionMet(condition.when, record, known, viewerId) !== false;
+  return conditionMet(condition.when, record, known, viewerId) !== false;
 }
 
 /** The role that governs this record: the project role when the record has a project, otherwise the Company role. */
@@ -97,7 +99,7 @@ function canReadEventSubject(roles: RoleDraft[], viewerId: string, event: AnyRec
   // A record that is gone cannot show that it met the condition.
   const found = findRecord([about], String(event.link));
   const known = (tables.find((item) => item.api_name === about)?.fields ?? []).map((field) => ({ ...field, hidden: false }));
-  return !!found && conditions.every((condition) => readConditionMet(condition!.when, found.record, known, viewerId) !== false);
+  return !!found && conditions.every((condition) => conditionMet(condition!.when, found.record, known, viewerId) !== false);
 }
 
 /** The permissions that can apply to records of this table here: the project's in a project, and every one of them on a Company page. */
@@ -153,7 +155,7 @@ export function readAccessFor(roles: RoleDraft[], viewerId: string, fieldsOf: (t
       const role = roleForRecord(roles, viewerId, table, record);
       const codes = hiddenIn(table, projectId, role);
       const unmet = Object.entries(role?.conditions?.[table] ?? {})
-        .filter(([code, condition]) => condition.column === 'read' && !codes.includes(code) && readConditionMet(condition.when, record, fieldsOf(table, projectId), viewerId) === false)
+        .filter(([code, condition]) => condition.column === 'read' && !codes.includes(code) && conditionMet(condition.when, record, fieldsOf(table, projectId), viewerId) === false)
         .map(([code]) => code);
       return unmet.length ? [...codes, ...unmet] : codes;
     },
@@ -267,7 +269,7 @@ export function recordBlock(roles: RoleDraft[], viewerId: string, column: 'creat
     if (access?.kind !== 'write' || !access[column]) return `Your permission (${role.name}) does not include ${doing} ${plural}.`;
     const condition = conditionOf(role, table, nameKey(table));
     const known = (tables.find((item) => item.api_name === table)?.fields ?? []).map((field) => ({ ...field, hidden: false }));
-    if (condition?.column === column && readConditionMet(condition.when, record, known, viewerId) === false) return `${condition.summary} (your permission: ${role.name}).`;
+    if (condition?.column === column && conditionMet(condition.when, record, known, viewerId) === false) return `${condition.summary} (your permission: ${role.name}).`;
   }
   return undefined;
 }
@@ -293,8 +295,6 @@ export function conditionBlock(
   fields: EffectiveField[],
 ): string | null {
   const record = fullRecord(shown);
-  // Everyone picks their own avatar. For someone else's, the Company permission decides like any other field.
-  if (table === 'Person' && field.api_name === 'avatar' && record.id === viewerId) return null;
   // A reverse field writes to the records that link here (a person's Tasks set Assigned to), so that field's permission counts.
   const [ownerTable, ownerField] = field.reverseOf?.split('.') ?? [];
   const role = field.reverseOf ? roleForRecord(roles, viewerId, ownerTable!, { id: '', project: record.project ?? projectId } as AnyRecord) : roleForRecord(roles, viewerId, table, record);
@@ -306,16 +306,5 @@ export function conditionBlock(
   if (access && !(access.kind === 'write' && access.edit)) return `${field.label}: Read only (your permission: ${role.name}).`;
   const condition = conditionOf(role, table, field.api_name);
   if (!condition || condition.column !== 'edit') return null;
-  const named = (label: string) => fields.find((item) => item.label === label);
-  const person = condition.when.match(/^'(.+)' is the current person$/);
-  const flag = condition.when.match(/^'(.+)' is (true|false)$/);
-  let met = true;
-  if (person) {
-    const target = named(person[1]);
-    met = !target || idsOfValue(record[target.api_name]).includes(viewerId);
-  } else if (flag) {
-    const target = named(flag[1]);
-    met = !target || !!record[target.api_name] === (flag[2] === 'true');
-  }
-  return met ? null : `${field.label}: ${condition.summary} (your permission: ${role.name}).`;
+  return conditionMet(condition.when, record, fields, viewerId) !== false ? null : `${field.label}: ${condition.summary} (your permission: ${role.name}).`;
 }

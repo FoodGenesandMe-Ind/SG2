@@ -51,7 +51,7 @@ function useAvatarEdit(record: AnyRecord, name: string) {
   };
 }
 
-/** The avatar at the top of a person's page. Click it to change it: everyone can change their own. */
+/** The avatar at the top of a person's page. Click it to change it, where the Company permission allows: the starters let people change their own. */
 export function PersonAvatar({ record, name }: { record: AnyRecord; name: string }) {
   const { src, blocked, buttonProps, flash, dialog } = useAvatarEdit(record, name);
   return (

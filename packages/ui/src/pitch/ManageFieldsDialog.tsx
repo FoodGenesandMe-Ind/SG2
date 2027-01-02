@@ -59,6 +59,7 @@ import {
   appliesToTable,
   conditionOf,
   setFieldAccess,
+  OWN_PERSON_WHEN,
   setFieldCondition,
   withinLocks,
   writeLock,
@@ -4006,11 +4007,16 @@ function LinkTables({
 }
 
 /** Fields a permission condition can test: people and checkboxes, matching how conditions are checked on records. */
-function conditionFields(fields: EffectiveField[]): EffectiveField[] {
-  return fields.filter((item) => !item.related && (item.type === 'person' || item.type === 'checkbox'));
+function conditionFields(table: string, fields: EffectiveField[]): EffectiveField[] {
+  const own = fields.filter((item) => !item.related && (item.type === 'person' || item.type === 'checkbox'));
+  return table === 'Person' ? [THIS_PERSON, ...own] : own;
 }
 
+/** On People, the record itself can be the current person, so the picker offers it beside the fields. */
+const THIS_PERSON: EffectiveField = { api_name: '$this_person', label: 'This person', type: 'person', hidden: false };
+
 function conditionWhen(field: EffectiveField, flag: 'true' | 'false' = 'true'): string {
+  if (field === THIS_PERSON) return OWN_PERSON_WHEN;
   if (field.type === 'person') return `'${field.label}' is the current person`;
   return `'${field.label}' is ${flag}`;
 }
@@ -4043,12 +4049,13 @@ function FieldConditionEditor({
   onClear?: () => void;
   onCancel: () => void;
 }) {
-  const candidates = conditionFields(fields);
+  const candidates = conditionFields(table, fields);
   const columnChoices = ACCESS_COLUMNS.filter((item) => item.column !== 'hidden');
   const startColumn =
     (condition && columnChoices.some((item) => item.column === condition.column) ? condition.column : undefined) ??
     (columnChoices.find((item) => accessHas(access, item.column))?.column ?? columnChoices.find((item) => item.column === 'edit' && !writeLock(table, 'edit', conditionedCode))?.column ?? 'read');
   const startField =
+    (condition?.when === OWN_PERSON_WHEN ? candidates.find((item) => item === THIS_PERSON) : undefined) ??
     candidates.find((item) => condition?.when.includes(`'${item.label}'`)) ?? candidates.find((item) => item.type === 'person') ?? candidates[0];
   const startFlag: 'true' | 'false' = condition?.when.endsWith(" is false") ? 'false' : 'true';
   const [column, setColumn] = useState<AccessColumn>(startColumn);
@@ -4239,7 +4246,7 @@ function FieldPermissions({
                   conditionAction={
                     <button
                       type="button"
-                      className={`justify-self-start text-xs whitespace-nowrap ${locked ? 'cursor-default text-fg-subtle opacity-60' : 'text-accent hover:underline'}`}
+                      className={`justify-self-start text-left text-xs @[30rem]:whitespace-nowrap ${locked ? 'cursor-default text-fg-subtle opacity-60' : 'text-accent hover:underline'}`}
                       disabled={!!locked}
                       title={
                         locked ??
